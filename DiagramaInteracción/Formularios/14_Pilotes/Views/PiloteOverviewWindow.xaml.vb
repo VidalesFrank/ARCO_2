@@ -62,6 +62,7 @@ Partial Public Class PiloteOverviewWindow
         ' Escucha también cambios internos del TipoDado seleccionado para repintar
         HookDadoSeleccionado()
         RedibujarCanvas()
+        DibujarAlzado()
     End Sub
 
     Private Sub OnVMPropertyChanged(sender As Object, e As PropertyChangedEventArgs)
@@ -69,6 +70,7 @@ Partial Public Class PiloteOverviewWindow
             Case NameOf(PiloteOverviewVM.TipoDadoSeleccionado)
                 HookDadoSeleccionado()
                 RedibujarCanvas()
+                DibujarAlzado()
             Case NameOf(PiloteOverviewVM.VistaActiva)
                 If _vm.EsDados Then RedibujarCanvas()
                 If _vm.EsResultados Then DibujarPlanta()
@@ -103,7 +105,203 @@ Partial Public Class PiloteOverviewWindow
         ' Dispara cuando el usuario edita X/Y de un vértice o pilote en la
         ' tabla, o cuando se agrega/borra desde los botones laterales.
         RedibujarCanvas()
+        DibujarAlzado()
         _vm.OnPropertyChangedProxy(NameOf(PiloteOverviewVM.ErroresValidacion))
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────
+    ' Alzado (corte X-X o Y-Y) del dado con refuerzo completo
+    ' ─────────────────────────────────────────────────────────────
+
+    Private _corteEsXX As Boolean = True
+
+    Private Sub CanvasAlzado_SizeChanged(sender As Object, e As SizeChangedEventArgs)
+        DibujarAlzado()
+    End Sub
+
+    Private Sub RadCorte_Checked(sender As Object, e As RoutedEventArgs)
+        If RadCorteXX Is Nothing OrElse RadCorteYY Is Nothing Then Return
+        _corteEsXX = (RadCorteXX.IsChecked = True)
+        DibujarAlzado()
+    End Sub
+
+    ''' <summary>
+    ''' Dibuja el corte (X-X o Y-Y) del dado en escala: rectángulo del dado,
+    ''' capas de refuerzo sup/inf como círculos, estribos verticales
+    ''' distribuidos a lo largo, barras laterales como círculos intermedios y
+    ''' pilotes descolgando hacia abajo. El alzado se recalcula al cambiar
+    ''' cualquier dato del refuerzo o la geometría del dado (hook en
+    ''' OnGeometriaCambiada del VM).
+    ''' </summary>
+    Private Sub DibujarAlzado()
+        If CanvasAlzado Is Nothing OrElse _vm Is Nothing Then Return
+        CanvasAlzado.Children.Clear()
+        Dim dadoVM = _vm.TipoDadoSeleccionado
+        If dadoVM Is Nothing Then Return
+        Dim td = dadoVM.Modelo
+        If td.Poligono.Count = 0 Then Return
+        Dim w = CanvasAlzado.ActualWidth, h = CanvasAlzado.ActualHeight
+        If w < 50 OrElse h < 50 Then Return
+
+        ' Bounding box del polígono.
+        Dim xMin = td.Poligono.Min(Function(p) p.X), xMax = td.Poligono.Max(Function(p) p.X)
+        Dim yMin = td.Poligono.Min(Function(p) p.Y), yMax = td.Poligono.Max(Function(p) p.Y)
+        Dim coordMin = If(_corteEsXX, xMin, yMin)
+        Dim coordMax = If(_corteEsXX, xMax, yMax)
+        Dim anchoDado = coordMax - coordMin
+        If anchoDado <= 0 Then Return
+        Dim altoDado = td.Espesor
+        Dim profPilote As Double = 1.5
+
+        ' Escala y offsets
+        Dim margen As Double = 40
+        Dim escalaX = (w - 2 * margen) / anchoDado
+        Dim escalaY = (h - 2 * margen) / (altoDado + profPilote)
+        Dim esc = Math.Min(escalaX, escalaY)
+        If esc <= 0 Then Return
+        Dim xOff = margen + ((w - 2 * margen) - anchoDado * esc) * 0.5
+        Dim zTopPx As Double = margen
+        Dim zBotPx As Double = zTopPx + altoDado * esc
+
+        ' Mundo → canvas
+        Dim mX As Func(Of Double, Double) = Function(xm) xOff + (xm - coordMin) * esc
+        Dim mZ As Func(Of Double, Double) = Function(zm) zBotPx - zm * esc
+
+        ' ── Rectángulo del dado ────────────────────────────────────
+        Dim rectDado As New Rectangle With {
+            .Width = anchoDado * esc, .Height = altoDado * esc,
+            .Stroke = BuscarBrush("BrushDadoBorde"), .StrokeThickness = 1.5,
+            .Fill = BuscarBrush("BrushDadoRelleno")
+        }
+        Canvas.SetLeft(rectDado, xOff) : Canvas.SetTop(rectDado, zTopPx)
+        CanvasAlzado.Children.Add(rectDado)
+
+        ' ── Pilotes descolgando ────────────────────────────────────
+        For Each pp In td.Pilotes
+            Dim coordPp = If(_corteEsXX, pp.X_Local, pp.Y_Local)
+            If coordPp < coordMin - 0.001 OrElse coordPp > coordMax + 0.001 Then Continue For
+            Dim tp = _vm.Modelo?.BuscarTipoPilote(pp.NombreTipoPilote)
+            Dim diam = If(tp IsNot Nothing, tp.Diametro, 0.6)
+            Dim xPx = mX(coordPp)
+            Dim anchoPx = diam * esc
+            Dim pilote As New Rectangle With {
+                .Width = anchoPx, .Height = profPilote * esc,
+                .Fill = New SolidColorBrush(Color.FromRgb(&H57, &H57, &H57)),
+                .Stroke = New SolidColorBrush(Color.FromRgb(&H3C, &H3C, &H3C)),
+                .StrokeThickness = 1
+            }
+            Canvas.SetLeft(pilote, xPx - anchoPx * 0.5)
+            Canvas.SetTop(pilote, zBotPx)
+            CanvasAlzado.Children.Add(pilote)
+        Next
+
+        ' ── Capa INFERIOR ─────────────────────────────────────────
+        Dim nInf = If(_corteEsXX, td.NumBarras_Inf_X, td.NumBarras_Inf_Y)
+        Dim diaInf = If(_corteEsXX, td.Diametro_Barras_Inf_X, td.Diametro_Barras_Inf_Y)
+        DibujarCapaBarras(nInf, diaInf, mX, mZ, coordMin, coordMax,
+                          td.Recub_Lat, td.Recub_Inf,
+                          esc, New SolidColorBrush(Color.FromRgb(&H3C, &H60, &H9A)))
+
+        ' ── Capa SUPERIOR ─────────────────────────────────────────
+        Dim nSup = If(_corteEsXX, td.NumBarras_Sup_X, td.NumBarras_Sup_Y)
+        Dim diaSup = If(_corteEsXX, td.Diametro_Barras_Sup_X, td.Diametro_Barras_Sup_Y)
+        DibujarCapaBarras(nSup, diaSup, mX, mZ, coordMin, coordMax,
+                          td.Recub_Lat, td.Espesor - td.Recub_Sup,
+                          esc, New SolidColorBrush(Color.FromRgb(&H5A, &H5A, &H5A)))
+
+        ' ── BARRAS LATERALES (si son dado profundo) ───────────────
+        Dim nLat = If(_corteEsXX, td.NumBarras_Lat_X, td.NumBarras_Lat_Y)
+        If nLat > 0 Then
+            Dim rLat = Math.Max(2.0, DadoChequeosService.DiametroBarraEnMm(td.Diametro_Barras_Lat) / 2.0 * esc / 1000.0)
+            Dim zBotBar = td.Recub_Inf + 0.1
+            Dim zTopBar = td.Espesor - td.Recub_Sup - 0.1
+            Dim paso = If(nLat = 1, 0, (zTopBar - zBotBar) / (nLat + 1))
+            Dim xIzq = coordMin + td.Recub_Lat
+            Dim xDer = coordMax - td.Recub_Lat
+            For i = 1 To nLat
+                Dim z = If(nLat = 1, (zBotBar + zTopBar) * 0.5, zBotBar + i * paso)
+                DibujarCirculoBarra(mX(xIzq), mZ(z), rLat, New SolidColorBrush(Color.FromRgb(&H8A, &H5A, &H5A)))
+                DibujarCirculoBarra(mX(xDer), mZ(z), rLat, New SolidColorBrush(Color.FromRgb(&H8A, &H5A, &H5A)))
+            Next
+        End If
+
+        ' ── ESTRIBOS verticales (rectángulos verticales interiores) ──
+        If td.Separacion_Estribos > 0 Then
+            Dim xi = coordMin + td.Recub_Lat
+            Dim xf = coordMax - td.Recub_Lat
+            Dim zTopEst = td.Espesor - td.Recub_Sup - 0.02
+            Dim zBotEst = td.Recub_Inf + 0.02
+            Dim n = CInt(Math.Floor((xf - xi) / td.Separacion_Estribos)) + 1
+            Dim stroke = New SolidColorBrush(Color.FromRgb(&H7A, &H7A, &H7A))
+            For i = 0 To n - 1
+                Dim xest = xi + i * td.Separacion_Estribos
+                If xest > xf + 0.001 Then Exit For
+                ' Dos verticales (rama izquierda y derecha ya se muestran; aquí dibujo UN rect delgado)
+                Dim lin As New Line With {
+                    .X1 = mX(xest), .X2 = mX(xest),
+                    .Y1 = mZ(zBotEst), .Y2 = mZ(zTopEst),
+                    .Stroke = stroke, .StrokeThickness = 1
+                }
+                CanvasAlzado.Children.Add(lin)
+            Next
+            ' Dos barras horizontales superior e inferior que simulan el cierre del estribo.
+            Dim horizSup As New Line With {
+                .X1 = mX(xi), .X2 = mX(xf), .Y1 = mZ(zTopEst), .Y2 = mZ(zTopEst),
+                .Stroke = stroke, .StrokeThickness = 1
+            }
+            Dim horizInf As New Line With {
+                .X1 = mX(xi), .X2 = mX(xf), .Y1 = mZ(zBotEst), .Y2 = mZ(zBotEst),
+                .Stroke = stroke, .StrokeThickness = 1
+            }
+            CanvasAlzado.Children.Add(horizSup)
+            CanvasAlzado.Children.Add(horizInf)
+        End If
+
+        ' ── Línea de nivel del acero inferior y superior (referencia) ──
+        Dim brushRef = BuscarBrush("BrushCanvasGrid")
+        CanvasAlzado.Children.Add(New Line With {
+            .X1 = mX(coordMin), .X2 = mX(coordMax),
+            .Y1 = mZ(td.Recub_Inf), .Y2 = mZ(td.Recub_Inf),
+            .Stroke = brushRef, .StrokeThickness = 0.5,
+            .StrokeDashArray = New DoubleCollection({3, 3})
+        })
+        CanvasAlzado.Children.Add(New Line With {
+            .X1 = mX(coordMin), .X2 = mX(coordMax),
+            .Y1 = mZ(td.Espesor - td.Recub_Sup), .Y2 = mZ(td.Espesor - td.Recub_Sup),
+            .Stroke = brushRef, .StrokeThickness = 0.5,
+            .StrokeDashArray = New DoubleCollection({3, 3})
+        })
+
+        ' ── Etiqueta del corte ────────────────────────────────────
+        Dim lbl As New TextBlock With {
+            .Text = $"Corte {If(_corteEsXX, "X-X", "Y-Y")} · h={td.Espesor:0.00} m · ancho={anchoDado:0.00} m",
+            .FontSize = 11,
+            .Foreground = BuscarBrush("BrushTextoSecundario")
+        }
+        Canvas.SetLeft(lbl, xOff) : Canvas.SetTop(lbl, zBotPx + profPilote * esc + 10)
+        CanvasAlzado.Children.Add(lbl)
+    End Sub
+
+    Private Sub DibujarCapaBarras(n As Integer, diam As String,
+                                  mX As Func(Of Double, Double), mZ As Func(Of Double, Double),
+                                  coordMin As Double, coordMax As Double,
+                                  recLat As Double, zMundo As Double,
+                                  esc As Double, br As Brush)
+        If n <= 0 Then Return
+        Dim ancho = coordMax - coordMin - 2 * recLat
+        Dim xi = coordMin + recLat
+        Dim rPx = Math.Max(3.0, DadoChequeosService.DiametroBarraEnMm(diam) / 2.0 * esc / 1000.0)
+        For i = 0 To n - 1
+            Dim xpos = If(n = 1, (coordMin + coordMax) * 0.5, xi + i * (ancho / (n - 1)))
+            DibujarCirculoBarra(mX(xpos), mZ(zMundo), rPx, br)
+        Next
+    End Sub
+
+    Private Sub DibujarCirculoBarra(cx As Double, cy As Double, r As Double, br As Brush)
+        Dim e As New Ellipse With {.Width = r * 2, .Height = r * 2, .Fill = br}
+        Canvas.SetLeft(e, cx - r)
+        Canvas.SetTop(e, cy - r)
+        CanvasAlzado.Children.Add(e)
     End Sub
 
     Private Sub OnPilotesCollectionChanged(sender As Object, e As NotifyCollectionChangedEventArgs)

@@ -24,11 +24,52 @@ Partial Public Class DadoDetalleWindow
         ' La matriz es un DataTable con columnas dinámicas. Binding manual.
         GridMatriz.ItemsSource = _vm.MatrizCombinaciones.DefaultView
 
+        ' Grid de flexo-compresión por pilote (solo si el dado es flexible).
+        If GridFlexoComp IsNot Nothing Then
+            GridFlexoComp.ItemsSource = ConstruirFilasFlexoComp()
+        End If
+
         AddHandler Loaded, Sub(s, e)
                                DibujarDado()
                                DibujarSTM()
                                DibujarEscena3D()
                            End Sub
+    End Sub
+
+    ''' <summary>
+    ''' Combina ResumenPilote (Pu_max por pilote) con PilotePosicion
+    ''' (M_Residual_X/Y, CD_FlexoCompresion) para la tabla del tab de chequeos.
+    ''' </summary>
+    Private Function ConstruirFilasFlexoComp() As List(Of Object)
+        Dim filas As New List(Of Object)
+        If _vm?.TipoDado Is Nothing Then Return filas
+        Dim td = _vm.TipoDado
+        For i = 0 To td.Pilotes.Count - 1
+            Dim pp = td.Pilotes(i)
+            Dim rp = If(i < _vm.ResumenPorPilote.Count, _vm.ResumenPorPilote(i), Nothing)
+            Dim puMax As Double = If(rp IsNot Nothing, rp.Pu_Max, 0)
+            filas.Add(New With {
+                .Numero = i + 1,
+                .X_Local = pp.X_Local,
+                .Y_Local = pp.Y_Local,
+                .Pu_Max = puMax,
+                .M_Residual_X_Pilote = pp.M_Residual_X,
+                .M_Residual_Y_Pilote = pp.M_Residual_Y,
+                .CD_FlexoCompresion_Pilote = pp.CD_FlexoCompresion
+            })
+        Next
+        Return filas
+    End Function
+
+    ''' <summary>
+    ''' Handler del botón "Ver flexo-compresión por pilote" en la pestaña Chequeos.
+    ''' Hace scroll a la tabla de C/D por pilote (que está más abajo en la misma pestaña).
+    ''' </summary>
+    Private Sub BtnVerFlexoComp_Click(sender As Object, e As RoutedEventArgs)
+        If GridFlexoComp IsNot Nothing Then
+            GridFlexoComp.Focus()
+            GridFlexoComp.BringIntoView()
+        End If
     End Sub
 
     Private Sub Chk3D_Toggle(sender As Object, e As RoutedEventArgs)
@@ -294,7 +335,7 @@ Partial Public Class DadoDetalleWindow
         ' Línea del nivel del acero inferior (tensores)
         CanvasSTM.Children.Add(New Line With {
             .X1 = mX(minX), .X2 = mX(maxX),
-            .Y1 = mZ(td.Recubrimiento), .Y2 = mZ(td.Recubrimiento),
+            .Y1 = mZ(td.Recub_Inf), .Y2 = mZ(td.Recub_Inf),
             .Stroke = BuscarBrush("BrushCanvasGrid"),
             .StrokeThickness = 0.8,
             .StrokeDashArray = New DoubleCollection({3, 3})
@@ -448,7 +489,7 @@ Partial Public Class DadoDetalleWindow
            stm IsNot Nothing AndAlso stm.Modelo IsNot Nothing AndAlso
            stm.Modelo.NodoSuperior IsNot Nothing Then
 
-            Dim rec = td.Recubrimiento
+            Dim rec = td.Recub_Inf
             Dim zSup = td.Espesor
             Dim zInf = rec
 
@@ -496,7 +537,148 @@ Partial Public Class DadoDetalleWindow
             Next
         End If
 
+        ' ── Refuerzo del dado (longitudinal inf + sup + estribos + laterales) ──
+        If Chk3D_Refuerzo IsNot Nothing AndAlso Chk3D_Refuerzo.IsChecked = True Then
+            DibujarRefuerzo3D(td)
+        End If
+
         Viewport3D.ZoomExtents(400)
+    End Sub
+
+    ''' <summary>
+    ''' Dibuja longitudinales inferiores/superiores como pipes, laterales
+    ''' idem, y estribos como polylines cerrados a lo largo del dado. Colores
+    ''' convencionales: inf azul-grafito, sup gris oscuro, estribos gris medio.
+    ''' </summary>
+    Private Sub DibujarRefuerzo3D(td As TipoDado)
+        ' Bounding box del polígono — asume rectangular-dominante para simplificar.
+        Dim xMin As Double = Double.PositiveInfinity, xMax As Double = Double.NegativeInfinity
+        Dim yMin As Double = Double.PositiveInfinity, yMax As Double = Double.NegativeInfinity
+        For Each v In td.Poligono
+            If v.X < xMin Then xMin = v.X
+            If v.X > xMax Then xMax = v.X
+            If v.Y < yMin Then yMin = v.Y
+            If v.Y > yMax Then yMax = v.Y
+        Next
+        Dim rec = td.Recub_Inf, recSup = td.Recub_Sup, recLat = td.Recub_Lat
+        Dim zInf = rec                        ' centroide barras inferiores
+        Dim zSup = td.Espesor - recSup        ' centroide barras superiores
+        Dim colorInf = Color.FromRgb(&H3C, &H60, &H9A)   ' azul grafito
+        Dim colorSup = Color.FromRgb(&H5A, &H5A, &H5A)
+        Dim colorEstribo = Color.FromRgb(&H7A, &H7A, &H7A)
+        Dim colorLat = Color.FromRgb(&H8A, &H5A, &H5A)
+
+        ' Barras inferiores en X: NumBarras_Inf_X repartidas en Y, van de xMin+rec a xMax-rec.
+        DibujarBarrasEnDireccion(td.NumBarras_Inf_X, "X",
+                                 xMin + recLat, xMax - recLat,
+                                 yMin + recLat, yMax - recLat,
+                                 zInf, colorInf, td.Diametro_Barras_Inf_X)
+        ' Barras inferiores en Y: NumBarras_Inf_Y repartidas en X, van de yMin+rec a yMax-rec.
+        DibujarBarrasEnDireccion(td.NumBarras_Inf_Y, "Y",
+                                 xMin + recLat, xMax - recLat,
+                                 yMin + recLat, yMax - recLat,
+                                 zInf, colorInf, td.Diametro_Barras_Inf_Y)
+        ' Barras superiores.
+        DibujarBarrasEnDireccion(td.NumBarras_Sup_X, "X",
+                                 xMin + recLat, xMax - recLat,
+                                 yMin + recLat, yMax - recLat,
+                                 zSup, colorSup, td.Diametro_Barras_Sup_X)
+        DibujarBarrasEnDireccion(td.NumBarras_Sup_Y, "Y",
+                                 xMin + recLat, xMax - recLat,
+                                 yMin + recLat, yMax - recLat,
+                                 zSup, colorSup, td.Diametro_Barras_Sup_Y)
+
+        ' Estribos: rectángulos cerrados en el plano (X,Y) × Z recorrido vertical.
+        If td.Separacion_Estribos > 0 Then
+            Dim xi = xMin + recLat, xf = xMax - recLat
+            Dim yi = yMin + recLat, yf = yMax - recLat
+            Dim ne = CInt(Math.Floor((xf - xi) / td.Separacion_Estribos)) + 1
+            Dim z0 = zInf + 0.02, z1 = zSup - 0.02
+            ' Estribos verticales en planos X = cte (el estribo abraza el ancho Y, alto Z).
+            For i = 0 To ne - 1
+                Dim xpos = xi + i * td.Separacion_Estribos
+                If xpos > xf Then Exit For
+                Viewport3D.Children.Add(New LinesVisual3D With {
+                    .Color = colorEstribo, .Thickness = 1.5,
+                    .Points = New Point3DCollection From {
+                        New Point3D(xpos, yi, z0), New Point3D(xpos, yf, z0),
+                        New Point3D(xpos, yf, z0), New Point3D(xpos, yf, z1),
+                        New Point3D(xpos, yf, z1), New Point3D(xpos, yi, z1),
+                        New Point3D(xpos, yi, z1), New Point3D(xpos, yi, z0)
+                    }
+                })
+            Next
+        End If
+
+        ' Laterales (dado profundo): barras horizontales en caras verticales.
+        If td.NumBarras_Lat_X > 0 Then
+            Dim zs = ReparteZ(td.NumBarras_Lat_X, zInf + 0.1, zSup - 0.1)
+            For Each z In zs
+                ' Cara perpendicular a X: dos barras (una en xMin+rec, otra en xMax-rec), a lo largo de Y.
+                DibujarCilindro3D(xMin + recLat, (yMin + yMax) * 0.5, z, "Y", (yMax - yMin) - 2 * recLat, colorLat, 0.008)
+                DibujarCilindro3D(xMax - recLat, (yMin + yMax) * 0.5, z, "Y", (yMax - yMin) - 2 * recLat, colorLat, 0.008)
+            Next
+        End If
+        If td.NumBarras_Lat_Y > 0 Then
+            Dim zs = ReparteZ(td.NumBarras_Lat_Y, zInf + 0.1, zSup - 0.1)
+            For Each z In zs
+                DibujarCilindro3D((xMin + xMax) * 0.5, yMin + recLat, z, "X", (xMax - xMin) - 2 * recLat, colorLat, 0.008)
+                DibujarCilindro3D((xMin + xMax) * 0.5, yMax - recLat, z, "X", (xMax - xMin) - 2 * recLat, colorLat, 0.008)
+            Next
+        End If
+    End Sub
+
+    Private Sub DibujarBarrasEnDireccion(n As Integer, dir As String,
+                                         xMin As Double, xMax As Double,
+                                         yMin As Double, yMax As Double,
+                                         z As Double, c As Color, diamBarra As String)
+        If n <= 0 Then Return
+        Dim db As Double = DadoChequeosService.DiametroBarraEnMm(diamBarra) / 1000.0
+        If db <= 0 Then db = 0.016
+        If dir = "X" Then
+            ' Barras a lo largo de X, repartidas en Y.
+            Dim ys = RepartirCoords(n, yMin, yMax)
+            For Each y In ys
+                DibujarCilindro3D((xMin + xMax) * 0.5, y, z, "X", xMax - xMin, c, db * 0.5)
+            Next
+        Else
+            Dim xs = RepartirCoords(n, xMin, xMax)
+            For Each x In xs
+                DibujarCilindro3D(x, (yMin + yMax) * 0.5, z, "Y", yMax - yMin, c, db * 0.5)
+            Next
+        End If
+    End Sub
+
+    Private Function RepartirCoords(n As Integer, cMin As Double, cMax As Double) As Double()
+        If n = 1 Then Return New Double() {(cMin + cMax) * 0.5}
+        Dim ds(n - 1) As Double
+        Dim paso = (cMax - cMin) / (n - 1)
+        For i = 0 To n - 1 : ds(i) = cMin + i * paso : Next
+        Return ds
+    End Function
+
+    Private Function ReparteZ(n As Integer, zMin As Double, zMax As Double) As Double()
+        Return RepartirCoords(n, zMin, zMax)
+    End Function
+
+    Private Sub DibujarCilindro3D(cx As Double, cy As Double, cz As Double,
+                                  ejeDir As String, longitud As Double,
+                                  c As Color, radio As Double)
+        Dim normal As Vector3D
+        Dim origin As Point3D
+        Select Case ejeDir
+            Case "X"
+                normal = New Vector3D(1, 0, 0) : origin = New Point3D(cx - longitud * 0.5, cy, cz)
+            Case "Y"
+                normal = New Vector3D(0, 1, 0) : origin = New Point3D(cx, cy - longitud * 0.5, cz)
+            Case Else
+                normal = New Vector3D(0, 0, 1) : origin = New Point3D(cx, cy, cz - longitud * 0.5)
+        End Select
+        Viewport3D.Children.Add(New TruncatedConeVisual3D With {
+            .Origin = origin, .Normal = normal, .Height = longitud,
+            .BaseRadius = radio, .TopRadius = radio,
+            .Fill = New SolidColorBrush(c)
+        })
     End Sub
 
     Private Function MaterialFromGris(valor As Byte, Optional opacidad As Double = 1.0) As Material

@@ -15,6 +15,16 @@ Public Class PilotePosicion
     ''' <summary>Nombre del TipoPilote en el catálogo del proyecto.</summary>
     Public Property NombreTipoPilote As String = ""
 
+    ' ── Momento residual por pilote (Pieza 3, dado flexible) ─────
+    ''' <summary>Momento residual por flexión del dado, alrededor del eje X local [kN·m].</summary>
+    <OptionalField> Public M_Residual_X As Double
+
+    ''' <summary>Momento residual por flexión del dado, alrededor del eje Y local [kN·m].</summary>
+    <OptionalField> Public M_Residual_Y As Double
+
+    ''' <summary>C/D de flexo-compresión biaxial (Bresler). 0 = no aplica.</summary>
+    <OptionalField> Public CD_FlexoCompresion As Double
+
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
         If NombreTipoPilote Is Nothing Then NombreTipoPilote = ""

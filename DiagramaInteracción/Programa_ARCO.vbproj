@@ -861,6 +861,7 @@
     <Compile Include="Formularios\14_Pilotes\Services\PiloteReporteExcelService.vb" />
     <Compile Include="Formularios\14_Pilotes\Services\STMModelo.vb" />
     <Compile Include="Formularios\14_Pilotes\Services\STMService.vb" />
+    <Compile Include="Formularios\14_Pilotes\Services\DadoChequeosService.vb" />
     <Compile Include="Formularios\14_Pilotes\ViewModels\ObservableVM.vb" />
     <Compile Include="Formularios\14_Pilotes\ViewModels\RelayCommand.vb" />
     <Compile Include="Formularios\14_Pilotes\ViewModels\TipoPiloteVM.vb" />

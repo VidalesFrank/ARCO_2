@@ -536,6 +536,149 @@
             </Grid>
         </TabItem>
 
+        <!-- ═════════════════ PESTAÑA CHEQUEOS ADICIONALES ═════════════════ -->
+        <TabItem Header="Chequeos adicionales">
+            <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Fila 1: Rigidez del dado + alerta flexo-compresión -->
+                    <Border Grid.Row="0" Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="RIGIDEZ DEL DADO" FontSize="11"
+                                       Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,6"/>
+                            <TextBlock Text="{Binding RigidezResumen}" FontSize="13" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                            <!-- Alerta y botón de flexo-compresión (solo si flexible) -->
+                            <Border Margin="0,10,0,0" Padding="12,10"
+                                    Background="#FFF4E5" BorderBrush="#E8A33B" BorderThickness="1"
+                                    CornerRadius="3"
+                                    Visibility="{Binding EsDadoFlexible, Converter={StaticResource BoolVis}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="⚠ Chequeo de flexo-compresión de los pilotes" FontWeight="SemiBold"
+                                                   FontSize="12.5" Foreground="#8A5A00"/>
+                                        <TextBlock FontSize="11.5" Foreground="#8A5A00" TextWrapping="Wrap"
+                                                   Text="El dado flexiona. Cada pilote recibe un M_residual proporcional. El C/D biaxial (Bresler elíptico) se calcula con la DI circular del Módulo 10. Micropilotes bloqueados a 0.01 (no aptos para flexión)."/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Style="{StaticResource BtnSecundario}"
+                                            Content="Ver flexo-compresión por pilote" FontSize="12"
+                                            Padding="12,6" Margin="14,0,0,0"
+                                            Click="BtnVerFlexoComp_Click"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Fila 2: Cards de C/D de los 4 chequeos -->
+                    <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,14">
+                        <Border Style="{StaticResource CardKPI}" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="PUNZONAMIENTO" FontSize="11"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding CD_Punzonamiento, Converter={StaticResource CDTexto}}"
+                                           FontSize="26" FontFamily="{DynamicResource FuenteDisplay}"
+                                           Foreground="{Binding CD_Punzonamiento, Converter={StaticResource CDColor}}"/>
+                                <TextBlock Text="C.11.11 · φVc / Vu" FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource CardKPI}" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="CUANTÍA MÍNIMA" FontSize="11"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding CD_Cuantia_Minima, Converter={StaticResource CDTexto}}"
+                                           FontSize="26" FontFamily="{DynamicResource FuenteDisplay}"
+                                           Foreground="{Binding CD_Cuantia_Minima, Converter={StaticResource CDColor}}"/>
+                                <TextBlock Text="C.10.5 · As/As_min" FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource CardKPI}" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="LD TENSOR X" FontSize="11"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding CD_LD_Tensor_X, Converter={StaticResource CDTexto}}"
+                                           FontSize="26" FontFamily="{DynamicResource FuenteDisplay}"
+                                           Foreground="{Binding CD_LD_Tensor_X, Converter={StaticResource CDColor}}"/>
+                                <TextBlock Text="C.23.4.2 · ld_disp/ld_req" FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource CardKPI}">
+                            <StackPanel>
+                                <TextBlock Text="LD TENSOR Y" FontSize="11"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding CD_LD_Tensor_Y, Converter={StaticResource CDTexto}}"
+                                           FontSize="26" FontFamily="{DynamicResource FuenteDisplay}"
+                                           Foreground="{Binding CD_LD_Tensor_Y, Converter={StaticResource CDColor}}"/>
+                                <TextBlock Text="C.23.4.2 · ld_disp/ld_req" FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+
+                    <!-- Fila 3: Card C/D flexo-compresión del dado (si aplica) -->
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,14"
+                            Visibility="{Binding EsDadoFlexible, Converter={StaticResource BoolVis}}">
+                        <StackPanel>
+                            <TextBlock Text="FLEXO-COMPRESIÓN (peor pilote del dado)" FontSize="11"
+                                       Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                <TextBlock Text="{Binding CD_FlexoCompresion, Converter={StaticResource CDTexto}}"
+                                           FontSize="34" FontFamily="{DynamicResource FuenteDisplay}"
+                                           Foreground="{Binding CD_FlexoCompresion, Converter={StaticResource CDColor}}"/>
+                                <TextBlock Text="  C/D biaxial (Bresler)" FontSize="12" VerticalAlignment="Bottom"
+                                           Margin="8,0,0,8" Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Fila 4: Tabla de M_residual y C/D por pilote (solo si flexible) -->
+                    <Border Grid.Row="3" Style="{StaticResource Card}" Padding="18,14"
+                            Visibility="{Binding EsDadoFlexible, Converter={StaticResource BoolVis}}">
+                        <StackPanel>
+                            <TextBlock Text="Momento residual y flexo-compresión por pilote"
+                                       FontFamily="{DynamicResource FuenteDisplay}" FontSize="14"
+                                       Foreground="{DynamicResource BrushTextoPrincipal}" Margin="0,0,0,8"/>
+                            <DataGrid x:Name="GridFlexoComp"
+                                      AutoGenerateColumns="False"
+                                      HeadersVisibility="Column"
+                                      CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                                      GridLinesVisibility="All"
+                                      HorizontalGridLinesBrush="{DynamicResource BrushBordeTenue}"
+                                      VerticalGridLinesBrush="{DynamicResource BrushBordeTenue}"
+                                      Background="Transparent" BorderThickness="0"
+                                      RowHeight="26" FontSize="11.5"
+                                      AlternatingRowBackground="{DynamicResource BrushBordeTenue}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Pilote" Binding="{Binding Numero}" Width="60"/>
+                                    <DataGridTextColumn Header="X [m]" Binding="{Binding X_Local, StringFormat={}{0:0.00}}" Width="70"/>
+                                    <DataGridTextColumn Header="Y [m]" Binding="{Binding Y_Local, StringFormat={}{0:0.00}}" Width="70"/>
+                                    <DataGridTextColumn Header="Pu_max [kN]" Binding="{Binding Pu_Max, StringFormat={}{0:0}}" Width="100"/>
+                                    <DataGridTextColumn Header="M_x [kN·m]" Binding="{Binding M_Residual_X_Pilote, StringFormat={}{0:0.0}}" Width="110"/>
+                                    <DataGridTextColumn Header="M_y [kN·m]" Binding="{Binding M_Residual_Y_Pilote, StringFormat={}{0:0.0}}" Width="110"/>
+                                    <DataGridTextColumn Header="C/D flexo-comp"
+                                                        Binding="{Binding CD_FlexoCompresion_Pilote, StringFormat={}{0:0.00}}"
+                                                        Width="130"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </ScrollViewer>
+        </TabItem>
+
         <!-- ═════════════════ PESTAÑA 3D ═════════════════ -->
         <TabItem Header="Vista 3D">
             <Grid Margin="0,12,0,0">
@@ -560,6 +703,9 @@
                                   Checked="Chk3D_Toggle" Unchecked="Chk3D_Toggle"
                                   Margin="0,0,14,0" VerticalAlignment="Center"/>
                         <CheckBox x:Name="Chk3D_STM" Content="Puntales y tensores STM" IsChecked="True"
+                                  Checked="Chk3D_Toggle" Unchecked="Chk3D_Toggle"
+                                  Margin="0,0,14,0" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="Chk3D_Refuerzo" Content="Refuerzo (barras + estribos)" IsChecked="False"
                                   Checked="Chk3D_Toggle" Unchecked="Chk3D_Toggle"
                                   Margin="0,0,20,0" VerticalAlignment="Center"/>
                         <Button Style="{StaticResource BtnSecundario}" Content="⟲ Ajustar vista"

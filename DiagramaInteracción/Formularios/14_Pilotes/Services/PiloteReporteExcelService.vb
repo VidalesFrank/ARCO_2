@@ -337,7 +337,7 @@ Public Module PiloteReporteExcelService
             ws.Cell(fila, 2).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left
             ReporteHelpers.EscribirValor(ws.Cell(fila, 3), td.Pilotes.Count, "0")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 4), td.Espesor, "0.00")
-            ReporteHelpers.EscribirValor(ws.Cell(fila, 5), td.Recubrimiento, "0.000")
+            ReporteHelpers.EscribirValor(ws.Cell(fila, 5), td.Recub_Inf, "0.000")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 6), DadoGeometria.AreaPoligono(td.Poligono), "0.00")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 7), bbox.Item1, "0.00")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 8), bbox.Item2, "0.00")

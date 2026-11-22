@@ -52,7 +52,9 @@ Public Module STMService
         If tipoDado Is Nothing OrElse resultado Is Nothing Then Return m
         If tipoDado.Pilotes.Count = 0 OrElse resultado.PorPilote.Count = 0 Then Return m
 
-        Dim d = Math.Max(0.01, tipoDado.Espesor - tipoDado.Recubrimiento)
+        ' d efectivo mide del nodo CCC superior al centroide del acero inferior →
+        ' usa Recub_Inf (no el viejo Recubrimiento ambiguo).
+        Dim d = Math.Max(0.01, tipoDado.Espesor - tipoDado.Recub_Inf)
         m.D_Efectivo = d
 
         ' Nodo superior en el centroide del polígono a Z = Espesor.
@@ -71,7 +73,7 @@ Public Module STMService
         For Each rp In resultado.PorPilote
             Dim nInf As New NodoSTM With {
                 .Nombre = $"N_p{rp.Numero}",
-                .X = rp.X_Local, .Y = rp.Y_Local, .Z = tipoDado.Recubrimiento,
+                .X = rp.X_Local, .Y = rp.Y_Local, .Z = tipoDado.Recub_Inf,
                 .Tipo = eTipoNodoSTM.CCT,
                 .BetaN = 0.80
             }
@@ -235,7 +237,7 @@ Public Module STMService
             Dim rHor = Math.Sqrt(dx * dx + dy * dy)
             Dim fracX = If(rHor > 0, Math.Abs(dx) / rHor, 1.0)
             Dim lbCol = tipoDado.LadoColumna_X * fracX + tipoDado.LadoColumna_Y * (1 - fracX)
-            Dim haNodo = tipoDado.Recubrimiento * 2.0  ' altura del nodo CCT ≈ 2·rec
+            Dim haNodo = tipoDado.Recub_Inf * 2.0  ' altura del nodo CCT ≈ 2·rec_inf
             Dim ws = lbCol * Math.Sin(theta) + haNodo * Math.Cos(theta)
             p.AnchoPuntal = ws
             p.EspesorPuntal = bDado

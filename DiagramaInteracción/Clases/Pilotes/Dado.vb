@@ -95,6 +95,32 @@ Public Class Dado
     ''' <summary>C/D del tensor en Y = As_provisto_Y / As_requerido_Y. 0 = no aplica.</summary>
     <OptionalField> Public CD_STM_Tensor_Y As Double
 
+    ' ── Chequeos adicionales (Pieza 2) ───────────────────────────
+    ''' <summary>C/D de punzonamiento del dado (NSR-10 C.11.11). 0 = no evaluado.</summary>
+    <OptionalField> Public CD_Punzonamiento As Double
+
+    ''' <summary>C/D de longitud de desarrollo del tensor STM en X (C.23.4.2).</summary>
+    <OptionalField> Public CD_LD_Tensor_X As Double
+
+    ''' <summary>C/D de longitud de desarrollo del tensor STM en Y (C.23.4.2).</summary>
+    <OptionalField> Public CD_LD_Tensor_Y As Double
+
+    ''' <summary>C/D de cuantía mínima (NSR-10 C.10.5), mínimo entre las caras aplicables.</summary>
+    <OptionalField> Public CD_Cuantia_Minima As Double
+
+    ' ── Rigidez del dado y flexo-compresión (Pieza 3) ────────────
+    ''' <summary>Relación de rigidez λ = h_dado / L_claro_max entre pilotes.</summary>
+    <OptionalField> Public Lambda_Rigidez As Double
+
+    ''' <summary>True si λ ≥ 0.5 (dado rígido → solo axial a los pilotes).</summary>
+    <OptionalField> Public EsRigido As Boolean
+
+    ''' <summary>Factor de participación del momento residual al pilote. 0 = rígido.</summary>
+    <OptionalField> Public Beta_M As Double
+
+    ''' <summary>C/D mínimo de flexo-compresión entre los pilotes del dado. 0 = no aplica (rígido).</summary>
+    <OptionalField> Public CD_FlexoCompresion As Double
+
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
         If JointLabel Is Nothing Then JointLabel = ""

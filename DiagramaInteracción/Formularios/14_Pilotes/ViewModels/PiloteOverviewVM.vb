@@ -180,7 +180,7 @@ Public Class PiloteOverviewVM
         CmdAplicarGeneradorHexagonal = New RelayCommand(AddressOf AplicarGeneradorHexagonal,
                                                         Function() TipoDadoSeleccionado IsNot Nothing)
         CmdRecalcular = New RelayCommand(Sub()
-                                             PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo)
+                                             PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo) : DadoChequeosService.EvaluarTodos(Modelo)
                                              RefrescarDadosVM()
                                              OnPropertyChanged(NameOf(NumApoyosCumplen))
                                              OnPropertyChanged(NameOf(PorcentajeCumplimiento))
@@ -510,7 +510,7 @@ Public Class PiloteOverviewVM
             Modelo.ListA_Combinaciones_Design.Add(nombre)
         Next
 
-        PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo)
+        PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo) : DadoChequeosService.EvaluarTodos(Modelo)
         RefrescarDadosVM()
         OnPropertyChanged(NameOf(NumCombinacionesSeleccionadas))
         OnPropertyChanged(NameOf(TextoCombinaciones))
@@ -607,7 +607,7 @@ Public Class PiloteOverviewVM
                     nAutoAsignados += 1
                 End If
             Next
-            PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo)
+            PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo) : DadoChequeosService.EvaluarTodos(Modelo)
         End If
 
         RefrescarDadosVM()
@@ -782,7 +782,7 @@ Public Class PiloteOverviewVM
             End If
         Next
 
-        PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo)
+        PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo) : DadoChequeosService.EvaluarTodos(Modelo)
         RefrescarDadosVM()
         OnPropertyChanged(NameOf(NumApoyosCumplen))
         OnPropertyChanged(NameOf(NumNoCumplen))

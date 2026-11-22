@@ -86,13 +86,43 @@ Public Class TipoDadoVM
         End Set
     End Property
 
-    Public Property Recubrimiento As Double
+    ''' <summary>
+    ''' Recubrimiento inferior [m]. Posición del centroide del acero de los tensores.
+    ''' Reemplazó al viejo Recubrimiento único en el modelo de datos.
+    ''' </summary>
+    Public Property Recub_Inf As Double
         Get
-            Return Modelo.Recubrimiento
+            Return Modelo.Recub_Inf
         End Get
         Set(value As Double)
-            If Modelo.Recubrimiento <> value Then
-                Modelo.Recubrimiento = value
+            If Modelo.Recub_Inf <> value Then
+                Modelo.Recub_Inf = value
+                OnPropertyChanged()
+            End If
+        End Set
+    End Property
+
+    ''' <summary>Recubrimiento superior [m]. Para la cara expuesta del dado.</summary>
+    Public Property Recub_Sup As Double
+        Get
+            Return Modelo.Recub_Sup
+        End Get
+        Set(value As Double)
+            If Modelo.Recub_Sup <> value Then
+                Modelo.Recub_Sup = value
+                OnPropertyChanged()
+            End If
+        End Set
+    End Property
+
+    ''' <summary>Recubrimiento lateral [m]. Holgura entre el borde del polígono y los pilotes.</summary>
+    Public Property Recub_Lat As Double
+        Get
+            Return Modelo.Recub_Lat
+        End Get
+        Set(value As Double)
+            If Modelo.Recub_Lat <> value Then
+                Modelo.Recub_Lat = value
                 OnPropertyChanged()
             End If
         End Set
@@ -205,6 +235,152 @@ Public Class TipoDadoVM
         Set(value As String)
             If Modelo.Diametro_Barras_Inf_Y <> value Then
                 Modelo.Diametro_Barras_Inf_Y = If(value, "")
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    ' ── Refuerzo superior ────────────────────────────────────────
+    Public Property NumBarras_Sup_X As Integer
+        Get
+            Return Modelo.NumBarras_Sup_X
+        End Get
+        Set(value As Integer)
+            If Modelo.NumBarras_Sup_X <> value Then
+                Modelo.NumBarras_Sup_X = Math.Max(0, value)
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property Diametro_Barras_Sup_X As String
+        Get
+            Return Modelo.Diametro_Barras_Sup_X
+        End Get
+        Set(value As String)
+            If Modelo.Diametro_Barras_Sup_X <> value Then
+                Modelo.Diametro_Barras_Sup_X = If(value, "")
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property NumBarras_Sup_Y As Integer
+        Get
+            Return Modelo.NumBarras_Sup_Y
+        End Get
+        Set(value As Integer)
+            If Modelo.NumBarras_Sup_Y <> value Then
+                Modelo.NumBarras_Sup_Y = Math.Max(0, value)
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property Diametro_Barras_Sup_Y As String
+        Get
+            Return Modelo.Diametro_Barras_Sup_Y
+        End Get
+        Set(value As String)
+            If Modelo.Diametro_Barras_Sup_Y <> value Then
+                Modelo.Diametro_Barras_Sup_Y = If(value, "")
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    ' ── Estribos / confinamiento ─────────────────────────────────
+    Public Property Diametro_Estribos As String
+        Get
+            Return Modelo.Diametro_Estribos
+        End Get
+        Set(value As String)
+            If Modelo.Diametro_Estribos <> value Then
+                Modelo.Diametro_Estribos = If(value, "")
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property Separacion_Estribos As Double
+        Get
+            Return Modelo.Separacion_Estribos
+        End Get
+        Set(value As Double)
+            If Modelo.Separacion_Estribos <> value Then
+                Modelo.Separacion_Estribos = Math.Max(0.001, value)
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property Ramas_Estribos_V As Integer
+        Get
+            Return Modelo.Ramas_Estribos_V
+        End Get
+        Set(value As Integer)
+            If Modelo.Ramas_Estribos_V <> value Then
+                Modelo.Ramas_Estribos_V = Math.Max(2, value)
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property Ramas_Estribos_H As Integer
+        Get
+            Return Modelo.Ramas_Estribos_H
+        End Get
+        Set(value As Integer)
+            If Modelo.Ramas_Estribos_H <> value Then
+                Modelo.Ramas_Estribos_H = Math.Max(2, value)
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    ' ── Refuerzo lateral (dados profundos NSR-10 C.14.3) ────────
+    Public Property NumBarras_Lat_X As Integer
+        Get
+            Return Modelo.NumBarras_Lat_X
+        End Get
+        Set(value As Integer)
+            If Modelo.NumBarras_Lat_X <> value Then
+                Modelo.NumBarras_Lat_X = Math.Max(0, value)
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property NumBarras_Lat_Y As Integer
+        Get
+            Return Modelo.NumBarras_Lat_Y
+        End Get
+        Set(value As Integer)
+            If Modelo.NumBarras_Lat_Y <> value Then
+                Modelo.NumBarras_Lat_Y = Math.Max(0, value)
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property Diametro_Barras_Lat As String
+        Get
+            Return Modelo.Diametro_Barras_Lat
+        End Get
+        Set(value As String)
+            If Modelo.Diametro_Barras_Lat <> value Then
+                Modelo.Diametro_Barras_Lat = If(value, "")
                 OnPropertyChanged()
                 RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
             End If

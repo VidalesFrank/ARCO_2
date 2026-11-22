@@ -265,4 +265,87 @@ Public Class DadoDetalleVM
         End Get
     End Property
 
+    ' ── Chequeos adicionales (Pieza 2) + rigidez / flexo-compresión (Pieza 3) ──
+
+    Public ReadOnly Property CD_Punzonamiento As Double
+        Get
+            Return Modelo.CD_Punzonamiento
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_LD_Tensor_X As Double
+        Get
+            Return Modelo.CD_LD_Tensor_X
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_LD_Tensor_Y As Double
+        Get
+            Return Modelo.CD_LD_Tensor_Y
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Cuantia_Minima As Double
+        Get
+            Return Modelo.CD_Cuantia_Minima
+        End Get
+    End Property
+
+    Public ReadOnly Property Lambda_Rigidez As Double
+        Get
+            Return Modelo.Lambda_Rigidez
+        End Get
+    End Property
+
+    Public ReadOnly Property EsRigido As Boolean
+        Get
+            Return Modelo.EsRigido
+        End Get
+    End Property
+
+    Public ReadOnly Property Beta_M As Double
+        Get
+            Return Modelo.Beta_M
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_FlexoCompresion As Double
+        Get
+            Return Modelo.CD_FlexoCompresion
+        End Get
+    End Property
+
+    ''' <summary>True cuando el dado es flexible (β_M > 0) — activa UI de flexo-compresión.</summary>
+    Public ReadOnly Property EsDadoFlexible As Boolean
+        Get
+            Return Modelo.Beta_M > 0
+        End Get
+    End Property
+
+    ''' <summary>Resumen textual de la rigidez para la alerta de la UI.</summary>
+    Public ReadOnly Property RigidezResumen As String
+        Get
+            If Modelo.Lambda_Rigidez <= 0 Then Return "λ no evaluado"
+            If EsRigido Then
+                Return $"λ = {Modelo.Lambda_Rigidez:0.00} ≥ 0.50 → dado RÍGIDO · el momento del apoyo se " &
+                       "redistribuye como ΔP entre pilotes. No se chequea flexo-compresión."
+            End If
+            Dim pct = CInt(Math.Round(Modelo.Beta_M * 100.0))
+            Return $"λ = {Modelo.Lambda_Rigidez:0.00} < 0.50 → dado FLEXIBLE · se estima que ≈ {pct}% del " &
+                   "momento del apoyo se transmite como flexión a cada pilote."
+        End Get
+    End Property
+
+    ''' <summary>Resumen textual de los chequeos adicionales (para tooltip o header).</summary>
+    Public ReadOnly Property Chequeos_Resumen As String
+        Get
+            Dim xs As New List(Of String)
+            If Modelo.CD_Punzonamiento > 0 Then xs.Add($"Punz {Modelo.CD_Punzonamiento:0.00}")
+            If Modelo.CD_Cuantia_Minima > 0 Then xs.Add($"ρmin {Modelo.CD_Cuantia_Minima:0.00}")
+            If Modelo.CD_LD_Tensor_X > 0 Then xs.Add($"ldX {Modelo.CD_LD_Tensor_X:0.00}")
+            If Modelo.CD_LD_Tensor_Y > 0 Then xs.Add($"ldY {Modelo.CD_LD_Tensor_Y:0.00}")
+            Return String.Join(" · ", xs)
+        End Get
+    End Property
+
 End Class

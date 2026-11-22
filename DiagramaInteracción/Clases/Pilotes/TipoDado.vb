@@ -73,6 +73,43 @@ Public Class TipoDado
     ''' <summary>Diámetro de las barras inferiores en Y.</summary>
     <OptionalField> Public Diametro_Barras_Inf_Y As String = "#5"
 
+    ' ── Refuerzo superior del dado (cara expuesta) ────────────────
+    <OptionalField> Public NumBarras_Sup_X As Integer = 0
+    <OptionalField> Public Diametro_Barras_Sup_X As String = "#5"
+    <OptionalField> Public NumBarras_Sup_Y As Integer = 0
+    <OptionalField> Public Diametro_Barras_Sup_Y As String = "#5"
+
+    ' ── Estribos / confinamiento ──────────────────────────────────
+    ''' <summary>Diámetro de la barra del estribo (típicamente #3 o #4).</summary>
+    <OptionalField> Public Diametro_Estribos As String = "#3"
+
+    ''' <summary>Separación vertical entre estribos [m].</summary>
+    <OptionalField> Public Separacion_Estribos As Double = 0.20
+
+    ''' <summary>Nº de ramas verticales del estribo (en el plano paralelo a Y, corte X-X).</summary>
+    <OptionalField> Public Ramas_Estribos_V As Integer = 2
+
+    ''' <summary>Nº de ramas horizontales del estribo (en el plano paralelo a X, corte Y-Y).</summary>
+    <OptionalField> Public Ramas_Estribos_H As Integer = 2
+
+    ' ── Refuerzo lateral (caras verticales, NSR-10 C.14.3 dados profundos) ─
+    ''' <summary>Nº de barras laterales en la cara perpendicular a X (en el alzado Y-Y).</summary>
+    <OptionalField> Public NumBarras_Lat_X As Integer = 0
+
+    ''' <summary>Nº de barras laterales en la cara perpendicular a Y (en el alzado X-X).</summary>
+    <OptionalField> Public NumBarras_Lat_Y As Integer = 0
+
+    ''' <summary>Diámetro de las barras laterales.</summary>
+    <OptionalField> Public Diametro_Barras_Lat As String = "#4"
+
+    ' ── Recubrimientos diferenciados ─────────────────────────────
+    ' Reemplazan al campo Recubrimiento (ambiguo, se usaba como inf/sup/lat
+    ' indistintamente). El viejo campo queda como semilla en OnDeserialized.
+    ' Sentinela -1 → "aún no migrado desde Recubrimiento".
+    <OptionalField> Public Recub_Inf As Double = -1
+    <OptionalField> Public Recub_Sup As Double = -1
+    <OptionalField> Public Recub_Lat As Double = -1
+
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
         If Nombre Is Nothing Then Nombre = ""
@@ -86,6 +123,28 @@ Public Class TipoDado
         If Beta_Puntal <= 0 Then Beta_Puntal = 0.75
         If Diametro_Barras_Inf_X Is Nothing Then Diametro_Barras_Inf_X = "#5"
         If Diametro_Barras_Inf_Y Is Nothing Then Diametro_Barras_Inf_Y = "#5"
+        If Diametro_Barras_Sup_X Is Nothing Then Diametro_Barras_Sup_X = "#5"
+        If Diametro_Barras_Sup_Y Is Nothing Then Diametro_Barras_Sup_Y = "#5"
+        If Diametro_Estribos Is Nothing Then Diametro_Estribos = "#3"
+        If Separacion_Estribos <= 0 Then Separacion_Estribos = 0.20
+        If Ramas_Estribos_V <= 0 Then Ramas_Estribos_V = 2
+        If Ramas_Estribos_H <= 0 Then Ramas_Estribos_H = 2
+        If Diametro_Barras_Lat Is Nothing Then Diametro_Barras_Lat = "#4"
+        ' Migración desde Recubrimiento único: siembra los tres si están en sentinela.
+        If Recub_Inf < 0 Then Recub_Inf = If(Recubrimiento > 0, Recubrimiento, 0.075)
+        If Recub_Sup < 0 Then Recub_Sup = If(Recubrimiento > 0, Recubrimiento, 0.075)
+        If Recub_Lat < 0 Then Recub_Lat = If(Recubrimiento > 0, Recubrimiento, 0.075)
+    End Sub
+
+    ''' <summary>
+    ''' Constructor: siembra los tres recubrimientos nuevos con el default del
+    ''' viejo. Sin esto, instancias creadas con New() (no deserializadas) tendrían
+    ''' Recub_* = -1 y OnDeserialized no corre.
+    ''' </summary>
+    Public Sub New()
+        Recub_Inf = 0.075
+        Recub_Sup = 0.075
+        Recub_Lat = 0.075
     End Sub
 
     Public Overrides Function ToString() As String

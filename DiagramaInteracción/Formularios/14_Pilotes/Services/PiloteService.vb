@@ -507,7 +507,8 @@ Public Module PiloteService
             Dim p = tipoDado.Pilotes(i)
             Dim tp = contenedor?.BuscarTipoPilote(p.NombreTipoPilote)
             Dim radioP = If(tp IsNot Nothing, tp.Diametro * 0.5, 0.15)
-            Dim holguraReq = radioP + tipoDado.Recubrimiento
+            ' Recubrimiento lateral: holgura entre el pilote y el borde del polígono del dado.
+            Dim holguraReq = radioP + tipoDado.Recub_Lat
 
             Dim punto = New Punto2D(p.X_Local, p.Y_Local)
             If Not DadoGeometria.PuntoDentroPoligono(punto, tipoDado.Poligono) Then
@@ -594,6 +595,95 @@ Public Module PiloteService
             New Punto2D(a, b),
             New Punto2D(-a, b)
         }
+    End Function
+
+    ' =====================================================================
+    '  Flexo-compresión biaxial del pilote
+    '  Reusa AnalisisSeccionV2Service (Módulo 10) — fuente única de DI.
+    ' =====================================================================
+
+    ''' <summary>
+    ''' Genera las barras longitudinales de un pilote circular como
+    ''' List(Of RefuerzoSimple), listo para alimentar AnalisisSeccionV2Service.
+    ''' Las barras quedan equiespaciadas en un círculo de radio
+    ''' (D/2 − Recubrimiento). Coordenadas en METROS (convención del Módulo 10).
+    ''' </summary>
+    Public Function GenerarBarrasCirculares(tp As TipoPilote) As List(Of RefuerzoSimple)
+        Dim lista As New List(Of RefuerzoSimple)
+        If tp Is Nothing OrElse tp.NumBarras_Long < 2 Then Return lista
+        Dim radio = (tp.Diametro * 0.5) - tp.Recubrimiento
+        If radio <= 0 Then Return lista
+        Dim Ab = Funciones_00_Varias.AreaRefuerzo(tp.Diametro_Barra_Long)   ' mm²
+        Dim db_m = DadoChequeosService.DiametroBarraEnMm(tp.Diametro_Barra_Long) / 1000.0
+        For i = 0 To tp.NumBarras_Long - 1
+            Dim theta = 2 * Math.PI * i / tp.NumBarras_Long
+            lista.Add(New RefuerzoSimple(
+                i, tp.Diametro_Barra_Long,
+                CSng(db_m), CSng(Ab),
+                CSng(radio * Math.Cos(theta)),
+                CSng(radio * Math.Sin(theta))))
+        Next
+        Return lista
+    End Function
+
+    ''' <summary>
+    ''' Resultado de flexo-compresión biaxial de un pilote circular.
+    ''' </summary>
+    Public Class ResultadoFlexoCompPilote
+        Public Property Pu_kN As Double
+        Public Property Mx_kNm As Double
+        Public Property My_kNm As Double
+        Public Property PhiMn_kNm As Double     ' capacidad al mismo Pu (sección circular → iso)
+        Public Property Bresler As Double       ' √((Mx/φMn)² + (My/φMn)²)
+        Public Property CD As Double
+        Public Property Convergio As Boolean
+        Public Property Mensaje As String = ""
+    End Class
+
+    ''' <summary>
+    ''' Chequeo biaxial de flexo-compresión usando el DI canónico del Módulo 10.
+    ''' Dado un pilote circular con Pu, Mx, My, calcula Mn al axial Pu (una vez,
+    ''' porque la sección circular es rotacionalmente simétrica) y aplica Bresler
+    ''' elíptico: C/D = 1 / √((Mx/φMn)² + (My/φMn)²).
+    ''' </summary>
+    Public Function EvaluarFlexoCompresionBiaxial(tp As TipoPilote,
+                                                  Pu_kN As Double,
+                                                  Mx_kNm As Double,
+                                                  My_kNm As Double) As ResultadoFlexoCompPilote
+        Dim r As New ResultadoFlexoCompPilote With {
+            .Pu_kN = Pu_kN, .Mx_kNm = Mx_kNm, .My_kNm = My_kNm
+        }
+        If tp Is Nothing Then r.Mensaje = "TipoPilote nulo." : Return r
+        If tp.Diametro <= 0 OrElse tp.Fc <= 0 OrElse tp.Fy <= 0 Then
+            r.Mensaje = "TipoPilote sin fc/fy/diámetro válidos." : Return r
+        End If
+        If tp.NumBarras_Long < 2 Then r.Mensaje = "Mínimo 2 barras longitudinales." : Return r
+
+        Dim barras = GenerarBarrasCirculares(tp)
+        If barras.Count = 0 Then r.Mensaje = "No se generaron barras." : Return r
+
+        Const phi As Single = 0.65F
+        Const Es As Single = 200000.0F
+
+        ' La sección circular es simétrica → Mn no depende del ángulo. Una llamada.
+        Dim estado = AnalisisSeccionV2Service.CalcularEjeNeutroDadoP(
+            CSng(Pu_kN),
+            Funciones_10_AnalisisSeccion.TipoSeccion10.Circular,
+            CSng(tp.Diametro), CSng(tp.Diametro),
+            CSng(tp.Recubrimiento),
+            barras,
+            CSng(tp.Fc), CSng(tp.Fy), Es,
+            0.0F)
+        r.Convergio = estado.Convergio
+        r.Mensaje = estado.Mensaje
+        If Not estado.Convergio Then Return r
+
+        r.PhiMn_kNm = phi * estado.Mn
+        If r.PhiMn_kNm <= 0 Then Return r
+
+        r.Bresler = Math.Sqrt((Mx_kNm / r.PhiMn_kNm) ^ 2 + (My_kNm / r.PhiMn_kNm) ^ 2)
+        r.CD = If(r.Bresler > 0, Math.Round(1.0 / r.Bresler, 2), 0)
+        Return r
     End Function
 
 End Module
