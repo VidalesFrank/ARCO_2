@@ -41,6 +41,17 @@ Public Class cMuros
     <OptionalField> Public Lista_Combinaciones_ALR_G As New List(Of String)
     <OptionalField> Public Lista_Combinaciones_ALR_D As New List(Of String)
 
+    ' Combinaciones para c del chequeo por DEFORMACIONES (C.21.9.6.2), por
+    ' dirección del muro: X → sismo X principal, Y → sismo Y principal.
+    ' Subconjuntos de ListA_Combinaciones_Design. Mientras
+    ' Combinaciones_C_Validadas = False, ARCO las propone solo a partir del
+    ' nombre (MuroCombinacionesCService); al validarlas en
+    ' Form_Muros_CombinacionesC quedan fijas. Cambiar las combinaciones de
+    ' diseño vuelve a la propuesta automática.
+    <OptionalField> Public Lista_Combinaciones_C_X As New List(Of String)
+    <OptionalField> Public Lista_Combinaciones_C_Y As New List(Of String)
+    <OptionalField> Public Combinaciones_C_Validadas As Boolean
+
     Public Info_Diseño As Boolean
     Public Info_Secciones As Boolean
     Public Info_Cortante As Boolean
@@ -88,6 +99,8 @@ Public Class cMuros
         If ListA_Combinaciones_EB Is Nothing Then ListA_Combinaciones_EB = New List(Of String)
         If Lista_Combinaciones_ALR_G Is Nothing Then Lista_Combinaciones_ALR_G = New List(Of String)
         If Lista_Combinaciones_ALR_D Is Nothing Then Lista_Combinaciones_ALR_D = New List(Of String)
+        If Lista_Combinaciones_C_X Is Nothing Then Lista_Combinaciones_C_X = New List(Of String)
+        If Lista_Combinaciones_C_Y Is Nothing Then Lista_Combinaciones_C_Y = New List(Of String)
         If Joints Is Nothing Then Joints = New List(Of cJoint)()
         If Frames Is Nothing Then Frames = New List(Of cFrame)()
         AsegurarDefaultsOpciones()
@@ -108,6 +121,29 @@ Public Class cMuros
             Opt_DuY_YaAmplificado = False
             If Opt_fy_Diseno <= 0 Then Opt_fy_Diseno = 420.0F
         End If
+    End Sub
+
+    ' Combinaciones para c de los muros en la dirección dada. Sin validar, la
+    ' propuesta automática; validadas, la lista del usuario. En ambos casos
+    ' solo las que siguen siendo de diseño.
+    Public Function CombinacionesC(direccion As eNumeradores.eDireccion) As List(Of String)
+        Dim diseno = If(ListA_Combinaciones_Design, New List(Of String)())
+        If Not Combinaciones_C_Validadas Then
+            Return MuroCombinacionesCService.ProponerCombinacionesC(diseno, direccion)
+        End If
+        Dim lista = If(direccion = eNumeradores.eDireccion.Y, Lista_Combinaciones_C_Y, Lista_Combinaciones_C_X)
+        If lista Is Nothing Then Return New List(Of String)()
+        Dim setDiseno As New HashSet(Of String)(diseno)
+        Return lista.Where(Function(c) setDiseno.Contains(c)).ToList()
+    End Function
+
+    ' Vuelve a la propuesta automática (al cambiar las combinaciones de diseño).
+    Public Sub ReiniciarCombinacionesC()
+        Combinaciones_C_Validadas = False
+        If Lista_Combinaciones_C_X Is Nothing Then Lista_Combinaciones_C_X = New List(Of String)
+        If Lista_Combinaciones_C_Y Is Nothing Then Lista_Combinaciones_C_Y = New List(Of String)
+        Lista_Combinaciones_C_X.Clear()
+        Lista_Combinaciones_C_Y.Clear()
     End Sub
 
 End Class

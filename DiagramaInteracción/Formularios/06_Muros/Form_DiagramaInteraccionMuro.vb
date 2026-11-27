@@ -247,6 +247,20 @@ Public Class Form_DiagramaInteraccionMuro
 
         _chart.Series.Clear()
 
+        ' Recalcular con el motor único (MuroService.ActualizarDiagramaYFactor)
+        ' en vez de dibujar las listas guardadas en el .esm: así este diagrama es
+        ' idéntico al de "Ver Sección Muro" y al que usan las tablas, aunque el
+        ' proyecto se haya calculado con una versión anterior del motor.
+        If Seccion.ListaRefuerzoCompleto_Top IsNot Nothing AndAlso Seccion.ListaRefuerzoCompleto_Top.Count > 0 Then
+            Try
+                MuroService.ActualizarDiagramaYFactor(Seccion, Form_00_PaginaPrincipal.proyecto.Elementos.Muros.ListA_Combinaciones_Design)
+                Seccion.F_Flexo_Top = CSng(Math.Round(MurosResumenService.FlexoExtremo(Seccion, True).FDef, 2))
+                Seccion.F_Flexo_Bot = CSng(Math.Round(MurosResumenService.FlexoExtremo(Seccion, False).FDef, 2))
+            Catch ex As Exception
+                Logger.Error(ex, "Form_DiagramaInteraccionMuro.DibujarDiagrama", NombrePiso)
+            End Try
+        End If
+
         Dim esTop = _radioTop.Checked
         Dim listaMn = If(esTop, Seccion.Lista_Mn_Top, Seccion.Lista_Mn_Bot)
         Dim listaPn = If(esTop, Seccion.Lista_Pn_Top, Seccion.Lista_Pn_Bot)
@@ -308,8 +322,11 @@ Public Class Form_DiagramaInteraccionMuro
         Dim nomCrit As String = ""
 
         For Each comb In combsFiltradas
-            Dim m = Math.Abs(comb.M3)
-            Dim p = Math.Abs(comb.P)
+            ' Misma demanda que el C/D guardado (MuroService.DemandaPM): Pu con
+            ' signo en la sección elegida; la tracción queda bajo el eje M.
+            Dim dem = MuroService.DemandaPM(comb, esTop)
+            Dim m = dem.Mu
+            Dim p = dem.Pu
             sDemanda.Points.AddXY(m, p)
             sDemanda.Points(sDemanda.Points.Count - 1).ToolTip = comb.Name
 
@@ -426,7 +443,8 @@ Public Class Form_DiagramaInteraccionMuro
             .MarkerSize = 18,
             .IsVisibleInLegend = False
         }
-        sMarker.Points.AddXY(Math.Abs(comb.M3), Math.Abs(comb.P))
+        Dim demM = MuroService.DemandaPM(comb, _radioTop.Checked)
+        sMarker.Points.AddXY(demM.Mu, demM.Pu)
         sMarker.Points(0).ToolTip = nombre
         _chart.Series.Add(sMarker)
     End Sub

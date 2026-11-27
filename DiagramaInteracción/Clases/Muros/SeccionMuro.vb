@@ -265,7 +265,9 @@ Public Class SeccionMuro
         Public M3 As Single
 
         ' Con signo: separados Top/Bot, necesarios para evaluar σ_I vs σ_D
-        ' del instante crítico. P se guarda como |P| (compresión positiva);
+        ' del instante crítico. P_Top/P_Bot: compresión positiva y tracción
+        ' NEGATIVA (P de ETABS invertido) si P_ConSigno = True; en proyectos
+        ' anteriores al 2026-11-27 son |P| y la tracción figura como compresión.
         ' M3 y V2 preservan el signo real para decidir qué borde comprime.
         ' Convención: M3 > 0 comprime el borde Derecho (D);
         '             M3 < 0 comprime el borde Izquierdo (I).
@@ -279,6 +281,9 @@ Public Class SeccionMuro
         ' En .esm viejos queda False por default (OptionalField), y los consumidores
         ' caen al comportamiento legacy (P, M3, V2 absolutos para ambas secciones).
         <OptionalField> Public TieneFuerzasConSigno As Boolean
+        ' True si P_Top/P_Bot conservan el signo (tracción < 0). False en .esm
+        ' viejos: hay que reimportar Pier Forces para que la tracción cuente.
+        <OptionalField> Public P_ConSigno As Boolean
 
     End Class
 

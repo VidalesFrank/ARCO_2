@@ -24,6 +24,8 @@ Public Class Form_Muros_Opciones
     Private _chkDuXYaAmplificado As CheckBox
     Private _chkDuYYaAmplificado As CheckBox
     Private _lblCombos As Label
+    Private _btnCombosC As Button
+    Private _lblCombosC As Label
 
     ' Bloque 2 — Método EB
     Private _rbMetodoDef As RadioButton
@@ -119,7 +121,7 @@ Public Class Form_Muros_Opciones
         Dim y As Integer = 10
 
         '─── Bloque 1 ─────────────────────────────────────────────────────────
-        y = AgregarGrupo(content, y, "1. Sísmico / norma", 220, Sub(gb, yy)
+        y = AgregarGrupo(content, y, "1. Sísmico / norma", 270, Sub(gb, yy)
                                                                      yy = AgregarLabel(gb, "Nivel de disipación (NDE):", 14, yy)
                                                                      _cbNDE = New ComboBox() With {
                                                                         .Location = New Point(260, yy - 24),
@@ -158,6 +160,25 @@ Public Class Form_Muros_Opciones
                                                                         .Font = New Font("Segoe UI", 9, FontStyle.Italic)
                                                                      }
                                                                      gb.Controls.Add(_lblCombos)
+
+                                                                     yy += 22
+                                                                     yy = AgregarLabel(gb, "Combinaciones para c (sismo X / Y):", 14, yy)
+                                                                     _btnCombosC = New Button() With {
+                                                                        .Text = "Revisar…",
+                                                                        .Location = New Point(260, yy - 28),
+                                                                        .Size = New Size(100, 28),
+                                                                        .FlatStyle = FlatStyle.Flat,
+                                                                        .Font = New Font("Segoe UI", 9)
+                                                                     }
+                                                                     AddHandler _btnCombosC.Click, AddressOf OnRevisarCombosC
+                                                                     gb.Controls.Add(_btnCombosC)
+                                                                     _lblCombosC = New Label() With {
+                                                                        .Location = New Point(370, yy - 24),
+                                                                        .AutoSize = True,
+                                                                        .ForeColor = Color.FromArgb(80, 80, 80),
+                                                                        .Font = New Font("Segoe UI", 9, FontStyle.Italic)
+                                                                     }
+                                                                     gb.Controls.Add(_lblCombosC)
                                                                  End Sub)
 
         '─── Bloque 2 ─────────────────────────────────────────────────────────
@@ -280,6 +301,7 @@ Public Class Form_Muros_Opciones
         Else
             _lblCombos.Text = String.Join(", ", muros.ListA_Combinaciones_Design)
         End If
+        ActualizarResumenCombosC()
 
         Select Case muros.Opt_Metodo_EB
             Case cMuros.eMetodoEB.Deformaciones : _rbMetodoDef.Checked = True
@@ -352,6 +374,22 @@ Public Class Form_Muros_Opciones
             MessageBox.Show("Error al guardar opciones: " & ex.Message, "Error",
                              MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
+    End Sub
+
+    Private Sub ActualizarResumenCombosC()
+        Dim muros = proyecto.Elementos.Muros
+        If muros Is Nothing OrElse _lblCombosC Is Nothing Then Return
+        Dim nX = muros.CombinacionesC(eDireccion.X).Count
+        Dim nY = muros.CombinacionesC(eDireccion.Y).Count
+        _lblCombosC.Text = $"X: {nX}   Y: {nY}   " &
+                           If(muros.Combinaciones_C_Validadas, "(validadas)", "(propuesta automática)")
+    End Sub
+
+    Private Sub OnRevisarCombosC(sender As Object, e As EventArgs)
+        Using dlg As New Form_Muros_CombinacionesC()
+            dlg.ShowDialog(Me)
+        End Using
+        ActualizarResumenCombosC()
     End Sub
 
     Private Sub OnCancelar(sender As Object, e As EventArgs)

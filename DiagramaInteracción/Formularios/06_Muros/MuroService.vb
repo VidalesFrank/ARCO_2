@@ -74,7 +74,9 @@ Partial Public Class MuroService
 
     Public Shared Function EB_C(ByVal Dis As eDisipasion, ByVal Du As Single, ByVal Hw As Single, ByVal Lw As Single)
 
-        Dim du_hw_Lim As Single = 0.0075
+        ' NSR-10 C.21.9.6.2: δu/hw no menor que 0.007 (hasta 2026-11-27 decía
+        ' 0.0075). DMO: 0.0035, criterio de la empresa.
+        Dim du_hw_Lim As Single = 0.007
         Dim du_hw As Single = Math.Max(Du / Hw, du_hw_Lim)
 
         If Dis = eDisipasion.DMO Then
@@ -100,6 +102,8 @@ Partial Public Class MuroService
 
         Dim Chequeo As String = "No requiere"
 
+        ' El /0.9 es el umbral de aceptación de la empresa (UMBRAL_CD), no de la
+        ' norma: requiere EB si σ supera 0.2·fc en más de la tolerancia.
         If Esf_ > esf_max / 0.9 Then
             Chequeo = "Requiere"
         End If
@@ -270,9 +274,63 @@ Partial Public Class MuroService
         Return t_mejor
     End Function
 
+    ' fy con el que se arma el diagrama de muros (el mismo que usan
+    ' SRectangular / "Ver Sección Muro").
+    Public Const FY_DIAGRAMA_MUROS As Single = 420.0F
+
+    ''' <summary>
+    ''' ÚNICO punto donde se arma el diagrama de interacción de una sección de
+    ''' muro (Top y Bot) y su C/D. Lo usan el cálculo de Información Muro (las
+    ''' dos pasadas) y "Ver Diagrama P-M"; "Ver Sección Muro" usa el mismo motor
+    ''' (Funcion_Diagrama_Interaccion) con los mismos parámetros.
+    ''' Hasta 2026-11-27 "Ver Diagrama P-M" dibujaba las listas GUARDADAS en el
+    ''' .esm: un proyecto calculado antes de un cambio del motor mostraba el
+    ''' diagrama viejo mientras "Ver Sección Muro" mostraba el nuevo.
+    ''' </summary>
+    Public Shared Sub ActualizarDiagramaYFactor(sec As SeccionMuro, combosDiseno As IEnumerable(Of String))
+        If sec Is Nothing Then Return
+        Dim B = sec.tw_Planos, H = sec.Lw_Planos
+
+        Dim rT = Funcion_Diagrama_Interaccion(B, H, sec.ListaRefuerzoCompleto_Top, sec.fc, FY_DIAGRAMA_MUROS, 200000, 0)
+        sec.Lista_Mn_Top = rT.Item1 : sec.Lista_Pn_Top = rT.Item2
+        sec.Lista_M_Top = rT.Item3 : sec.Lista_P_Top = rT.Item4
+
+        Dim rB = Funcion_Diagrama_Interaccion(B, H, sec.ListaRefuerzoCompleto_Bot, sec.fc, FY_DIAGRAMA_MUROS, 200000, 0)
+        sec.Lista_Mn_Bot = rB.Item1 : sec.Lista_Pn_Bot = rB.Item2
+        sec.Lista_M_Bot = rB.Item3 : sec.Lista_P_Bot = rB.Item4
+
+        Dim setD As New HashSet(Of String)(If(combosDiseno, Enumerable.Empty(Of String)()))
+        Dim combos = If(sec.Lista_Combinaciones, New List(Of SeccionMuro.Fuerzas_Elementos)()).
+                     Where(Function(p) setD.Contains(p.Name)).ToList()
+
+        Dim fT = CalculoFactorCapacidad(combos, sec.Lista_Mn_Top, sec.Lista_Pn_Top, esTop:=True)
+        sec.Combinacion_Demanda_Flexo_Top = fT.Item1 : sec.Factor_Demanda_Flexo_Top = fT.Item2
+        Dim fB = CalculoFactorCapacidad(combos, sec.Lista_Mn_Bot, sec.Lista_Pn_Bot, esTop:=False)
+        sec.Combinacion_Demanda_Flexo_Bot = fB.Item1 : sec.Factor_Demanda_Flexo_Bot = fB.Item2
+    End Sub
+
+    ''' <summary>
+    ''' Demanda (Mu, Pu) de una combinación para el diagrama de interacción de la
+    ''' sección Top o Bot. Pu con signo ARCO: compresión &gt; 0, tracción &lt; 0
+    ''' (el diagrama llega hasta Pmin = −fy·As). Mu en valor absoluto: el muro es
+    ''' simétrico y el diagrama se dibuja en el semiplano M ≥ 0.
+    ''' Hasta 2026-11-27 se usaba .P = máx(|P_top|, |P_bot|): una combinación en
+    ''' tracción se evaluaba como compresión, que por debajo del punto balanceado
+    ''' AUMENTA φMn → C/D del lado no conservador. En .esm viejos (sin
+    ''' P_ConSigno) se mantiene el comportamiento anterior hasta reimportar.
+    ''' </summary>
+    Public Shared Function DemandaPM(c As SeccionMuro.Fuerzas_Elementos, esTop As Boolean) As (Mu As Single, Pu As Single)
+        If c Is Nothing Then Return (0, 0)
+        If c.TieneFuerzasConSigno AndAlso c.P_ConSigno Then
+            Return If(esTop, (Math.Abs(c.M3_Top), c.P_Top), (Math.Abs(c.M3_Bot), c.P_Bot))
+        End If
+        Return (Math.Abs(c.M3), c.P)
+    End Function
+
     Public Shared Function CalculoFactorCapacidad(solicitaciones As List(Of SeccionMuro.Fuerzas_Elementos),
                                                    Lista_Mn As List(Of Single),
-                                                   lista_Pn As List(Of Single)) As (String, Single)
+                                                   lista_Pn As List(Of Single),
+                                                   Optional esTop As Boolean = True) As (String, Single)
         Dim Factor_demanda As Single = 100
         Dim Solicitacion_Pr As String = ""
 
@@ -285,8 +343,9 @@ Partial Public Class MuroService
         For Each solicitacion As SeccionMuro.Fuerzas_Elementos In solicitaciones
             If solicitacion Is Nothing Then Continue For
 
-            Dim Md As Single = Math.Abs(solicitacion.M3)
-            Dim Pd As Single = solicitacion.P
+            Dim dem = DemandaPM(solicitacion, esTop)
+            Dim Md As Single = dem.Mu
+            Dim Pd As Single = dem.Pu
             If Md < 0.0001F Then Continue For
 
             Dim Factor As Single = FactorInteraccionDireccion(Md, Pd, Lista_Mn, lista_Pn)

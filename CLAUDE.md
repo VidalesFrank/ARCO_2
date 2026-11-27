@@ -152,6 +152,66 @@ El mapeo de celdas es crítico — Button4_Click (guardar) y SelectedIndexChange
 ### Filtro combo `C_Lista_Secciones_Principales`
 Solo mostrar muros que tienen `Ref_Modificado_Muros = True` **Y** al menos una sección con `S_Patron = True`.
 
+### Flexo-compresión: factor DEFINITIVO (único en todas las vistas)
+Dos lecturas por extremo (Top/Bot): **ρcol/ρreq** y **C/D del diagrama de
+interacción** (`Factor_Demanda_Flexo_*`). Regla (`MurosResumenService.FactorFlexoDefinitivo`):
+- ambos cumplen → el **menor** · uno cumple → **el que cumple** · ninguno → el **mayor**
+- uno sin dato → el otro; ninguno → NaN ("sin dato"). Se compara redondeado a 2 decimales.
+
+`FlexoExtremo(sec, esTop)` da las tres lecturas; `FlexoDefinitivoSeccion(sec)` el
+peor extremo. `F_Flexo_Top/Bot` guarda el definitivo. Lo leen Resultados (Flexo y
+Piso a Piso, con columnas para ρreq, ρcol, ρcol/ρreq, C/D DI y definitivo), el Resumen
+por muro, la planta, el dashboard, el Resumen Ejecutivo y los reportes. **No decidir
+con ρ ni con el DI por separado**: hasta 2026-11-27 unas vistas usaban uno y otras el
+otro, y el mismo piso salía con veredictos opuestos.
+
+El C/D del diagrama usa `MuroService.DemandaPM`: Pu **con signo** en la sección
+Top/Bot (el diagrama llega a Pmin = −fy·As). Antes usaba |P|: la tracción se evaluaba
+como compresión, que por debajo del balanceado aumenta φMn (del lado no conservador).
+
+### Diagrama de interacción rectangular: meseta HORIZONTAL en 0.8·P₀
+`Funcion_Diagrama_Interaccion` (muros, columnas, vigas de fundación, SRectangular)
+recorre también **c > H** y busca por bisección el c\* donde la curva real corta
+0.8·P₀ (NSR-10 C.10.3.6). La meseta va de (0, 0.8·P₀) a (Mn(c\*), 0.8·P₀). Hasta
+2026-11-27 el barrido empezaba en c = H: en un muro Pn(H) ≈ 0.65·P₀, el recorte
+nunca actuaba y el tope se unía con una **diagonal** (le quitaba más de la mitad
+de φMn a P = 0.75·P₀). φ usa εt **con signo**: con c > d la barra extrema está
+comprimida y φ = 0.65 (antes `Math.Abs` subía φ).
+
+En muros el diagrama + C/D de una sección se arma **solo** en
+`MuroService.ActualizarDiagramaYFactor` (Información Muro, las dos pasadas, y
+"Ver Diagrama P-M", que recalcula al dibujar). No dibujar `Lista_Mn_*`/`Lista_Pn_*`
+guardadas: un .esm calculado con un motor anterior las trae viejas, y eso hacía
+que "Ver Diagrama P-M" y "Ver Sección Muro" mostraran diagramas distintos.
+
+### Elementos de borde: qué combinaciones entran a cada criterio
+- **Deformaciones (C.21.9.6.2)**: c tiene que ser consistente con δu. Muro en
+  **X** → solo combinaciones de **sismo X principal**; muro en **Y** → **sismo Y
+  principal**. Convención de la empresa: `OrtX` = 1.0·SismoX + 0.3·SismoY, así que
+  `(27_d) 1.2CM+1.0OrtX+…` es de muros en X. `MuroCombinacionesCService` las
+  propone por el nombre y el usuario las valida en `Form_Muros_CombinacionesC`
+  (se abre tras elegir las combinaciones de diseño, y desde Opciones). Viven en
+  `cMuros.Lista_Combinaciones_C_X/_Y` + `Combinaciones_C_Validadas`.
+- **Esfuerzos (C.21.9.6.3)**: todas las combinaciones de diseño, cada una por
+  separado. El σ que decide es el de `MuroCService.SigmaChequeo` (misma fuente
+  ARCO/ETABS que c); la tabla de resultados muestra ese mismo valor.
+- `c` solo depende de Pu (`CalcularEjeNeutroDadoP`). Sin el filtro gobernaba la
+  combinación con más compresión (1.4CM o el sismo ortogonal). Hasta 2026-11-27 era así.
+- **Trampa:** en `DetalleCombinaciones_UnLado` una lista vacía significa "todas".
+  Para c usar `CalcularC_SeccionPorDireccion`, que devuelve False si no hay
+  combinaciones en la dirección del muro.
+- **Signos de P en muros:** ETABS `Pier Forces` da **P < 0 = compresión**. La
+  importación invierte UNA vez con `MuroCService.PDesdeETABS`; de ahí en adelante
+  (P_Top/P_Bot, motor de c, σ) compresión > 0. `Importar_Datos_de_Excel` deja el
+  valor crudo; la inversión de `Funciones_00_Varias` es de Pilas. No invertir otra vez.
+- `P_Top/P_Bot` llevan signo (compresión > 0, **tracción < 0**; `P_ConSigno`).
+  Antes eran |P| y la tracción por volcamiento entraba como compresión. Los .esm
+  viejos necesitan reimportar Pier Forces.
+- δu/hw mínimo **0.007** (DMO 0.0035). El `/0.9` de `EB_Esf` es el umbral de
+  aceptación de la empresa, no de la norma: se conserva.
+- Dirección del muro: `DireccionPorAngulo(AxisAngle)` por |sen| vs |cos| (antes
+  "ángulo > 10 → Y", que marcaba como Y un muro a 180°).
+
 ### Vu en muros
 Se calcula en `Obtencion_Macroparametros()` usando `ListA_Combinaciones_Design`:
 ```vb
@@ -395,6 +455,8 @@ Acceso desde el menú "? Tablas ETABS" en cada módulo. Muestra qué hojas ETABS
 ## Palabras reservadas VB.NET — errores frecuentes
 
 - `step` es palabra reservada. Usar `stepVal` o similar.
+- VB **no distingue mayúsculas**: `nExt` ES `Next` (BC30183) y `eS` choca con un
+  parámetro `Es` (módulo de elasticidad, BC30734). Ojo con abreviaturas cortas.
 - Los enums son tipos, no strings: `eNumeradores.eDireccion.Y`, no `"Y"`.
 - `RefuerzoSimple` tiene `.Coordenada_X` y `.Coordenada_Y`, no `.X` o `.Y`.
 

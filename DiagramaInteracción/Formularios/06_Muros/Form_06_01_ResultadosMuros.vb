@@ -15,11 +15,27 @@ Public Class Form_06_01_ResultadosMuros
     Private _gridResumen As DataGridView
     Private _gridPisoAPiso As DataGridView
     Private _chkNoCumplen As CheckBox
+    Private _colFlexDI As DataGridViewTextBoxColumn
+    Private _colFlexDef As DataGridViewTextBoxColumn
     ' Índice de columnas de veredicto por grilla — una fila oculta si TODAS sus
     ' celdas aquí dicen "Cumple" / "No requiere" cuando el filtro está activo.
     Private _colsChequeo As Dictionary(Of DataGridView, Integer())
 
+    ' Columnas del diagrama de interacción y del factor definitivo, antes del
+    ' Estado (Column10). Se crean a demanda y NO solo en el Load: quien abre
+    ' este formulario asigna Combo_Elementos ANTES de mostrarlo, y
+    ' SelectedIndexChanged corre antes del Load (NullReference del 2026-11-27).
+    Private Sub AsegurarColumnasFlexo()
+        If _colFlexDI IsNot Nothing Then Return
+        _colFlexDI = New DataGridViewTextBoxColumn() With {.HeaderText = "C/D Diagrama Int.", .Width = 110, .ReadOnly = True}
+        _colFlexDef = New DataGridViewTextBoxColumn() With {.HeaderText = "Factor definitivo", .Width = 110, .ReadOnly = True}
+        ' Orden final: … ρcol/ρreq | C/D Diagrama | Factor definitivo | Estado
+        Tabla_Result_Flexo.Columns.Insert(Column10.Index, _colFlexDI)
+        Tabla_Result_Flexo.Columns.Insert(Column10.Index, _colFlexDef)
+    End Sub
+
     Private Sub Combo_Elementos_SelectedIndexChanged(sender As Object, e As EventArgs) Handles Combo_Elementos.SelectedIndexChanged
+        AsegurarColumnasFlexo()
 
         Tabla_Result_Flexo.Rows.Clear()
         Tabla_Result_Cortante.Rows.Clear()
@@ -58,41 +74,38 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_Flexo.Rows(i + 1).Cells(8).Value = Format(Seccion(i / 2).Cuantia_Bot_Req, "##,##0.00")
             Tabla_Result_Flexo.Rows(i).Cells(9).Value = Format(Seccion(i / 2).Cuantia_Top_Col, "##,##0.00")
             Tabla_Result_Flexo.Rows(i + 1).Cells(9).Value = Format(Seccion(i / 2).Cuantia_Bot_Col, "##,##0.00")
-            Tabla_Result_Flexo.Rows(i).Cells(10).Value = Format(Seccion(i / 2).Cuantia_Top_Col / Seccion(i / 2).Cuantia_Top_Req, "##,##0.00")
-            Tabla_Result_Flexo.Rows(i + 1).Cells(10).Value = Format(Seccion(i / 2).Cuantia_Bot_Col / Seccion(i / 2).Cuantia_Bot_Req, "##,##0.00")
-            Seccion(i / 2).F_Flexo_Top = Math.Round(Seccion(i / 2).Cuantia_Top_Col / Seccion(i / 2).Cuantia_Top_Req, 2)
-            Seccion(i / 2).F_Flexo_Bot = Math.Round(Seccion(i / 2).Cuantia_Bot_Col / Seccion(i / 2).Cuantia_Bot_Req, 2)
+            ' Flexo-compresión: las dos lecturas y el factor DEFINITIVO
+            ' (MurosResumenService.FactorFlexoDefinitivo). El Estado sale del
+            ' definitivo, igual que en Piso a Piso, Resumen, planta y reportes.
+            For Each ext In {(fila:=i, esTop:=True), (fila:=i + 1, esTop:=False)}
+                Dim ff = MurosResumenService.FlexoExtremo(Seccion(i / 2), ext.esTop)
+                Dim filaG = Tabla_Result_Flexo.Rows(ext.fila)
+                filaG.Cells(Column9.Index).Value = TextoFactor(ff.FCuantia)
+                filaG.Cells(_colFlexDI.Index).Value = TextoFactor(ff.FDI)
+                filaG.Cells(_colFlexDef.Index).Value = TextoFactor(ff.FDef)
+                ' Semáforo (UMBRAL_CD) en las TRES lecturas, para ver dónde cumple
+                ' y dónde está bajo cada una, no solo el definitivo.
+                PintarFactor(filaG.Cells(Column9.Index), ff.FCuantia)
+                PintarFactor(filaG.Cells(_colFlexDI.Index), ff.FDI)
+                PintarFactor(filaG.Cells(_colFlexDef.Index), ff.FDef)
 
-            ' Tooltip con las DOS lecturas del cumplimiento a flexión:
-            '  - C/D del DI (Factor_Demanda_Flexo, de CalculoFactorCapacidad)
-            '  - Relación de aceros ρ_col/ρ_req (la que está en la grilla)
-            ' Mismo contenido para la celda del factor y la del chequeo.
-            Dim ttTop = TooltipFlexoCelda(Seccion(i / 2), esTop:=True)
-            Dim ttBot = TooltipFlexoCelda(Seccion(i / 2), esTop:=False)
-            Tabla_Result_Flexo.Rows(i).Cells(10).ToolTipText = ttTop
-            Tabla_Result_Flexo.Rows(i + 1).Cells(10).ToolTipText = ttBot
-            Tabla_Result_Flexo.Rows(i).Cells(11).ToolTipText = ttTop
-            Tabla_Result_Flexo.Rows(i + 1).Cells(11).ToolTipText = ttBot
-            Tabla_Result_Flexo.Rows(i).Cells(8).ToolTipText = ttTop
-            Tabla_Result_Flexo.Rows(i + 1).Cells(8).ToolTipText = ttBot
-            Tabla_Result_Flexo.Rows(i).Cells(9).ToolTipText = ttTop
-            Tabla_Result_Flexo.Rows(i + 1).Cells(9).ToolTipText = ttBot
+                Dim tt = TooltipFlexoCelda(Seccion(i / 2), ext.esTop)
+                For Each col In {Column7.Index, Column8.Index, Column9.Index, _colFlexDI.Index, _colFlexDef.Index, Column10.Index}
+                    filaG.Cells(col).ToolTipText = tt
+                Next
 
-
-            If (Seccion(i / 2).Cuantia_Top_Col / Seccion(i / 2).Cuantia_Top_Req) >= UMBRAL_CD Then
-                Tabla_Result_Flexo.Rows(i).Cells(11).Value = "Cumple"
-                FuncionColorCumple(Tabla_Result_Flexo, i, 11, "Cumple")
-            Else
-                Tabla_Result_Flexo.Rows(i).Cells(11).Value = "No cumple"
-                FuncionColorCumple(Tabla_Result_Flexo, i, 11, "No cumple")
-            End If
-            If (Seccion(i / 2).Cuantia_Bot_Col / Seccion(i / 2).Cuantia_Bot_Req) >= UMBRAL_CD Then
-                Tabla_Result_Flexo.Rows(i + 1).Cells(11).Value = "Cumple"
-                FuncionColorCumple(Tabla_Result_Flexo, i + 1, 11, "Cumple")
-            Else
-                Tabla_Result_Flexo.Rows(i + 1).Cells(11).Value = "No cumple"
-                FuncionColorCumple(Tabla_Result_Flexo, i + 1, 11, "No cumple")
-            End If
+                If Double.IsNaN(ff.FDef) Then
+                    filaG.Cells(Column10.Index).Value = "Sin dato"
+                ElseIf Math.Round(ff.FDef, 2) >= UMBRAL_CD Then
+                    filaG.Cells(Column10.Index).Value = "Cumple"
+                    FuncionColorCumple(Tabla_Result_Flexo, ext.fila, Column10.Index, "Cumple")
+                Else
+                    filaG.Cells(Column10.Index).Value = "No cumple"
+                    FuncionColorCumple(Tabla_Result_Flexo, ext.fila, Column10.Index, "No cumple")
+                End If
+            Next
+            Seccion(i / 2).F_Flexo_Top = CSng(Math.Round(MurosResumenService.FlexoExtremo(Seccion(i / 2), True).FDef, 2))
+            Seccion(i / 2).F_Flexo_Bot = CSng(Math.Round(MurosResumenService.FlexoExtremo(Seccion(i / 2), False).FDef, 2))
 
             ' ------------------ LLENAR TABLA DE RESULTADOS A CORTANTE -----------
             Tabla_Result_Cortante.Rows(i / 2).Cells(0).Value = Seccion(i / 2).Piso
@@ -133,8 +146,10 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_EB1.Rows(i).Cells(3).Value = Format(Seccion(i / 2).Lw_Planos, "##,##0.00")
             Tabla_Result_EB1.Rows(i).Cells(4).Value = Format(Seccion(i / 2).Esf_max, "##,##0.00")
             Tabla_Result_EB1.Rows(i + 1).Cells(4).Value = Format(Seccion(i / 2).Esf_max, "##,##0.00")
-            Tabla_Result_EB1.Rows(i).Cells(5).Value = Format(Seccion(i / 2).Esf_I_Top, "##,##0.00")
-            Tabla_Result_EB1.Rows(i + 1).Cells(5).Value = Format(Seccion(i / 2).Esf_I_Bot, "##,##0.00")
+            ' σ mostrado = σ que decide el veredicto (misma fuente que c: ARCO o ETABS).
+            Dim usarARCOEsf As Boolean = (proyecto.Elementos.Muros.Opt_Fuente_C_Chequeo = cMuros.eFuenteC.ARCO)
+            Tabla_Result_EB1.Rows(i).Cells(5).Value = Format(MuroCService.SigmaChequeo(Seccion(i / 2), True, True, usarARCOEsf), "##,##0.00")
+            Tabla_Result_EB1.Rows(i + 1).Cells(5).Value = Format(MuroCService.SigmaChequeo(Seccion(i / 2), True, False, usarARCOEsf), "##,##0.00")
             Tabla_Result_EB1.Rows(i).Cells(5).ToolTipText = TooltipSigma("I-Top", Seccion(i / 2).Esf_I_Top, Seccion(i / 2).Esf_I_Top_ARCO, Seccion(i / 2).Combo_Esf_Top)
             Tabla_Result_EB1.Rows(i + 1).Cells(5).ToolTipText = TooltipSigma("I-Bot", Seccion(i / 2).Esf_I_Bot, Seccion(i / 2).Esf_I_Bot_ARCO, Seccion(i / 2).Combo_Esf_Bot)
 
@@ -152,8 +167,8 @@ Public Class Form_06_01_ResultadosMuros
                 FuncionColorCumple(Tabla_Result_EB1, i + 1, 6, "No cumple")
             End If
 
-            Tabla_Result_EB1.Rows(i).Cells(7).Value = Format(Seccion(i / 2).Esf_D_Top, "##,##0.00")
-            Tabla_Result_EB1.Rows(i + 1).Cells(7).Value = Format(Seccion(i / 2).Esf_D_Bot, "##,##0.00")
+            Tabla_Result_EB1.Rows(i).Cells(7).Value = Format(MuroCService.SigmaChequeo(Seccion(i / 2), False, True, usarARCOEsf), "##,##0.00")
+            Tabla_Result_EB1.Rows(i + 1).Cells(7).Value = Format(MuroCService.SigmaChequeo(Seccion(i / 2), False, False, usarARCOEsf), "##,##0.00")
             Tabla_Result_EB1.Rows(i).Cells(7).ToolTipText = TooltipSigma("D-Top", Seccion(i / 2).Esf_D_Top, Seccion(i / 2).Esf_D_Top_ARCO, Seccion(i / 2).Combo_Esf_Top)
             Tabla_Result_EB1.Rows(i + 1).Cells(7).ToolTipText = TooltipSigma("D-Bot", Seccion(i / 2).Esf_D_Bot, Seccion(i / 2).Esf_D_Bot_ARCO, Seccion(i / 2).Combo_Esf_Bot)
             Tabla_Result_EB1.Rows(i).Cells(8).Value = Seccion(i / 2).Chequeo_EB_D_Top_Esf
@@ -992,6 +1007,8 @@ Public Class Form_06_01_ResultadosMuros
                                         End Sub
         MenuStrip1.Items.Add(itemAuditarEB)
 
+        AsegurarColumnasFlexo()
+
         Dim Tabla = Tabla_Result_Flexo
         For i = 0 To Tabla.ColumnCount - 1
             If Tabla.Columns(i).GetType() Is GetType(DataGridViewTextBoxColumn) Then
@@ -1041,28 +1058,29 @@ Public Class Form_06_01_ResultadosMuros
 
     End Sub
 
-    ' Tooltip comparativo para las celdas de σ. Muestra σ ETABS y σ ARCO con
-    ' la combinación gobernante del cálculo interno. El valor "usado" sigue
-    ' siendo σ ETABS hasta que el usuario decida migrar.
+    ' Tooltip de las celdas de σ: muestra σ ETABS y σ ARCO (con su combinación
+    ' gobernante) y cuál de los dos está en la tabla y decide el chequeo
+    ' (MuroCService.SigmaChequeo). ARCO "calculó" si dejó combinación.
     Private Function TooltipSigma(etiqueta As String, sigmaEtabs As Single,
                                    sigmaArco As Single, comboArco As String) As String
+        Dim usarARCO As Boolean = (proyecto.Elementos.Muros.Opt_Fuente_C_Chequeo = cMuros.eFuenteC.ARCO)
+        Dim arcoCalculo = Not String.IsNullOrEmpty(comboArco)
         Dim sb As New System.Text.StringBuilder()
         sb.AppendLine($"Posición: {etiqueta}")
-        sb.AppendLine($"σ ETABS: {sigmaEtabs:0.00} MPa")
-        If sigmaArco > 0 Then
-            sb.AppendLine($"σ ARCO:  {sigmaArco:0.00} MPa")
-            If Not String.IsNullOrEmpty(comboArco) Then
-                sb.AppendLine($"Combinación gobernante (ARCO): {comboArco}")
-            End If
-            If sigmaEtabs > 0 Then
-                Dim dif As Single = (sigmaArco - sigmaEtabs) / sigmaEtabs * 100.0F
-                sb.AppendLine($"Diferencia: {dif:+0.0;-0.0} %")
-            End If
+        If arcoCalculo Then
+            sb.AppendLine($"σ ARCO:  {sigmaArco:0.00} MPa   (todas las combinaciones de diseño)")
+            sb.AppendLine($"   combinación gobernante: {comboArco}")
         Else
-            sb.AppendLine("σ ARCO: (sin cálculo — faltan combinaciones de análisis)")
+            sb.AppendLine("σ ARCO:  sin cálculo (falta refuerzo o combinaciones de diseño)")
+        End If
+        sb.AppendLine($"σ ETABS: {sigmaEtabs:0.00} MPa   (Pier Design Summary)")
+        If arcoCalculo AndAlso sigmaEtabs > 0 Then
+            Dim dif As Single = (sigmaArco - sigmaEtabs) / sigmaEtabs * 100.0F
+            sb.AppendLine($"Diferencia ARCO vs ETABS: {dif:+0.0;-0.0} %")
         End If
         sb.AppendLine()
-        sb.AppendLine("Valor usado para chequeo: σ ETABS (informativo)")
+        Dim usado = If(usarARCO AndAlso arcoCalculo, "σ ARCO", "σ ETABS")
+        sb.AppendLine($"En la tabla y en el chequeo: {usado}")
         Return sb.ToString()
     End Function
 
@@ -1084,10 +1102,11 @@ Public Class Form_06_01_ResultadosMuros
                 sb.AppendLine($"Diferencia: {dif:+0.0;-0.0} %")
             End If
         Else
-            sb.AppendLine("c ARCO: (sin cálculo — faltan combinaciones de diseño o refuerzo)")
+            sb.AppendLine("c ARCO: (sin cálculo — faltan combinaciones de sismo en la dirección del muro, o refuerzo)")
         End If
         sb.AppendLine()
         sb.AppendLine($"Fuente usada para chequeo: {If(usandoARCO, "ARCO", "ETABS")}")
+        sb.AppendLine("c ARCO: solo combinaciones de sismo en la dirección del muro (C.21.9.6.2).")
         Return sb.ToString()
     End Function
 
@@ -1227,7 +1246,13 @@ Public Class Form_06_01_ResultadosMuros
         addCol("Dir", 50)
         addCol("tw (m)", 70)
         addCol("Lw (m)", 70)
-        addCol("C/D Flexo", 95)
+        ' Flexo-compresión del extremo que gobierna: las dos lecturas + definitivo.
+        addCol("Ext.", 55)
+        addCol("ρreq (%)", 75)
+        addCol("ρcol (%)", 75)
+        addCol("ρcol/ρreq", 80)
+        addCol("C/D Diagrama", 95)
+        addCol("C/D Flexo (def.)", 110)
         addCol("C/D Cort", 90)
         addCol("EB Izq", 115)
         addCol("EB Der", 115)
@@ -1257,37 +1282,46 @@ Public Class Form_06_01_ResultadosMuros
                 row.Cells(3).Value = Math.Round(fila.tw, 2)
                 row.Cells(4).Value = Math.Round(fila.Lw, 2)
 
-                If Not Double.IsNaN(fila.FFlexMin) Then
-                    row.Cells(5).Value = Math.Round(fila.FFlexMin, 2)
-                    PintarCeldaCD(row.Cells(5), fila.FFlexMin)
-                Else
-                    row.Cells(5).Value = "—"
-                End If
+                ' Extremo que gobierna = el de menor factor definitivo con dato.
+                Dim fT = MurosResumenService.FlexoExtremo(sec, True)
+                Dim fB = MurosResumenService.FlexoExtremo(sec, False)
+                Dim usarBot = Not Double.IsNaN(fB.FDef) AndAlso (Double.IsNaN(fT.FDef) OrElse fB.FDef < fT.FDef)
+                Dim fx = If(usarBot, fB, fT)
+                row.Cells(5).Value = If(usarBot, "Bot", "Top")
+                row.Cells(6).Value = Math.Round(If(usarBot, sec.Cuantia_Bot_Req, sec.Cuantia_Top_Req), 3)
+                row.Cells(7).Value = Math.Round(If(usarBot, sec.Cuantia_Bot_Col, sec.Cuantia_Top_Col), 3)
+                row.Cells(8).Value = TextoFactor(fx.FCuantia)
+                row.Cells(9).Value = TextoFactor(fx.FDI)
+                row.Cells(10).Value = TextoFactor(fx.FDef)
+                PintarFactor(row.Cells(8), fx.FCuantia)
+                PintarFactor(row.Cells(9), fx.FDI)
+                PintarFactor(row.Cells(10), fx.FDef)
+                row.Cells(10).ToolTipText = TooltipFlexoCelda(sec, Not usarBot)
 
                 If fila.FCortante > 0 Then
-                    row.Cells(6).Value = Math.Round(fila.FCortante, 2)
-                    PintarCeldaCD(row.Cells(6), fila.FCortante)
+                    row.Cells(11).Value = Math.Round(fila.FCortante, 2)
+                    PintarCeldaCD(row.Cells(11), fila.FCortante)
                 Else
-                    row.Cells(6).Value = "—"
+                    row.Cells(11).Value = "—"
                 End If
 
                 Dim txtEBI = PeorEBSeccion(fila.EB_I_Esf, fila.EB_I_Def)
                 Dim txtEBD = PeorEBSeccion(fila.EB_D_Esf, fila.EB_D_Def)
-                row.Cells(7).Value = txtEBI
-                PintarCeldaEB(row.Cells(7), txtEBI)
-                row.Cells(8).Value = txtEBD
-                PintarCeldaEB(row.Cells(8), txtEBD)
+                row.Cells(12).Value = txtEBI
+                PintarCeldaEB(row.Cells(12), txtEBI)
+                row.Cells(13).Value = txtEBD
+                PintarCeldaEB(row.Cells(13), txtEBD)
 
                 Dim estado = fila.EstadoGlobal
-                row.Cells(9).Value = estado
+                row.Cells(14).Value = estado
                 Select Case estado
                     Case "OK"
-                        FuncionColorCumple(_gridPisoAPiso, r, 9, "Cumple")
+                        FuncionColorCumple(_gridPisoAPiso, r, 14, "Cumple")
                     Case "Sin dato"
-                        row.Cells(9).Style.BackColor = Color.FromArgb(230, 230, 230)
-                        row.Cells(9).Style.ForeColor = Color.FromArgb(90, 90, 90)
+                        row.Cells(14).Style.BackColor = Color.FromArgb(230, 230, 230)
+                        row.Cells(14).Style.ForeColor = Color.FromArgb(90, 90, 90)
                     Case Else
-                        FuncionColorCumple(_gridPisoAPiso, r, 9, "No cumple")
+                        FuncionColorCumple(_gridPisoAPiso, r, 14, "No cumple")
                 End Select
                 row.Tag = (estado = "OK")
             Next
@@ -1349,7 +1383,30 @@ Public Class Form_06_01_ResultadosMuros
             sb.AppendLine("Relación de aceros ρcol/ρreq:    sin dato (ρreq = 0)")
         End If
 
+        Dim ff = MurosResumenService.FlexoExtremo(sec, esTop)
+        sb.AppendLine()
+        If Double.IsNaN(ff.FDef) Then
+            sb.AppendLine("Factor definitivo:  sin dato")
+        Else
+            Dim origen = If(Not Double.IsNaN(ff.FDI) AndAlso ff.FDef = ff.FDI, "diagrama de interacción", "relación de cuantías")
+            sb.AppendLine($"Factor definitivo:  {ff.FDef:F2}  ← {origen}")
+        End If
+        sb.AppendLine("Regla: ambos cumplen → el menor · uno cumple → ese · ninguno → el mayor")
+
         Return sb.ToString().TrimEnd()
+    End Function
+
+    ' Semáforo de un factor C/D con el valor que se imprime (2 decimales).
+    ' Sin dato (NaN) se deja sin color: ni cumple ni falla.
+    Private Shared Sub PintarFactor(c As DataGridViewCell, v As Double)
+        If Double.IsNaN(v) OrElse Double.IsInfinity(v) Then Return
+        PintarCeldaCD(c, Math.Round(v, 2))
+    End Sub
+
+    ' Factor con 2 decimales; "—" si no hay dato (NaN), nunca 0 ni Infinity.
+    Private Shared Function TextoFactor(v As Double) As String
+        If Double.IsNaN(v) OrElse Double.IsInfinity(v) Then Return "—"
+        Return v.ToString("0.00")
     End Function
 
     Private Shared Sub PintarCeldaCD(c As DataGridViewCell, v As Double)
@@ -1412,7 +1469,7 @@ Public Class Form_06_01_ResultadosMuros
         MenuStrip1.Items.Add(host)
 
         _colsChequeo = New Dictionary(Of DataGridView, Integer()) From {
-            {Tabla_Result_Flexo, New Integer() {11}},
+            {Tabla_Result_Flexo, New Integer() {Column10.Index}},
             {Tabla_Result_Cortante, New Integer() {10, 14}},
             {Tabla_Result_EB1, New Integer() {14, 15, 18, 21, 23, 25}},
             {Tabla_Result_EB2, New Integer() {8, 14, 18, 22}}

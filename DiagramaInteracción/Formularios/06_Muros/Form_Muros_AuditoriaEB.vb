@@ -264,17 +264,17 @@ Public Class Form_Muros_AuditoriaEB
         _muroActual = muro
         _grid.Rows.Clear()
 
-        Dim combosDiseno = MuroCService.ResolverCombinacionesEB(proyecto.Elementos.Muros)
+        Dim muros = proyecto.Elementos.Muros
         Dim secs = muro.Lista_Secciones.OrderBy(Function(s) s.Coor_Z_Bot).ToList()
         Dim incluirTop = _chkMostrarTop IsNot Nothing AndAlso _chkMostrarTop.Checked
 
         For Each sec In secs
-            Dim detBot = MuroCService.DetalleCombinaciones_UnLado(
-                sec, combosDiseno, sec.ListaRefuerzoCompleto_Bot, esTop:=False)
+            Dim detBot = MuroCService.DetalleAuditoria(
+                sec, muros, sec.ListaRefuerzoCompleto_Bot, esTop:=False)
             VolcarGrupo(sec, "Bot", detBot)
             If incluirTop Then
-                Dim detTop = MuroCService.DetalleCombinaciones_UnLado(
-                    sec, combosDiseno, sec.ListaRefuerzoCompleto_Top, esTop:=True)
+                Dim detTop = MuroCService.DetalleAuditoria(
+                    sec, muros, sec.ListaRefuerzoCompleto_Top, esTop:=True)
                 VolcarGrupo(sec, "Top", detTop)
             End If
         Next
@@ -299,6 +299,9 @@ Public Class Form_Muros_AuditoriaEB
             ElseIf d.EsGobernanteLV Then
                 marca = "LV"
             End If
+            ' Fuera de c: no es sismo en la dirección del muro (C.21.9.6.2);
+            ' su c se muestra pero no gobierna. Sí cuenta para σ.
+            If Not d.EntraEnC Then marca = If(marca = "", "", marca & " · ") & "no entra a c"
 
             ' Mu se muestra CON signo (campo MomentoConSigno) para que puedas
             ' verificar visualmente qué combinación y qué signo entró al cálculo.
@@ -471,16 +474,16 @@ Public Class Form_Muros_AuditoriaEB
         headerRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
         r += 1
 
-        Dim combosDiseno = MuroCService.ResolverCombinacionesEB(proyecto.Elementos.Muros)
+        Dim muros = proyecto.Elementos.Muros
         Dim secs = muro.Lista_Secciones.OrderBy(Function(s) s.Coor_Z_Bot).ToList()
 
         Dim incluirTop = _chkMostrarTop IsNot Nothing AndAlso _chkMostrarTop.Checked
         For Each sec In secs
             VolcarGrupoExcel(ws, r, sec, "Bot",
-                              MuroCService.DetalleCombinaciones_UnLado(sec, combosDiseno, sec.ListaRefuerzoCompleto_Bot, esTop:=False))
+                              MuroCService.DetalleAuditoria(sec, muros, sec.ListaRefuerzoCompleto_Bot, esTop:=False))
             If incluirTop Then
                 VolcarGrupoExcel(ws, r, sec, "Top",
-                                  MuroCService.DetalleCombinaciones_UnLado(sec, combosDiseno, sec.ListaRefuerzoCompleto_Top, esTop:=True))
+                                  MuroCService.DetalleAuditoria(sec, muros, sec.ListaRefuerzoCompleto_Top, esTop:=True))
             End If
         Next
 
@@ -529,6 +532,9 @@ Public Class Form_Muros_AuditoriaEB
             ElseIf d.EsGobernanteLV Then
                 marca = "LV"
             End If
+            ' Fuera de c: no es sismo en la dirección del muro (C.21.9.6.2);
+            ' su c se muestra pero no gobierna. Sí cuenta para σ.
+            If Not d.EntraEnC Then marca = If(marca = "", "", marca & " · ") & "no entra a c"
 
             ws.Cell(r, 1).Value = sec.Piso
             ws.Cell(r, 2).Value = etiqueta

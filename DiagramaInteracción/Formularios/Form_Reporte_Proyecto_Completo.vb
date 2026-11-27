@@ -478,7 +478,7 @@ Public Class Form_Reporte_Proyecto_Completo
         ws.SheetView.FreezeRows(1)
 
         Dim encabezados = {"Muro", "Piso", "Lw (m)", "tw (m)",
-                           "F.Flex Top", "F.Flex Bot", "Estado"}
+                           "F.Flex Top (def.)", "F.Flex Bot (def.)", "Estado"}
         EscribirEncabezados(ws, 1, encabezados)
 
         If _proyecto Is Nothing OrElse _proyecto.Elementos.Muros.Lista_Muros.Count = 0 Then
@@ -499,8 +499,11 @@ Public Class Form_Reporte_Proyecto_Completo
                 EscribirFactor(ws.Cell(fila, 5), sec.F_Flexo_Top)
                 EscribirFactor(ws.Cell(fila, 6), sec.F_Flexo_Bot)
 
-                Dim cumple = sec.F_Flexo_Top >= Funciones_00_Varias.UMBRAL_CD AndAlso
-                             sec.F_Flexo_Bot >= Funciones_00_Varias.UMBRAL_CD
+                ' F_Flexo_* = factor definitivo (cuantías + DI). NaN = sin dato en
+                ' ese extremo: no cuenta como falla.
+                Dim tOK = Single.IsNaN(sec.F_Flexo_Top) OrElse sec.F_Flexo_Top >= Funciones_00_Varias.UMBRAL_CD
+                Dim bOK = Single.IsNaN(sec.F_Flexo_Bot) OrElse sec.F_Flexo_Bot >= Funciones_00_Varias.UMBRAL_CD
+                Dim cumple = tOK AndAlso bOK
                 Dim cE = ws.Cell(fila, 7)
                 cE.Value = If(cumple, "CUMPLE", "NO CUMPLE")
                 cE.Style.Font.Bold = True

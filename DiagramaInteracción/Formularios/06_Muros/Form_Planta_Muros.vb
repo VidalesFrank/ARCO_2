@@ -12,7 +12,7 @@ Imports ARCO.eNumeradores
 '    Factor C/D  rampa 3 bandas, igual criterio que los reportes.
 '
 '  C/D compuesto por sección = min(peor flexo-compresión, cortante):
-'    Flex   min(Factor_Demanda_Flexo_Top, Factor_Demanda_Flexo_Bot)   [C/D]
+'    Flex   factor DEFINITIVO (cuantías + DI): MurosResumenService.FlexoDefinitivoSeccion
 '    Cort   F_Cortante                                                [C/D]
 '  Misma convención que MurosResumenService: valores > 0 y < 99 = calculado;
 '  fuera de ese rango = sin cálculo (NO = no cumple).
@@ -418,9 +418,11 @@ Public Class Form_Planta_Muros
         lineas.Add($"Dirección: {sec.Direccion_Muro}   tw = {sec.tw_Planos:F2} m   Lw = {sec.Lw_Planos:F2} m")
         lineas.Add($"fc = {sec.fc:F0} MPa   Vu = {sec.Vu:F1} kN")
 
-        Dim flexMin As Single = Math.Min(sec.Factor_Demanda_Flexo_Top, sec.Factor_Demanda_Flexo_Bot)
-        If flexMin > 0 AndAlso flexMin < 99 Then
-            lineas.Add($"Flexo-compresión  C/D = {flexMin:F2}   (Top {sec.Factor_Demanda_Flexo_Top:F2} / Bot {sec.Factor_Demanda_Flexo_Bot:F2})")
+        Dim flexDef = MurosResumenService.FlexoDefinitivoSeccion(sec)
+        If Not Double.IsNaN(flexDef) Then
+            Dim fT = MurosResumenService.FlexoExtremo(sec, True).FDef
+            Dim fB = MurosResumenService.FlexoExtremo(sec, False).FDef
+            lineas.Add($"Flexo-compresión  C/D def. = {flexDef:F2}   (Top {If(Double.IsNaN(fT), "—", fT.ToString("F2"))} / Bot {If(Double.IsNaN(fB), "—", fB.ToString("F2"))})")
         Else
             lineas.Add("Flexo-compresión  sin cálculo")
         End If
@@ -613,8 +615,8 @@ Public Class Form_Planta_Muros
     Private Shared Function FactorCD(sec As SeccionMuro, tipo As TipoChequeo) As Single
         Select Case tipo
             Case TipoChequeo.Flexo
-                Dim f = Math.Min(sec.Factor_Demanda_Flexo_Top, sec.Factor_Demanda_Flexo_Bot)
-                If f > 0 AndAlso f < 99 Then Return f
+                Dim f = MurosResumenService.FlexoDefinitivoSeccion(sec)
+                If Not Double.IsNaN(f) Then Return CSng(f)
                 Return -1
 
             Case TipoChequeo.Cortante
@@ -626,8 +628,8 @@ Public Class Form_Planta_Muros
 
             Case Else
                 Dim valores As New List(Of Single)
-                Dim fx As Single = Math.Min(sec.Factor_Demanda_Flexo_Top, sec.Factor_Demanda_Flexo_Bot)
-                If fx > 0 AndAlso fx < 99 Then valores.Add(fx)
+                Dim fx = MurosResumenService.FlexoDefinitivoSeccion(sec)
+                If Not Double.IsNaN(fx) Then valores.Add(CSng(fx))
                 If sec.F_Cortante > 0 AndAlso sec.F_Cortante < 99 Then valores.Add(sec.F_Cortante)
                 If valores.Count = 0 Then Return -1
                 Return valores.Min()
@@ -872,6 +874,13 @@ Public Class Form_Planta_Muros
             Dim veredR = If(rMin >= Funciones_00_Varias.UMBRAL_CD, "cumple", "no cumple")
             sb.AppendLine($"  Rel. aceros (ρcol/ρreq):   {rMin:F2}   ({veredR})")
             sb.AppendLine($"     Top {If(Single.IsNaN(rTop), "—", rTop.ToString("F2"))}   Bot {If(Single.IsNaN(rBot), "—", rBot.ToString("F2"))}")
+        End If
+        Dim fDefSec = MurosResumenService.FlexoDefinitivoSeccion(sec)
+        If Double.IsNaN(fDefSec) Then
+            sb.AppendLine("  C/D definitivo:      sin dato")
+        Else
+            Dim veredDef = If(Math.Round(fDefSec, 2) >= Funciones_00_Varias.UMBRAL_CD, "cumple", "no cumple")
+            sb.AppendLine($"  C/D definitivo:      {fDefSec:F2}   ({veredDef})  ← decide")
         End If
 
         sb.AppendLine()

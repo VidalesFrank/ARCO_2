@@ -203,13 +203,12 @@ Public Class Form_06_PagMuros
                     proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Planos = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Model
                     proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).fc = Convert.ToSingle(Mid(Tabla.Rows(rowIndex).Cells(Col_Material).Value, 1, 2))
 
-                    If Convert.ToSingle(Tabla.Rows(rowIndex).Cells(2).Value) > 10 Then
-                        proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Direccion_Muro = eNumeradores.eDireccion.Y
-                        proyecto.Elementos.Muros.Lista_Muros(i).Direccion = eNumeradores.eDireccion.Y
-                    Else
-                        proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Direccion_Muro = eNumeradores.eDireccion.X
-                        proyecto.Elementos.Muros.Lista_Muros(i).Direccion = eNumeradores.eDireccion.X
-                    End If
+                    ' Cells(2) = AxisAngle (eje local 1, a lo largo del muro). Antes:
+                    ' "> 10 → Y", que marcaba como Y un muro a 180°. La dirección
+                    ' decide qué combinaciones entran a c (C.21.9.6.2).
+                    Dim dirMuro = MuroCombinacionesCService.DireccionPorAngulo(Convert.ToDouble(Tabla.Rows(rowIndex).Cells(2).Value))
+                    proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Direccion_Muro = dirMuro
+                    proyecto.Elementos.Muros.Lista_Muros(i).Direccion = dirMuro
 
                     proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Altura = Convert.ToSingle(Tabla.Rows(rowIndex).Cells(15).Value)
                     proyecto.Elementos.Muros.Lista_Muros(i).Coor_X = Convert.ToSingle(Tabla.Rows(rowIndex).Cells(10).Value)
@@ -334,13 +333,14 @@ Public Class Form_06_PagMuros
                                 .T  = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_T).Value)),  Math.Abs(Convert.ToSingle(botRow.Cells(Col_T).Value))),
                                 .M2 = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_M2).Value)), Math.Abs(Convert.ToSingle(botRow.Cells(Col_M2).Value))),
                                 .M3 = Math.Max(Math.Abs(M3_top), Math.Abs(M3_bot)),
-                                .P_Top = Math.Abs(P_top),
+                                .P_Top = MuroCService.PDesdeETABS(P_top),   ' ETABS: compresión < 0 → ARCO: compresión > 0
                                 .M3_Top = M3_top,
                                 .V2_Top = V2_top,
-                                .P_Bot = Math.Abs(P_bot),
+                                .P_Bot = MuroCService.PDesdeETABS(P_bot),
                                 .M3_Bot = M3_bot,
                                 .V2_Bot = V2_bot,
-                                .TieneFuerzasConSigno = True
+                                .TieneFuerzasConSigno = True,
+                                .P_ConSigno = True
                             }
 
                             Dim Seccion = proyecto.Elementos.Muros.Lista_Muros _
@@ -368,6 +368,7 @@ Public Class Form_06_PagMuros
 
             ' Después de la fase Análisis (Design), encadenar Sísmicas, ALR_G y ALR_D.
             If Form_Opciones_Combinaciones.DialogResult = DialogResult.OK Then
+                ValidarCombinacionesC()
                 EncadenarFase(CombinacionesUnicas, "Seismic", "Combinaciones Sismicas", "")
 
                 If Form_Opciones_Combinaciones.DialogResult = DialogResult.OK Then
@@ -563,13 +564,14 @@ Public Class Form_06_PagMuros
                             .T  = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_T).Value)),  Math.Abs(Convert.ToSingle(botRow.Cells(Col_T).Value))),
                             .M2 = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_M2).Value)), Math.Abs(Convert.ToSingle(botRow.Cells(Col_M2).Value))),
                             .M3 = Math.Max(Math.Abs(M3_top), Math.Abs(M3_bot)),
-                            .P_Top = Math.Abs(P_top),
+                            .P_Top = MuroCService.PDesdeETABS(P_top),   ' ETABS: compresión < 0 → ARCO: compresión > 0
                             .M3_Top = M3_top,
                             .V2_Top = V2_top,
-                            .P_Bot = Math.Abs(P_bot),
+                            .P_Bot = MuroCService.PDesdeETABS(P_bot),
                             .M3_Bot = M3_bot,
                             .V2_Bot = V2_bot,
-                            .TieneFuerzasConSigno = True
+                            .TieneFuerzasConSigno = True,
+                                .P_ConSigno = True
                         }
 
                         Dim Seccion = proyecto.Elementos.Muros.Lista_Muros _
@@ -634,6 +636,7 @@ Public Class Form_06_PagMuros
             MessageBox.Show(
                 "Vas a seleccionar las combinaciones en 4 fases:" & vbCrLf & vbCrLf &
                 "  1. Análisis — flexo-compresión, cortante y EB (sin envolventes)." & vbCrLf &
+                "     Luego validas qué combinaciones son de sismo X / Y para c." & vbCrLf &
                 "  2. Sísmicas — Sismo X y Sismo Y." & vbCrLf &
                 "  3. ALR Gravitacional — servicio sin sismo (Pmax_G)." & vbCrLf &
                 "  4. ALR Dinámico — con sismo (Pmax_D)." & vbCrLf & vbCrLf &
@@ -645,6 +648,7 @@ Public Class Form_06_PagMuros
 
         If Not MostrarFaseCombinaciones("Design", "Combinaciones de Análisis (sin envolventes)",
                                         CombinacionesUnicas) Then Return
+        ValidarCombinacionesC()
 
         If Not MostrarFaseCombinaciones("Seismic", "Combinaciones Sísmicas",
                                         CombinacionesUnicas) Then Return
@@ -748,6 +752,19 @@ Public Class Form_06_PagMuros
         Form_Opciones_Combinaciones.ShowDialog()
         Return (Form_Opciones_Combinaciones.DialogResult = DialogResult.OK)
     End Function
+
+    ' Fase 1b: ARCO propone por el nombre qué combinaciones de diseño son de
+    ' sismo X / Y principal (c del criterio por deformaciones, C.21.9.6.2) y el
+    ' usuario las valida. Cancelar deja la propuesta automática vigente.
+    Private Sub ValidarCombinacionesC()
+        Try
+            Using dlg As New Form_Muros_CombinacionesC()
+                dlg.ShowDialog(Me)
+            End Using
+        Catch ex As Exception
+            Logger.Error(ex, "Form_06_PagMuros.ValidarCombinacionesC")
+        End Try
+    End Sub
 
     ' Encadena una fase del diálogo con un mensaje opcional previo.
     ' Usada por Button2_Click para presentar la secuencia de 4 fases en la
@@ -1336,11 +1353,8 @@ Public Class Form_06_PagMuros
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Planos = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Model
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Planos = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Model
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).fc = Convert.ToSingle(Mid(Tabla.Rows(j).Cells(Col_Material).Value, 1, 2))
-                            If Convert.ToSingle(Tabla.Rows(j).Cells(2).Value) > 10 Then
-                                proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Direccion_Muro = eNumeradores.eDireccion.Y
-                            Else
-                                proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Direccion_Muro = eNumeradores.eDireccion.X
-                            End If
+                            proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Direccion_Muro =
+                                MuroCombinacionesCService.DireccionPorAngulo(Convert.ToDouble(Tabla.Rows(j).Cells(2).Value))
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Altura = Convert.ToSingle(Tabla.Rows(j).Cells(15).Value)
 
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).As_Top_Req = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Model * proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Model * proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Cuantia_Top_Req * 10000

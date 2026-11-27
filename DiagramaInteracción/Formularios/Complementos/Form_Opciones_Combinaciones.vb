@@ -88,10 +88,16 @@
 
         ElseIf OpcionLlamado = "Muros" Then
             If Evaluacion = "Design" Then
+                Dim previas As New HashSet(Of String)(Proyecto.Elementos.Muros.ListA_Combinaciones_Design)
                 Proyecto.Elementos.Muros.ListA_Combinaciones_Design.Clear()
                 For i = 0 To Lista_Cargas_Design.Items.Count - 1
                     Proyecto.Elementos.Muros.ListA_Combinaciones_Design.Add(Lista_Cargas_Design.Items(i))
                 Next
+                ' Si cambió el conjunto de diseño, las combinaciones de c validadas
+                ' ya no corresponden: se vuelve a la propuesta automática.
+                If Not previas.SetEquals(Proyecto.Elementos.Muros.ListA_Combinaciones_Design) Then
+                    Proyecto.Elementos.Muros.ReiniciarCombinacionesC()
+                End If
             ElseIf Evaluacion = "Seismic" Then
                 Proyecto.Elementos.Muros.ListA_Combinaciones_Sismo.Clear()
                 For i = 0 To Lista_Cargas_Design.Items.Count - 1

@@ -339,84 +339,92 @@
         Dim Lista_Mn As New List(Of Single)
         Dim Lista_Phi_Mn As New List(Of Single)
 
-        ' Punto inicial: tope de la meseta de compresión (M=0, P=Pn_max).
-        ' Antes se usaba P₀ (compresión teórica sin meseta), que se unía con
-        ' el primer punto del barrido (Pn < 0.8·P₀) formando un pico. ACI R10.3.5
-        ' recomienda mostrar directamente la meseta en Pn_max para evitarlo.
+        ' ── Evaluación de un eje neutro c (válido también para c > H) ─────
+        '    Devuelve Pn SIN recortar, Mn y φ. Con c > H el bloque de Whitney
+        '    queda en a = H y todas las barras se comprimen: Pn → P₀, Mn → 0.
+        Dim Evaluar = Function(c As Single) As (Pn As Single, Mn As Single, Phi As Single)
+                          Dim a As Single = Math.Min(beta1 * c, H)
+                          Dim Cc As Single = 0.85F * fc * B * a * 1000
+                          Dim Yc As Single = Y_top - a / 2.0F
+                          Dim Fst As Single = 0.0F
+                          Dim Mst As Single = 0.0F
+                          For Each bar In barras
+                              Dim di As Single = Y_top - bar.Yr
+                              Dim esi As Single = (c - di) * 0.003F / c
+                              Dim fsi As Single = Math.Max(-fy, Math.Min(fy, Es * esi))
+                              ' Se descuenta 0.85·fc al acero dentro del bloque comprimido
+                              ' (igual que AnalisisSeccionV2Service): ese concreto ya se
+                              ' contó en el bloque de Whitney.
+                              Dim Fs_bar As Single = If(di < c,
+                                                       (fsi - 0.85F * fc) * bar.Asb / 1000,
+                                                       fsi * bar.Asb / 1000)
+                              Fst += Fs_bar
+                              Mst += Fs_bar * bar.Yr
+                          Next
+                          ' φ (NSR-10 C.9.3.2.2) por la deformación de la barra más traccionada
+                          Dim es_t As Single = (d_util - c) * 0.003F / c
+                          Dim ey As Single = fy / Es
+                          Dim phi As Single
+                          If es_t <= ey Then
+                              phi = 0.65F
+                          ElseIf es_t <= 2.5F * ey Then
+                              phi = 0.65F + (es_t - 0.002F) * (250.0F / 3.0F)
+                          Else
+                              phi = 0.9F
+                          End If
+                          Return (Cc + Fst, Math.Abs(Cc * Yc + Mst), phi)
+                      End Function
+
+        Dim Agregar = Sub(Pn As Single, Mn As Single, phi As Single)
+                          Dim PnC As Single = Math.Min(Pn, Pn_max)
+                          Lista_Pn.Add(PnC)
+                          Lista_Mn.Add(Mn)
+                          Lista_Phi_Pn.Add(Math.Min(phi * PnC, Pmax_phi))
+                          Lista_Phi_Mn.Add(phi * Mn)
+                      End Sub
+
+        ' ── Meseta de compresión (NSR-10 C.10.3.6: Pn ≤ 0.80·P₀) ──────────
+        '    Es HORIZONTAL: va de (M=0, 0.8·P₀) hasta donde la curva real corta
+        '    0.8·P₀, en un c* que suele ser MAYOR que H. Hasta 2026-11-27 el
+        '    barrido empezaba en c = H, donde a = β₁·H < H y en un muro
+        '    Pn(H) ≈ 0.72·P₀ < 0.8·P₀: el recorte no actuaba y el punto (0, 0.8·P₀)
+        '    se unía con (M(H), Pn(H)) formando una DIAGONAL (pico). Era del lado
+        '    conservador: quitaba capacidad en compresión alta.
         Lista_Pn.Add(Pn_max) : Lista_Phi_Pn.Add(Pmax_phi)
         Lista_Mn.Add(0) : Lista_Phi_Mn.Add(0)
 
-        ' ── Barrido de eje neutro: c de H hasta 0.04m (50 pasos) ─────────
-        Dim n_pasos As Integer = 50
         Dim c_ini As Single = H
+        Dim enH = Evaluar(H)
+        If enH.Pn < Pn_max Then
+            ' Bisección de c* en [H, 50·H]: Pn(c) crece con c y tiende a P₀ > 0.8·P₀.
+            Dim lo As Single = H, hi As Single = 50.0F * H
+            For it = 0 To 60
+                Dim mid = (lo + hi) / 2.0F
+                If Evaluar(mid).Pn >= Pn_max Then hi = mid Else lo = mid
+                If hi - lo < 0.00001F * H Then Exit For
+            Next
+            Dim cStar As Single = hi
+            Dim enCStar = Evaluar(cStar)
+            Agregar(Pn_max, enCStar.Mn, enCStar.Phi)          ' extremo derecho de la meseta
+            ' Tramo c* → H (por encima de H): la curva baja desde la meseta.
+            Dim nTramo As Integer = 10
+            For k As Integer = 1 To nTramo - 1
+                Dim c As Single = cStar - k * (cStar - H) / nTramo
+                Dim e = Evaluar(c)
+                Agregar(e.Pn, e.Mn, e.Phi)
+            Next
+        End If
+
+        ' ── Barrido de eje neutro: c de H hasta 0.04 m (50 pasos) ─────────
+        Dim n_pasos As Integer = 50
         Dim c_fin As Single = 0.04
         Dim paso As Single = (c_ini - c_fin) / n_pasos
 
         For k As Integer = 0 To n_pasos
             Dim c As Single = c_ini - k * paso
-
-            ' Profundidad del bloque de Whitney: a = β₁·c ≤ H
-            Dim a As Single = Math.Min(beta1 * c, H)
-
-            ' Fuerza de concreto [kN] y centroide del bloque respecto a Y=0
-            Dim Cc As Single = 0.85 * fc * B * a * 1000
-            Dim Yc As Single = Y_top - a / 2.0F
-
-            ' Contribución de las barras de acero
-            Dim Fst As Single = 0.0F
-            Dim Mst As Single = 0.0F
-
-            For Each bar In barras
-                Dim di As Single = Y_top - bar.Yr   ' distancia fibra comprimida → barra (≥0 si está abajo de Y_top)
-
-                ' Deformación unitaria (positivo = compresión)
-                Dim esi As Single = (c - di) * 0.003F / c
-
-                ' Esfuerzo limitado a fy
-                Dim fsi As Single = Math.Max(-fy, Math.Min(fy, Es * esi))
-
-                ' Fuerza neta [kN]. Se descuenta 0.85·fc al acero en toda la
-                ' zona comprimida (di < c), igual que el motor de Módulo 10 Pro
-                ' (AnalisisSeccionV2Service). Modelo equivalente: el concreto
-                ' que ocupa el área de la barra se contabilizó una vez con el
-                ' bloque Whitney, así que descontarlo evita doble conteo.
-                Dim Fs_bar As Single = If(di < c,
-                                         (fsi - 0.85F * fc) * bar.Asb / 1000,
-                                         fsi * bar.Asb / 1000)
-
-                Fst += Fs_bar
-                Mst += Fs_bar * bar.Yr   ' momento respecto a Y=0 (centroide geométrico)
-            Next
-
-            ' Resultantes. Pn se clippea al tope de la meseta Pn_max para que
-            ' el diagrama nominal y el φ muestren la meseta horizontal explícita
-            ' (NSR-10 C.10.3.5.1 / ACI R10.3.5). Mn conserva su valor — la
-            ' meseta del diagrama es (Mn variable, Pn_max constante).
-            Dim Pn As Single = Math.Min(Cc + Fst, Pn_max)
-            Dim Mn As Single = Math.Abs(Cc * Yc + Mst)
-
-            ' Factor φ (NSR-10 C.9.3.2.2) según deformación en barra más traccionada
-            Dim es_t As Single = (d_util - c) * 0.003F / c
-            Dim ey As Single = fy / Es
-            Dim phi As Single
-            If Math.Abs(es_t) <= ey Then
-                phi = 0.65F
-            ElseIf Math.Abs(es_t) <= 2.5F * ey Then
-                phi = 0.65F + (Math.Abs(es_t) - 0.002F) * (250.0F / 3.0F)
-            Else
-                phi = 0.9F
-            End If
-
-            ' Pn ya viene clippeado a Pn_max, pero phi puede ser > 0.65 en la
-            ' transición (tracción controlada). Mantener el clamp a Pmax_phi
-            ' por si phi·Pn supera 0.65·Pn_max en esa zona.
-            Dim phi_Pn As Single = Math.Min(phi * Pn, Pmax_phi)
-            Dim phi_Mn As Single = phi * Mn
-
-            Lista_Pn.Add(Pn)
-            Lista_Phi_Pn.Add(phi_Pn)
-            Lista_Mn.Add(Mn)
-            Lista_Phi_Mn.Add(phi_Mn)
+            Dim e = Evaluar(c)
+            ' Si Pn(c) > 0.8·P₀ (c < c* dentro de H) se recorta: sigue la meseta.
+            Agregar(e.Pn, e.Mn, e.Phi)
         Next
 
         ' Punto final: tracción pura (M=0, P=Pmin)

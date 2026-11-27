@@ -9,8 +9,11 @@ Imports ARCO.Funciones_10_AnalisisSeccion
 '  ecuaciones del DI) y devuelve el c máximo con su combinación gobernante.
 '
 '  Convenciones de entrada:
-'   • P, M3, V2 en Seccion.Lista_Combinaciones ya se guardan como máximos
-'     absolutos entre Top y Bot (Form_06_PagMuros.vb línea 305). Son positivos.
+'   • P, M3, V2 legacy en Seccion.Lista_Combinaciones son máximos absolutos
+'     entre Top y Bot. P_Top / P_Bot llevan SIGNO: compresión > 0, tracción < 0
+'     (se invierte el P de ETABS al importar; ver Fuerzas_Elementos.P_ConSigno).
+'     Antes de 2026-11-27 se guardaban en valor absoluto y una tracción por
+'     volcamiento se calculaba como compresión, inflando c y σ.
 '   • Compresión → P > 0 en la convención del motor (coincide con la del DI).
 '   • El refuerzo de muro es simétrico respecto al centro de Lw, por lo que
 '     c en el borde comprimido es el mismo sin importar el signo de M3.
@@ -54,6 +57,9 @@ Public Module MuroCService
         Public MomentoConSigno As Single   ' kN·m — M3 con signo real usado en el cálculo
         Public EsGobernanteC As Boolean
         Public EsGobernanteLV As Boolean
+        ' True si la combinación es de sismo en la dirección del muro y por lo
+        ' tanto entra al c del criterio por deformaciones (solo DetalleAuditoria).
+        Public EntraEnC As Boolean = True
         ' Alias para compat con código previo que leía EsGobernante.
         Public Property EsGobernante As Boolean
             Get
@@ -77,6 +83,81 @@ Public Module MuroCService
     Public Function ResolverCombinacionesEB(muros As cMuros) As List(Of String)
         If muros Is Nothing Then Return New List(Of String)()
         Return If(muros.ListA_Combinaciones_Design, New List(Of String)())
+    End Function
+
+    ' ── Convención de signos de P ──────────────────────────────────────
+    ' ETABS (Pier Forces):  P < 0 = COMPRESIÓN,  P > 0 = tracción.
+    ' ARCO (P_Top/P_Bot, motor de c, σ): compresión > 0, tracción < 0.
+    ' La importación de muros pasa por aquí y SOLO por aquí. No invertir en
+    ' ningún otro lado: Importar_Datos_de_Excel deja el valor crudo (la
+    ' inversión de Funciones_00_Varias es de Pilas, otro camino).
+    Public Function PDesdeETABS(pEtabs As Single) As Single
+        Return -pEtabs
+    End Function
+
+    ' Combinaciones del criterio por ESFUERZOS (C.21.9.6.3): todas las de diseño.
+    Public Function ResolverCombinacionesEsfuerzo(muros As cMuros) As List(Of String)
+        Return ResolverCombinacionesEB(muros)
+    End Function
+
+    ' Combinaciones para c del criterio por DEFORMACIONES (C.21.9.6.2): solo
+    ' las de sismo principal en la dirección del muro (ver
+    ' MuroCombinacionesCService). OJO: una lista VACÍA aquí significa "no hay
+    ' combinaciones consistentes con δu" — NO pasarla a DetalleCombinaciones,
+    ' que interpreta vacío como "todas". Usar CalcularC_SeccionPorDireccion.
+    Public Function ResolverCombinacionesC(muros As cMuros, direccion As eNumeradores.eDireccion) As List(Of String)
+        If muros Is Nothing Then Return New List(Of String)()
+        Return muros.CombinacionesC(direccion)
+    End Function
+
+    ' σ que decide el criterio por esfuerzos de un borde, según la fuente elegida
+    ' (Opt_Fuente_C_Chequeo). Única definición: la usan el veredicto
+    ' (VerificarMuro) y la tabla de resultados, para que muestren lo mismo.
+    ' ARCO "calculó" ese lado si dejó combinación gobernante (Combo_Esf_*); si
+    ' no (sin refuerzo o sin combinaciones), se cae al valor de ETABS.
+    Public Function SigmaChequeo(sec As SeccionMuro, esIzquierdo As Boolean,
+                                 esTop As Boolean, usarARCO As Boolean) As Single
+        If sec Is Nothing Then Return 0
+        Dim arcoCalculo = Not String.IsNullOrEmpty(If(esTop, sec.Combo_Esf_Top, sec.Combo_Esf_Bot))
+        If usarARCO AndAlso arcoCalculo Then
+            If esTop Then Return If(esIzquierdo, sec.Esf_I_Top_ARCO, sec.Esf_D_Top_ARCO)
+            Return If(esIzquierdo, sec.Esf_I_Bot_ARCO, sec.Esf_D_Bot_ARCO)
+        End If
+        If esTop Then Return If(esIzquierdo, sec.Esf_I_Top, sec.Esf_D_Top)
+        Return If(esIzquierdo, sec.Esf_I_Bot, sec.Esf_D_Bot)
+    End Function
+
+    ' Detalle para la auditoría: TODAS las combinaciones de diseño (para ver σ
+    ' de cada una), pero el c gobernante se elige solo entre las de sismo en la
+    ' dirección del muro — el mismo que usa VerificarMuro.
+    Public Function DetalleAuditoria(sec As SeccionMuro, muros As cMuros,
+                                     refuerzo As List(Of RefuerzoSimple),
+                                     esTop As Boolean) As List(Of DetalleCombinacion)
+        Dim det = DetalleCombinaciones_UnLado(sec, ResolverCombinacionesEsfuerzo(muros), refuerzo, esTop)
+        If det.Count = 0 OrElse sec Is Nothing Then Return det
+        Dim setC As New HashSet(Of String)(
+            ResolverCombinacionesC(muros, sec.Direccion_Muro).Select(Function(c) NombreBase(c)))
+        For Each d In det
+            d.EntraEnC = setC.Contains(d.Combo)
+            d.EsGobernanteC = False
+        Next
+        Dim gob = det.Where(Function(d) d.EntraEnC).OrderByDescending(Function(d) d.c).FirstOrDefault()
+        If gob IsNot Nothing Then gob.EsGobernanteC = True
+        Return det
+    End Function
+
+    ' c por dirección. Devuelve False (y cTop/cBot = Nothing) si no hay
+    ' combinaciones de sismo en la dirección del muro.
+    Public Function CalcularC_SeccionPorDireccion(sec As SeccionMuro,
+                                                  muros As cMuros,
+                                                  ByRef cTop As ResultadoC,
+                                                  ByRef cBot As ResultadoC) As Boolean
+        cTop = Nothing : cBot = Nothing
+        If sec Is Nothing Then Return False
+        Dim combos = ResolverCombinacionesC(muros, sec.Direccion_Muro)
+        If combos.Count = 0 Then Return False
+        CalcularC_Seccion(sec, combos, cTop, cBot)
+        Return True
     End Function
 
     ' ─────────────────────────────────────────────────────────────────────

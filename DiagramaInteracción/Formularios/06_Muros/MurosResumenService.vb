@@ -30,13 +30,13 @@ Public NotInheritable Class MurosResumenService
             .PorcVs = m.Porc_Vs
         }
 
-        ' Flexión: peor factor entre todas las secciones
+        ' Flexión: peor factor DEFINITIVO (cuantías + DI) entre todas las secciones
         Dim fFlexMin As Single = Single.MaxValue
         Dim pisoCriticoFlex As String = "—"
         For Each sec In m.Lista_Secciones
-            Dim ff As Single = Math.Min(sec.Factor_Demanda_Flexo_Top, sec.Factor_Demanda_Flexo_Bot)
-            If ff < 99 AndAlso ff < fFlexMin Then
-                fFlexMin = ff
+            Dim ff = FlexoDefinitivoSeccion(sec)
+            If Not Double.IsNaN(ff) AndAlso ff < fFlexMin Then
+                fFlexMin = CSng(ff)
                 pisoCriticoFlex = sec.Piso
             End If
         Next
@@ -141,7 +141,71 @@ Public NotInheritable Class MurosResumenService
         f.CombCritica = If(dTop <= dBot, sec.Combinacion_Demanda_Flexo_Top, sec.Combinacion_Demanda_Flexo_Bot)
         If String.IsNullOrEmpty(f.CombCritica) Then f.CombCritica = "-"
 
+        ' Factor definitivo por extremo y de la sección (decide el estado).
+        f.FDefTop = FlexoExtremo(sec, True).FDef
+        f.FDefBot = FlexoExtremo(sec, False).FDef
+        f.FFlexDef = FlexoDefinitivoSeccion(sec)
+
         Return f
+    End Function
+
+    ' ── Factor definitivo de flexo-compresión (decisión 2026-11-27) ────────
+    '
+    ' Dos lecturas por extremo (Top / Bot) de cada sección:
+    '   • cuantías   ρ_col / ρ_req           (ρ_req de ETABS)
+    '   • diagrama   C/D del DI de ARCO      (Factor_Demanda_Flexo_*)
+    ' Regla (umbral UMBRAL_CD = 0.90):
+    '   ambos cumplen     → el MENOR  (envolvente más limpia)
+    '   uno cumple        → el que CUMPLE
+    '   ninguno cumple    → el MAYOR
+    '   uno sin dato      → el otro;  ninguno → NaN ("sin dato")
+    ' Todas las vistas (Resultados, Piso a Piso, Resumen, planta, dashboard,
+    ' reportes) leen ESTE factor. Antes unas decidían con ρ y otras con el DI y
+    ' el mismo piso salía "cumple" en una y "no cumple" en otra.
+
+    ''' <summary>C/D del diagrama de interacción; NaN si no se calculó (≤ 0 o el centinela 100).</summary>
+    Public Shared Function FactorDI(valor As Single) As Double
+        If Single.IsNaN(valor) OrElse valor <= 0 OrElse valor >= 99 Then Return Double.NaN
+        Return valor
+    End Function
+
+    Public Shared Function FactorFlexoDefinitivo(fCuantia As Double, fDI As Double) As Double
+        Dim hayC = Not Double.IsNaN(fCuantia) AndAlso Not Double.IsInfinity(fCuantia)
+        Dim hayD = Not Double.IsNaN(fDI) AndAlso Not Double.IsInfinity(fDI)
+        If Not hayC AndAlso Not hayD Then Return Double.NaN
+        If Not hayC Then Return fDI
+        If Not hayD Then Return fCuantia
+        ' Se compara con lo que se imprime (2 decimales): un 0.8999 que la
+        ' tabla muestra como 0.90 debe contar como "cumple".
+        Dim cumpleC = Math.Round(fCuantia, 2) >= Funciones_00_Varias.UMBRAL_CD
+        Dim cumpleD = Math.Round(fDI, 2) >= Funciones_00_Varias.UMBRAL_CD
+        If cumpleC AndAlso cumpleD Then Return Math.Min(fCuantia, fDI)
+        If cumpleC Then Return fCuantia
+        If cumpleD Then Return fDI
+        Return Math.Max(fCuantia, fDI)
+    End Function
+
+    ''' <summary>Las tres lecturas de un extremo de la sección.</summary>
+    Public Shared Function FlexoExtremo(sec As SeccionMuro, esTop As Boolean) As FlexoFactores
+        Dim r As New FlexoFactores
+        If sec Is Nothing Then
+            r.FCuantia = Double.NaN : r.FDI = Double.NaN : r.FDef = Double.NaN
+            Return r
+        End If
+        r.FCuantia = If(esTop, RelacionCuantia(sec.Cuantia_Top_Col, sec.Cuantia_Top_Req),
+                               RelacionCuantia(sec.Cuantia_Bot_Col, sec.Cuantia_Bot_Req))
+        r.FDI = FactorDI(If(esTop, sec.Factor_Demanda_Flexo_Top, sec.Factor_Demanda_Flexo_Bot))
+        r.FDef = FactorFlexoDefinitivo(r.FCuantia, r.FDI)
+        Return r
+    End Function
+
+    ''' <summary>Factor definitivo de la sección: el peor extremo con dato; NaN si ninguno.</summary>
+    Public Shared Function FlexoDefinitivoSeccion(sec As SeccionMuro) As Double
+        Dim t = FlexoExtremo(sec, True).FDef
+        Dim b = FlexoExtremo(sec, False).FDef
+        If Double.IsNaN(t) Then Return b
+        If Double.IsNaN(b) Then Return t
+        Return Math.Min(t, b)
     End Function
 
     ''' <summary>
@@ -204,6 +268,12 @@ Public Enum EstadoChequeoMuro
     SinDato
 End Enum
 
+Public Class FlexoFactores
+    Public Property FCuantia As Double   ' ρ_col/ρ_req; NaN = sin dato
+    Public Property FDI As Double        ' C/D diagrama de interacción; NaN = sin cálculo
+    Public Property FDef As Double       ' definitivo (MurosResumenService.FactorFlexoDefinitivo)
+End Class
+
 Public Class FlexionExtremo
     Public Property CuantiaCol As Double     ' %
     Public Property CuantiaReq As Double     ' %
@@ -224,6 +294,9 @@ Public Class FilaSeccionMuro
     Public Property FFlexMin As Double       ' NaN = sin dato
     Public Property FDI As Single
     Public Property CombCritica As String
+    Public Property FDefTop As Double = Double.NaN    ' definitivo extremo superior
+    Public Property FDefBot As Double = Double.NaN    ' definitivo extremo inferior
+    Public Property FFlexDef As Double = Double.NaN   ' definitivo de la sección (peor extremo)
     Public Property Vu As Single
     Public Property Vc As Single
     Public Property Vs As Single
@@ -239,10 +312,11 @@ Public Class FilaSeccionMuro
 
     Public ReadOnly Property EstadoFlexion As EstadoChequeoMuro
         Get
-            ' Basta con que un extremo con dato falle para revisar.
-            If (Not Double.IsNaN(FTop) AndAlso FTop < Funciones_00_Varias.UMBRAL_CD) OrElse
-               (Not Double.IsNaN(FBot) AndAlso FBot < Funciones_00_Varias.UMBRAL_CD) Then Return EstadoChequeoMuro.Revisar
-            If Double.IsNaN(FFlexMin) Then Return EstadoChequeoMuro.SinDato
+            ' Decide el factor DEFINITIVO (cuantías + DI). Basta con que un
+            ' extremo con dato falle para revisar.
+            If (Not Double.IsNaN(FDefTop) AndAlso Math.Round(FDefTop, 2) < Funciones_00_Varias.UMBRAL_CD) OrElse
+               (Not Double.IsNaN(FDefBot) AndAlso Math.Round(FDefBot, 2) < Funciones_00_Varias.UMBRAL_CD) Then Return EstadoChequeoMuro.Revisar
+            If Double.IsNaN(FFlexDef) Then Return EstadoChequeoMuro.SinDato
             Return EstadoChequeoMuro.OK
         End Get
     End Property

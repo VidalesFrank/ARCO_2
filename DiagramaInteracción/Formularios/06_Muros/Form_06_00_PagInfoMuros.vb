@@ -818,32 +818,8 @@ Public Class Form_06_00_PagInfoMuros
 
             End If
 
-            '====== CALCULO DE DIAGRAMA DE INTERACCIÓN PARA CADA SECCIÓN =======
-            Dim List_Ref As List(Of RefuerzoSimple) = Seccion(i / 2).ListaRefuerzoCompleto_Top
-            Dim fc As Single = Seccion(i / 2).fc
-
-            Dim result = Funcion_Diagrama_Interaccion(B, H, List_Ref, fc, 420, 200000, 0)
-            Seccion(i / 2).Lista_Mn_Top = result.Item1
-            Seccion(i / 2).Lista_Pn_Top = result.Item2
-            Seccion(i / 2).Lista_M_Top = result.Item3
-            Seccion(i / 2).Lista_P_Top = result.Item4
-
-            List_Ref = Seccion(i / 2).ListaRefuerzoCompleto_Bot
-            result = Funcion_Diagrama_Interaccion(B, H, List_Ref, fc, 420, 200000, 0)
-            Seccion(i / 2).Lista_Mn_Bot = result.Item1
-            Seccion(i / 2).Lista_Pn_Bot = result.Item2
-            Seccion(i / 2).Lista_M_Bot = result.Item3
-            Seccion(i / 2).Lista_P_Bot = result.Item4
-
-            Dim Lista_Combinaciones_Design As List(Of SeccionMuro.Fuerzas_Elementos) = Seccion(i / 2).Lista_Combinaciones.Where(Function(p) proyecto.Elementos.Muros.ListA_Combinaciones_Design.Contains(p.Name)).ToList()
-
-            Dim resultado_Rev_Flexo_Top = CalculoFactorCapacidad(Lista_Combinaciones_Design, Seccion(i / 2).Lista_Mn_Top, Seccion(i / 2).Lista_Pn_Top)
-            Seccion(i / 2).Combinacion_Demanda_Flexo_Top = resultado_Rev_Flexo_Top.Item1
-            Seccion(i / 2).Factor_Demanda_Flexo_Top = resultado_Rev_Flexo_Top.Item2
-
-            Dim resultado_Rev_Flexo_Bot = CalculoFactorCapacidad(Lista_Combinaciones_Design, Seccion(i / 2).Lista_Mn_Bot, Seccion(i / 2).Lista_Pn_Bot)
-            Seccion(i / 2).Combinacion_Demanda_Flexo_Bot = resultado_Rev_Flexo_Bot.Item1
-            Seccion(i / 2).Factor_Demanda_Flexo_Bot = resultado_Rev_Flexo_Bot.Item2
+            '====== DIAGRAMA DE INTERACCIÓN + C/D (MuroService, único punto) =======
+            MuroService.ActualizarDiagramaYFactor(Seccion(i / 2), proyecto.Elementos.Muros.ListA_Combinaciones_Design)
 
         Next
 
@@ -857,30 +833,7 @@ Public Class Form_06_00_PagInfoMuros
 
             CopiarRefuerzoDesdePatron(Seccion(i / 2), patronSec)
 
-            Dim B_s As Single = Seccion(i / 2).tw_Planos
-            Dim H_s As Single = Seccion(i / 2).Lw_Planos
-            Dim fc_s As Single = Seccion(i / 2).fc
-
-            Dim res_t = Funcion_Diagrama_Interaccion(B_s, H_s, Seccion(i / 2).ListaRefuerzoCompleto_Top, fc_s, 420, 200000, 0)
-            Seccion(i / 2).Lista_Mn_Top = res_t.Item1
-            Seccion(i / 2).Lista_Pn_Top = res_t.Item2
-            Seccion(i / 2).Lista_M_Top = res_t.Item3
-            Seccion(i / 2).Lista_P_Top = res_t.Item4
-
-            Dim res_b = Funcion_Diagrama_Interaccion(B_s, H_s, Seccion(i / 2).ListaRefuerzoCompleto_Bot, fc_s, 420, 200000, 0)
-            Seccion(i / 2).Lista_Mn_Bot = res_b.Item1
-            Seccion(i / 2).Lista_Pn_Bot = res_b.Item2
-            Seccion(i / 2).Lista_M_Bot = res_b.Item3
-            Seccion(i / 2).Lista_P_Bot = res_b.Item4
-
-            Dim combisD = Seccion(i / 2).Lista_Combinaciones.Where(Function(p) proyecto.Elementos.Muros.ListA_Combinaciones_Design.Contains(p.Name)).ToList()
-            Dim res_ft = CalculoFactorCapacidad(combisD, Seccion(i / 2).Lista_Mn_Top, Seccion(i / 2).Lista_Pn_Top)
-            Seccion(i / 2).Combinacion_Demanda_Flexo_Top = res_ft.Item1
-            Seccion(i / 2).Factor_Demanda_Flexo_Top = res_ft.Item2
-
-            Dim res_fb = CalculoFactorCapacidad(combisD, Seccion(i / 2).Lista_Mn_Bot, Seccion(i / 2).Lista_Pn_Bot)
-            Seccion(i / 2).Combinacion_Demanda_Flexo_Bot = res_fb.Item1
-            Seccion(i / 2).Factor_Demanda_Flexo_Bot = res_fb.Item2
+            MuroService.ActualizarDiagramaYFactor(Seccion(i / 2), proyecto.Elementos.Muros.ListA_Combinaciones_Design)
         Next
 
         ' Calcular verificaciones (cortante, C_Limite, EB) para el muro actual
@@ -927,8 +880,11 @@ Public Class Form_06_00_PagInfoMuros
                     seccion.V_Limite_Cuantia = Ver_Cuantia(2)
 
                     '------ Verificación a Flexo-Compresión ---------
-                    seccion.F_Flexo_Top = Math.Round(seccion.AsT_Top_Col / seccion.As_Top_Req, 2)
-                    seccion.F_Flexo_Bot = Math.Round(seccion.AsT_Bot_Col / seccion.As_Bot_Req, 2)
+                    ' F_Flexo_* = factor DEFINITIVO (cuantías + diagrama de interacción,
+                    ' MurosResumenService.FactorFlexoDefinitivo). El DI ya está calculado:
+                    ' VerificarMuro corre después de armar el diagrama.
+                    seccion.F_Flexo_Top = CSng(Math.Round(MurosResumenService.FlexoExtremo(seccion, True).FDef, 2))
+                    seccion.F_Flexo_Bot = CSng(Math.Round(MurosResumenService.FlexoExtremo(seccion, False).FDef, 2))
 
                     '----- Verificación a Cortante ----------
                     Dim Rev_Cortante = FuncionCortante(seccion.tw_Planos, seccion.Lw_Planos, seccion.fc, 420, seccion.Rho_H_col, seccion.Vu)
@@ -940,20 +896,38 @@ Public Class Form_06_00_PagInfoMuros
                     seccion.AsH_Req_Top = seccion.Rho_Min_T * seccion.tw_Planos * 10000
 
                     '----- Cálculo interno de c y σ por ARCO --------
-                    ' Usa ListA_Combinaciones_Design (análisis = unificado).
-                    Dim combosEB = MuroCService.ResolverCombinacionesEB(proyecto.Elementos.Muros)
+                    ' c (C.21.9.6.2): SOLO combinaciones de sismo principal en la
+                    '   dirección del muro — consistentes con el δu de esa dirección.
+                    ' σ (C.21.9.6.3): TODAS las combinaciones de diseño, cada una
+                    '   por separado.
+                    ' Se limpian los valores de la corrida anterior: si este muro ya no
+                    ' tiene combinaciones en su dirección, no debe quedar un c viejo.
+                    seccion.C_I_Top_ARCO = 0 : seccion.C_D_Top_ARCO = 0
+                    seccion.C_I_Bot_ARCO = 0 : seccion.C_D_Bot_ARCO = 0
+                    seccion.Combo_C_I_Top = "" : seccion.Combo_C_D_Top = ""
+                    seccion.Combo_C_I_Bot = "" : seccion.Combo_C_D_Bot = ""
+                    ' Combo_Esf_* vacío = "ARCO no calculó σ en ese lado" (SigmaChequeo).
+                    seccion.Combo_Esf_Top = "" : seccion.Combo_Esf_Bot = ""
+                    seccion.Esf_I_Top_ARCO = 0 : seccion.Esf_D_Top_ARCO = 0
+                    seccion.Esf_I_Bot_ARCO = 0 : seccion.Esf_D_Bot_ARCO = 0
+
+                    Dim combosEsf = MuroCService.ResolverCombinacionesEsfuerzo(proyecto.Elementos.Muros)
                     Dim cTopARCO As MuroCService.ResultadoC = Nothing
                     Dim cBotARCO As MuroCService.ResultadoC = Nothing
-                    MuroCService.CalcularC_Seccion(seccion, combosEB, cTopARCO, cBotARCO)
+                    If Not MuroCService.CalcularC_SeccionPorDireccion(seccion, proyecto.Elementos.Muros, cTopARCO, cBotARCO) Then
+                        Logger.Warning("Form_06_00_PagInfoMuros.VerificarMuro",
+                            $"{Elemento.Name} / {seccion.Piso}: sin combinaciones de sismo {seccion.Direccion_Muro} " &
+                            "para c (C.21.9.6.2). Se usa el c de ETABS si existe.")
+                    End If
 
                     ' Esfuerzos máximos por ARCO con distinción I vs D.
                     ' Esf_I = max σ_I sobre todas las combinaciones (borde izq comprimido);
                     ' Esf_D = max σ_D (borde der comprimido). Como σ depende del signo
                     ' de M3, un borde toma su máximo con combos M3<0 y el otro con M3>0.
                     Dim detTop = MuroCService.DetalleCombinaciones_UnLado(
-                        seccion, combosEB, seccion.ListaRefuerzoCompleto_Top, esTop:=True)
+                        seccion, combosEsf, seccion.ListaRefuerzoCompleto_Top, esTop:=True)
                     Dim detBot = MuroCService.DetalleCombinaciones_UnLado(
-                        seccion, combosEB, seccion.ListaRefuerzoCompleto_Bot, esTop:=False)
+                        seccion, combosEsf, seccion.ListaRefuerzoCompleto_Bot, esTop:=False)
 
                     If detTop.Any() Then
                         seccion.Esf_I_Top_ARCO = detTop.Max(Function(d) d.Sigma_I)
@@ -1070,10 +1044,19 @@ Public Class Form_06_00_PagInfoMuros
                     End If
 
                     ' Criterio por esfuerzos (C.21.9.6.3): aplica por sección si el usuario lo eligió.
-                    Dim Rev_EB_Esf_I_Top = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, seccion.Esf_I_Top)
-                    Dim Rev_EB_Esf_I_Bot = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, seccion.Esf_I_Bot)
-                    Dim Rev_EB_Esf_D_Top = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, seccion.Esf_D_Top)
-                    Dim Rev_EB_Esf_D_Bot = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, seccion.Esf_D_Bot)
+                    ' La fuente de σ sigue la misma opción que c: ARCO (calculado arriba
+                    ' con todas las combinaciones de diseño) o ETABS (Pier Design
+                    ' Summary). Hasta 2026-11-27 el veredicto usaba SIEMPRE el σ de ETABS
+                    ' aunque la opción dijera ARCO. Sin cálculo de ARCO (sin refuerzo o
+                    ' sin combinaciones) se cae a ETABS, igual que c.
+                    Dim esfIT = MuroCService.SigmaChequeo(seccion, esIzquierdo:=True, esTop:=True, usarARCO:=usarARCO)
+                    Dim esfDT = MuroCService.SigmaChequeo(seccion, esIzquierdo:=False, esTop:=True, usarARCO:=usarARCO)
+                    Dim esfIB = MuroCService.SigmaChequeo(seccion, esIzquierdo:=True, esTop:=False, usarARCO:=usarARCO)
+                    Dim esfDB = MuroCService.SigmaChequeo(seccion, esIzquierdo:=False, esTop:=False, usarARCO:=usarARCO)
+                    Dim Rev_EB_Esf_I_Top = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, esfIT)
+                    Dim Rev_EB_Esf_I_Bot = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, esfIB)
+                    Dim Rev_EB_Esf_D_Top = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, esfDT)
+                    Dim Rev_EB_Esf_D_Bot = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, esfDB)
 
                     seccion.Esf_max = Rev_EB_Esf_I_Top(1)
                     seccion.Esf_Lim = Rev_EB_Esf_I_Top(2)

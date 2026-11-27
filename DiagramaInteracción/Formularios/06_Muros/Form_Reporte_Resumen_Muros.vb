@@ -119,8 +119,9 @@ Public Class Form_Reporte_Resumen_Muros
         ACol(dgv, "Muro", "Muro", 120) : ACol(dgv, "Piso", "Piso", 80)
         ACol(dgv, "tw", "tw (m)", 75) : ACol(dgv, "Lw", "Lw (m)", 75)
         ACol(dgv, "CTop", "ρ_req Top", 85) : ACol(dgv, "CBot", "ρ_req Bot", 85)
-        ACol(dgv, "FTop", "F Top", 75) : ACol(dgv, "FBot", "F Bot", 75)
+        ACol(dgv, "FTop", "ρcol/ρreq Top", 95) : ACol(dgv, "FBot", "ρcol/ρreq Bot", 95)
         ACol(dgv, "FDI", "F Diagrama I.", 100) : ACol(dgv, "CombCrit", "Comb. Crítica", 150)
+        ACol(dgv, "FDef", "F Definitivo", 95)
         ACol(dgv, "Estado", "Estado", 90)
 
         Dim idx As Integer = 0
@@ -136,6 +137,8 @@ Public Class Form_Reporte_Resumen_Muros
             AsignarFactor(row.Cells("FBot"), f.FBot)
             If f.FDI > 0 Then AsignarFactor(row.Cells("FDI"), f.FDI) Else row.Cells("FDI").Value = "-"
             row.Cells("CombCrit").Value = f.CombCritica
+            ' Factor definitivo (cuantías + DI): el que decide el Estado.
+            AsignarFactor(row.Cells("FDef"), f.FFlexDef)
             PintarEstado(row.Cells("Estado"), TextoEstado(f.EstadoFlexion, "Revisar"))
 
             If idx Mod 2 = 1 Then row.DefaultCellStyle.BackColor = Color.FromArgb(248, 248, 248)
@@ -219,7 +222,7 @@ Public Class Form_Reporte_Resumen_Muros
         dgv.Columns.Clear() : dgv.Rows.Clear()
         ACol(dgv, "Muro", "Muro", 120) : ACol(dgv, "Piso", "Piso", 80)
         ACol(dgv, "tw", "tw (m)", 75) : ACol(dgv, "Lw", "Lw (m)", 75)
-        ACol(dgv, "FFlex", "F Flex mín", 90) : ACol(dgv, "FCor", "F Cortante", 90)
+        ACol(dgv, "FFlex", "F Flex (def.)", 90) : ACol(dgv, "FCor", "F Cortante", 90)
         ACol(dgv, "EstFlex", "Flexión", 80) : ACol(dgv, "EstCor", "Cortante", 80)
         ACol(dgv, "EstEB", "EB", 80) : ACol(dgv, "Estado", "Estado", 90)
 
@@ -230,7 +233,7 @@ Public Class Form_Reporte_Resumen_Muros
             row.Cells("Piso").Value = f.Piso
             row.Cells("tw").Value = Math.Round(f.tw, 3)
             row.Cells("Lw").Value = Math.Round(f.Lw, 2)
-            AsignarFactor(row.Cells("FFlex"), f.FFlexMin)
+            AsignarFactor(row.Cells("FFlex"), f.FFlexDef)
             AsignarFactor(row.Cells("FCor"), f.FCortante)
             PintarEstado(row.Cells("EstFlex"), TextoEstado(f.EstadoFlexion, "Rev."))
             PintarEstado(row.Cells("EstCor"), If(f.CumpleCortante, "OK", "Rev."))
@@ -275,7 +278,7 @@ Public Class Form_Reporte_Resumen_Muros
 
     Private Sub ExportarHojaFlexion(wb As XLWorkbook)
         Dim ws = wb.Worksheets.Add("Flexo-Compresión")
-        Dim enc = {"Muro", "Piso", "tw (m)", "Lw (m)", "ρ_req Top", "ρ_req Bot", "F Top", "F Bot", "F Diagrama I.", "Comb. Crítica", "Estado"}
+        Dim enc = {"Muro", "Piso", "tw (m)", "Lw (m)", "ρ_req Top", "ρ_req Bot", "ρcol/ρreq Top", "ρcol/ρreq Bot", "F Diagrama I.", "Comb. Crítica", "F Definitivo", "Estado"}
         EscribirEncabezados(ws, 1, enc)
         Dim fila = 2
         For Each f In _filas
@@ -285,7 +288,8 @@ Public Class Form_Reporte_Resumen_Muros
             EscribirFactor(ws.Cell(fila, 7), f.FTop) : EscribirFactor(ws.Cell(fila, 8), f.FBot)
             If f.FDI > 0 Then EscribirFactor(ws.Cell(fila, 9), f.FDI) Else ws.Cell(fila, 9).Value = "-"
             ws.Cell(fila, 10).Value = f.CombCritica
-            EscribirEstadoXL(ws.Cell(fila, 11), TextoEstado(f.EstadoFlexion, "Revisar"))
+            EscribirFactor(ws.Cell(fila, 11), f.FFlexDef)
+            EscribirEstadoXL(ws.Cell(fila, 12), TextoEstado(f.EstadoFlexion, "Revisar"))
             EstilarFila(ws, fila, enc.Length, fila Mod 2 = 1)
             fila += 1
         Next
@@ -332,13 +336,13 @@ Public Class Form_Reporte_Resumen_Muros
 
     Private Sub ExportarHojaCompleto(wb As XLWorkbook)
         Dim ws = wb.Worksheets.Add("Resumen Completo")
-        Dim enc = {"Muro", "Piso", "tw (m)", "Lw (m)", "F Flex mín", "F Cortante", "Flexión", "Cortante", "EB", "Estado"}
+        Dim enc = {"Muro", "Piso", "tw (m)", "Lw (m)", "F Flex (def.)", "F Cortante", "Flexión", "Cortante", "EB", "Estado"}
         EscribirEncabezados(ws, 1, enc)
         Dim fila = 2
         For Each f In _filas
             ws.Cell(fila, 1).Value = f.Muro : ws.Cell(fila, 2).Value = f.Piso
             ws.Cell(fila, 3).Value = f.tw : ws.Cell(fila, 4).Value = f.Lw
-            EscribirFactor(ws.Cell(fila, 5), f.FFlexMin) : EscribirFactor(ws.Cell(fila, 6), f.FCortante)
+            EscribirFactor(ws.Cell(fila, 5), f.FFlexDef) : EscribirFactor(ws.Cell(fila, 6), f.FCortante)
             EscribirEstadoXL(ws.Cell(fila, 7), TextoEstado(f.EstadoFlexion, "Rev."))
             EscribirEstadoXL(ws.Cell(fila, 8), If(f.CumpleCortante, "OK", "Rev."))
             EscribirEstadoXL(ws.Cell(fila, 9), If(f.RequiereEB, "Rev. EB", "OK"))
