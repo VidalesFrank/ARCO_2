@@ -275,12 +275,27 @@ Public Class Form_06_PagMuros
                 proyecto.Elementos.Muros.Lista_Combinaciones_Muros.Add(Comb)
             Next
 
+            ' Limpiar las combinaciones por sección antes de re-insertar.
+            ' Sin este Clear, cada recarga de Pier Forces duplica las fuerzas y
+            ' tanto CalculoFactorCapacidad como MuroCService leen las combinaciones
+            ' por partida doble.
+            For Each m In proyecto.Elementos.Muros.Lista_Muros
+                If m.Lista_Secciones IsNot Nothing Then
+                    For Each s In m.Lista_Secciones
+                        If s.Lista_Combinaciones IsNot Nothing Then s.Lista_Combinaciones.Clear()
+                    Next
+                End If
+            Next
+
             Dim PisosUnicos = proyecto.Elementos.Muros.Lista_Muros _
                 .SelectMany(Function(m) m.Lista_Secciones.Select(Function(s) s.Piso)) _
                 .Distinct().ToList()
             Dim CombinacionesUnicas = proyecto.Elementos.Muros.Lista_Combinaciones_Muros.ToList()
 
             ' Diccionario: clave = (Piso, Pier, CombKey) — clave ya incluye Step Type si E23
+            ' Agrupar guardando TODAS las filas del grupo (antes solo First()),
+            ' para identificar luego Top/Bot por la columna Location.
+            Dim Col_Location As Integer = If(cols_M.ContainsKey("Location"), cols_M("Location"), -1)
             Dim TablaDict = Tabla.Rows.Cast(Of DataGridViewRow)() _
                 .Where(Function(r) r.Cells(Col_Piso).Value IsNot Nothing) _
                 .GroupBy(Function(r) New Key(
@@ -288,7 +303,7 @@ Public Class Form_06_PagMuros
                     If(r.Cells(Col_Label).Value?.ToString(), ""),
                     CombKey(r)
                 )) _
-                .ToDictionary(Function(g) g.Key, Function(g) g.First())
+                .ToDictionary(Function(g) g.Key, Function(g) g.ToList())
 
             For Each Elemento As String In proyecto.Elementos.Muros.Lista_Muros.Select(Function(m) m.Name)
                 For Each Piso As String In PisosUnicos
@@ -296,18 +311,36 @@ Public Class Form_06_PagMuros
                         Dim key = New Key(Piso, Elemento, Combinacion)
 
                         If TablaDict.ContainsKey(key) Then
-                            Dim row = TablaDict(key)
-                            Dim rowIndex As Integer = row.Index
+                            Dim grupo = TablaDict(key)
+                            Dim topRow As DataGridViewRow = Nothing
+                            Dim botRow As DataGridViewRow = Nothing
+                            IdentificarTopBotConP(grupo, Col_Location, Col_P, topRow, botRow)
 
-                            ' Tomar máximo absoluto entre Top (row) y Bottom (row+1)
+                            Dim P_top = Convert.ToSingle(topRow.Cells(Col_P).Value)
+                            Dim P_bot = Convert.ToSingle(botRow.Cells(Col_P).Value)
+                            Dim M3_top = Convert.ToSingle(topRow.Cells(Col_M3).Value)
+                            Dim M3_bot = Convert.ToSingle(botRow.Cells(Col_M3).Value)
+                            Dim V2_top = Convert.ToSingle(topRow.Cells(Col_V2).Value)
+                            Dim V2_bot = Convert.ToSingle(botRow.Cells(Col_V2).Value)
+
+                            ' Legacy abs: código previo lee .P / .M3 / .V2 absolutos.
+                            ' Nuevos campos *_Top / *_Bot conservan el signo real para
+                            ' que σ_I vs σ_D pueda calcularse correctamente.
                             Dim Fuerza As New SeccionMuro.Fuerzas_Elementos With {
                                 .Name = Combinacion,
-                                .P  = Math.Max(Math.Abs(Convert.ToSingle(row.Cells(Col_P).Value)),  Math.Abs(Convert.ToSingle(Tabla.Rows(rowIndex + 1).Cells(Col_P).Value))),
-                                .V2 = Math.Max(Math.Abs(Convert.ToSingle(row.Cells(Col_V2).Value)), Math.Abs(Convert.ToSingle(Tabla.Rows(rowIndex + 1).Cells(Col_V2).Value))),
-                                .V3 = Math.Max(Math.Abs(Convert.ToSingle(row.Cells(Col_V3).Value)), Math.Abs(Convert.ToSingle(Tabla.Rows(rowIndex + 1).Cells(Col_V3).Value))),
-                                .T  = Math.Max(Math.Abs(Convert.ToSingle(row.Cells(Col_T).Value)),  Math.Abs(Convert.ToSingle(Tabla.Rows(rowIndex + 1).Cells(Col_T).Value))),
-                                .M2 = Math.Max(Math.Abs(Convert.ToSingle(row.Cells(Col_M2).Value)), Math.Abs(Convert.ToSingle(Tabla.Rows(rowIndex + 1).Cells(Col_M2).Value))),
-                                .M3 = Math.Max(Math.Abs(Convert.ToSingle(row.Cells(Col_M3).Value)), Math.Abs(Convert.ToSingle(Tabla.Rows(rowIndex + 1).Cells(Col_M3).Value)))
+                                .P  = Math.Max(Math.Abs(P_top),  Math.Abs(P_bot)),
+                                .V2 = Math.Max(Math.Abs(V2_top), Math.Abs(V2_bot)),
+                                .V3 = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_V3).Value)), Math.Abs(Convert.ToSingle(botRow.Cells(Col_V3).Value))),
+                                .T  = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_T).Value)),  Math.Abs(Convert.ToSingle(botRow.Cells(Col_T).Value))),
+                                .M2 = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_M2).Value)), Math.Abs(Convert.ToSingle(botRow.Cells(Col_M2).Value))),
+                                .M3 = Math.Max(Math.Abs(M3_top), Math.Abs(M3_bot)),
+                                .P_Top = Math.Abs(P_top),
+                                .M3_Top = M3_top,
+                                .V2_Top = V2_top,
+                                .P_Bot = Math.Abs(P_bot),
+                                .M3_Bot = M3_bot,
+                                .V2_Bot = V2_bot,
+                                .TieneFuerzasConSigno = True
                             }
 
                             Dim Seccion = proyecto.Elementos.Muros.Lista_Muros _
@@ -324,6 +357,8 @@ Public Class Form_06_PagMuros
             Check_Fuerzas.Checked = True
 
 
+            ' Clear previo para evitar duplicados al recargar Pier Forces.
+            Form_Opciones_Combinaciones.Lista_Combinaciones.Items.Clear()
             For Each Combinacion As String In CombinacionesUnicas
                 Form_Opciones_Combinaciones.Lista_Combinaciones.Items.Add(Combinacion)
             Next
@@ -331,25 +366,19 @@ Public Class Form_06_PagMuros
             Form_Opciones_Combinaciones.Evaluacion = "Design"
             Form_Opciones_Combinaciones.ShowDialog()
 
-            ' Este código ejecuta después de que el formulario inicial se cierra con OK
+            ' Después de la fase Análisis (Design), encadenar Sísmicas, ALR_G y ALR_D.
             If Form_Opciones_Combinaciones.DialogResult = DialogResult.OK Then
-                ' Limpiar el ListBox de combinaciones
-                Form_Opciones_Combinaciones.Lista_Combinaciones.Items.Clear()
-                Form_Opciones_Combinaciones.Lista_Cargas_Design.Items.Clear()
+                EncadenarFase(CombinacionesUnicas, "Seismic", "Combinaciones Sismicas", "")
 
-                ' Agregar las nuevas combinaciones sísmicas
-                For Each CombinacionSismica As String In CombinacionesUnicas
-                    Form_Opciones_Combinaciones.Lista_Combinaciones.Items.Add(CombinacionSismica)
-                Next
+                If Form_Opciones_Combinaciones.DialogResult = DialogResult.OK Then
+                    EncadenarFase(CombinacionesUnicas, "ALR_G", "Combinaciones ALR Gravitacional",
+                                   "Selecciona combinaciones de servicio sin sismo para Pmax_G.")
 
-                ' Cambiar los valores de OpcionLlamado y Evaluacion para combinaciones sísmicas
-                Form_Opciones_Combinaciones.OpcionLlamado = "Muros"
-                Form_Opciones_Combinaciones.Evaluacion = "Seismic"
-
-                Form_Opciones_Combinaciones.GroupBox2.Text = "Combinaciones Sismicas"
-
-                ' Mostrar nuevamente el formulario con combinaciones sísmicas
-                Form_Opciones_Combinaciones.ShowDialog()
+                    If Form_Opciones_Combinaciones.DialogResult = DialogResult.OK Then
+                        EncadenarFase(CombinacionesUnicas, "ALR_D", "Combinaciones ALR Dinámico",
+                                       "Selecciona combinaciones con sismo para Pmax_D.")
+                    End If
+                End If
             End If
 
 
@@ -401,9 +430,8 @@ Public Class Form_06_PagMuros
         End With
     End Sub
 
-    Private Sub LlenarTabla_Fuerzas()
+    Private Function LlenarTabla_Fuerzas() As Boolean
         proyecto.Elementos.Muros.Info_Fuerzas = True
-        Dim OpenFileDialog As New OpenFileDialog
         Dim openFD As New OpenFileDialog()
         With openFD
             .Title = "Seleccionar archivos"
@@ -411,8 +439,393 @@ Public Class Form_06_PagMuros
             .Multiselect = False
             If .ShowDialog = Windows.Forms.DialogResult.OK Then
                 Form_02_PagColumnas.Importar_Datos_de_Excel(.FileName, Tabla_Fuerzas, "Fuerzas", "Pier")
+                Return True
             End If
         End With
+        Return False
+    End Function
+
+    ' Procesa Tabla_Fuerzas sin volver a tocar Diseño/Secciones ni abrir el dialog
+    ' de combinaciones (el usuario ya hizo su selección en la carga inicial).
+    ' Es el camino de "recarga": cambia las fuerzas pero preserva el estado.
+    Private Sub ProcesarTablaFuerzas_Recarga()
+        Dim Tabla As DataGridView = Tabla_Fuerzas
+        If Tabla Is Nothing OrElse Tabla.Rows.Count < 2 Then
+            MessageBox.Show("Tabla de Pier Forces vacía o sin cabecera.",
+                             "Recargar Pier Forces", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        Dim cols_M = ColumnaService.IndicesColumnasFuerzas(Tabla)
+        Dim Col_Piso        As Integer = If(cols_M.ContainsKey("Story"),      cols_M("Story"),       0)
+        Dim Col_Label       As Integer = If(cols_M.ContainsKey("Label"),      cols_M("Label"),       1)
+        Dim Col_Combinacion As Integer = If(cols_M.ContainsKey("OutputCase"), cols_M("OutputCase"),  2)
+        Dim Col_P           As Integer = If(cols_M.ContainsKey("P"),          cols_M("P"),           7)
+        Dim Col_V2          As Integer = If(cols_M.ContainsKey("V2"),         cols_M("V2"),          8)
+        Dim Col_V3          As Integer = If(cols_M.ContainsKey("V3"),         cols_M("V3"),          9)
+        Dim Col_T           As Integer = If(cols_M.ContainsKey("T"),          cols_M("T"),          10)
+        Dim Col_M2          As Integer = If(cols_M.ContainsKey("M2"),         cols_M("M2"),         11)
+        Dim Col_M3          As Integer = If(cols_M.ContainsKey("M3"),         cols_M("M3"),         12)
+        Dim Col_StepType    As Integer = cols_M("StepType")
+
+        Dim CombKey = Function(r As DataGridViewRow) As String
+                          Dim nombre = If(r.Cells(Col_Combinacion).Value?.ToString(), "")
+                          If Col_StepType >= 0 Then
+                              Dim stepVal = If(r.Cells(Col_StepType).Value?.ToString(), "").Trim()
+                              If Not String.IsNullOrEmpty(stepVal) Then Return $"{nombre} ({stepVal})"
+                          End If
+                          Return nombre
+                      End Function
+
+        Dim valoresDistintos As List(Of String) = Tabla.Rows.OfType(Of DataGridViewRow)() _
+                .Skip(1) _
+                .Select(Function(r) CombKey(r)) _
+                .Where(Function(v) Not String.IsNullOrEmpty(v)) _
+                .Distinct().ToList()
+
+        proyecto.Elementos.Muros.Lista_Combinaciones_Muros.Clear()
+        For Each Comb As String In valoresDistintos
+            proyecto.Elementos.Muros.Lista_Combinaciones_Muros.Add(Comb)
+        Next
+
+        ' Limpia las combinaciones por sección antes de re-insertar.
+        For Each m In proyecto.Elementos.Muros.Lista_Muros
+            If m.Lista_Secciones IsNot Nothing Then
+                For Each s In m.Lista_Secciones
+                    If s.Lista_Combinaciones IsNot Nothing Then s.Lista_Combinaciones.Clear()
+                Next
+            End If
+        Next
+
+        Dim PisosUnicos = proyecto.Elementos.Muros.Lista_Muros _
+            .SelectMany(Function(m) m.Lista_Secciones.Select(Function(s) s.Piso)) _
+            .Distinct().ToList()
+        Dim CombinacionesUnicas = proyecto.Elementos.Muros.Lista_Combinaciones_Muros.ToList()
+
+        Dim Col_Location As Integer = If(cols_M.ContainsKey("Location"), cols_M("Location"), -1)
+        Dim TablaDict = Tabla.Rows.Cast(Of DataGridViewRow)() _
+            .Where(Function(r) r.Cells(Col_Piso).Value IsNot Nothing) _
+            .GroupBy(Function(r) New Key(
+                If(r.Cells(Col_Piso).Value?.ToString(), ""),
+                If(r.Cells(Col_Label).Value?.ToString(), ""),
+                CombKey(r)
+            )) _
+            .ToDictionary(Function(g) g.Key, Function(g) g.ToList())
+
+        ' CSV de diagnóstico: una fila por cada (muro × piso × combo) con los
+        ' datos crudos de cómo se identificaron Top y Bot. Al final el usuario
+        ' puede abrirlo en Excel y comparar contra el Excel original.
+        Dim diagCsv As New System.Text.StringBuilder()
+        diagCsv.AppendLine("Muro;Piso;Combinacion;GrupoSize;ColLocationDetectada;LocTop;LocBot;P_Top;P_Bot;M3_Top;M3_Bot;V2_Top;V2_Bot;MismoP;MismoM3")
+
+        For Each Elemento As String In proyecto.Elementos.Muros.Lista_Muros.Select(Function(m) m.Name)
+            For Each Piso As String In PisosUnicos
+                For Each Combinacion As String In CombinacionesUnicas
+                    Dim key = New Key(Piso, Elemento, Combinacion)
+                    If TablaDict.ContainsKey(key) Then
+                        Dim grupo = TablaDict(key)
+                        Dim topRow As DataGridViewRow = Nothing
+                        Dim botRow As DataGridViewRow = Nothing
+                        IdentificarTopBotConP(grupo, Col_Location, Col_P, topRow, botRow)
+
+                        Dim locTop = If(Col_Location >= 0, If(topRow.Cells(Col_Location).Value?.ToString(), ""), "(sin col)")
+                        Dim locBot = If(Col_Location >= 0, If(botRow.Cells(Col_Location).Value?.ToString(), ""), "(sin col)")
+                        Dim pTopStr = If(topRow.Cells(Col_P).Value?.ToString(), "")
+                        Dim pBotStr = If(botRow.Cells(Col_P).Value?.ToString(), "")
+                        Dim m3TopStr = If(topRow.Cells(Col_M3).Value?.ToString(), "")
+                        Dim m3BotStr = If(botRow.Cells(Col_M3).Value?.ToString(), "")
+                        Dim v2TopStr = If(topRow.Cells(Col_V2).Value?.ToString(), "")
+                        Dim v2BotStr = If(botRow.Cells(Col_V2).Value?.ToString(), "")
+                        diagCsv.AppendLine(String.Join(";", {
+                            Elemento, Piso, Combinacion,
+                            grupo.Count.ToString(),
+                            Col_Location.ToString(),
+                            locTop, locBot,
+                            pTopStr, pBotStr,
+                            m3TopStr, m3BotStr,
+                            v2TopStr, v2BotStr,
+                            If(pTopStr = pBotStr, "SI", "NO"),
+                            If(m3TopStr = m3BotStr, "SI", "NO")
+                        }))
+
+                        Dim P_top = Convert.ToSingle(topRow.Cells(Col_P).Value)
+                        Dim P_bot = Convert.ToSingle(botRow.Cells(Col_P).Value)
+                        Dim M3_top = Convert.ToSingle(topRow.Cells(Col_M3).Value)
+                        Dim M3_bot = Convert.ToSingle(botRow.Cells(Col_M3).Value)
+                        Dim V2_top = Convert.ToSingle(topRow.Cells(Col_V2).Value)
+                        Dim V2_bot = Convert.ToSingle(botRow.Cells(Col_V2).Value)
+
+                        Dim Fuerza As New SeccionMuro.Fuerzas_Elementos With {
+                            .Name = Combinacion,
+                            .P  = Math.Max(Math.Abs(P_top),  Math.Abs(P_bot)),
+                            .V2 = Math.Max(Math.Abs(V2_top), Math.Abs(V2_bot)),
+                            .V3 = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_V3).Value)), Math.Abs(Convert.ToSingle(botRow.Cells(Col_V3).Value))),
+                            .T  = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_T).Value)),  Math.Abs(Convert.ToSingle(botRow.Cells(Col_T).Value))),
+                            .M2 = Math.Max(Math.Abs(Convert.ToSingle(topRow.Cells(Col_M2).Value)), Math.Abs(Convert.ToSingle(botRow.Cells(Col_M2).Value))),
+                            .M3 = Math.Max(Math.Abs(M3_top), Math.Abs(M3_bot)),
+                            .P_Top = Math.Abs(P_top),
+                            .M3_Top = M3_top,
+                            .V2_Top = V2_top,
+                            .P_Bot = Math.Abs(P_bot),
+                            .M3_Bot = M3_bot,
+                            .V2_Bot = V2_bot,
+                            .TieneFuerzasConSigno = True
+                        }
+
+                        Dim Seccion = proyecto.Elementos.Muros.Lista_Muros _
+                            .FirstOrDefault(Function(m) m.Name = Elemento) _
+                            ?.Lista_Secciones.FirstOrDefault(Function(s) s.Piso = Piso)
+                        If Seccion IsNot Nothing Then
+                            Seccion.Lista_Combinaciones.Add(Fuerza)
+                        End If
+                    End If
+                Next
+            Next
+        Next
+
+        Check_Fuerzas.Checked = True
+        proyecto.Elementos.Muros.Info_Fuerzas = True
+        _hayCambiosMuros = True
+
+        ' Guardar CSV de diagnóstico junto al .exe y ofrecer abrirlo.
+        Try
+            Dim rutaDiag = System.IO.Path.Combine(
+                System.IO.Path.GetDirectoryName(Reflection.Assembly.GetExecutingAssembly().Location),
+                $"DiagnosticoPierForces_{DateTime.Now:yyyyMMdd_HHmmss}.csv")
+            System.IO.File.WriteAllText(rutaDiag, diagCsv.ToString(), System.Text.Encoding.UTF8)
+
+            Dim res = MessageBox.Show(
+                $"Pier Forces procesadas." & vbCrLf & vbCrLf &
+                $"Se generó un diagnóstico CSV en:" & vbCrLf & rutaDiag & vbCrLf & vbCrLf &
+                "Contiene por cada (muro × piso × combinación) cómo se identificaron " &
+                "Top y Bot, con los valores crudos. Las últimas dos columnas (MismoP, MismoM3) " &
+                "indican si Top=Bot para esa combinación." & vbCrLf & vbCrLf &
+                "¿Abrir el CSV ahora?",
+                "Diagnóstico Pier Forces", MessageBoxButtons.YesNo, MessageBoxIcon.Information)
+            If res = DialogResult.Yes Then
+                Process.Start(New ProcessStartInfo(rutaDiag) With {.UseShellExecute = True})
+            End If
+        Catch ex As Exception
+            Logger.Warning("Form_06_PagMuros.ProcesarTablaFuerzas_Recarga",
+                            "No se pudo generar CSV diagnóstico: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Abre el diálogo de selección de combinaciones en cuatro fases:
+    '   1. Análisis — flexo-compresión, cortante, elementos de borde (EB).
+    '      El usuario debe elegir combinaciones puras (sin envolventes Max/Min)
+    '      para no sobreestimar c en el chequeo de EB.
+    '   2. Sísmicas — Sismo X y Sismo Y (para Vmax_S y chequeos sísmicos).
+    '   3. ALR Gravitacional — combinaciones de servicio sin sismo (Pmax_G).
+    '   4. ALR Dinámico — combinaciones con sismo (Pmax_D).
+    Private Sub SeleccionarCombinaciones_Click(sender As Object, e As EventArgs)
+        AbrirSelectorCombinaciones(mostrarAviso:=True)
+    End Sub
+
+    Private Sub AbrirSelectorCombinaciones(mostrarAviso As Boolean)
+        If proyecto.Elementos.Muros.Lista_Combinaciones_Muros Is Nothing OrElse
+           proyecto.Elementos.Muros.Lista_Combinaciones_Muros.Count = 0 Then
+            MessageBox.Show("No hay combinaciones cargadas. Importa primero las fuerzas (Pier Forces).",
+                             "Seleccionar combinaciones", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return
+        End If
+
+        If mostrarAviso Then
+            MessageBox.Show(
+                "Vas a seleccionar las combinaciones en 4 fases:" & vbCrLf & vbCrLf &
+                "  1. Análisis — flexo-compresión, cortante y EB (sin envolventes)." & vbCrLf &
+                "  2. Sísmicas — Sismo X y Sismo Y." & vbCrLf &
+                "  3. ALR Gravitacional — servicio sin sismo (Pmax_G)." & vbCrLf &
+                "  4. ALR Dinámico — con sismo (Pmax_D)." & vbCrLf & vbCrLf &
+                "En la fase 1 no incluyas envolventes (Max/Min): sobreestiman c en EB.",
+                "Selección de combinaciones", MessageBoxButtons.OK, MessageBoxIcon.Information)
+        End If
+
+        Dim CombinacionesUnicas = proyecto.Elementos.Muros.Lista_Combinaciones_Muros.ToList()
+
+        If Not MostrarFaseCombinaciones("Design", "Combinaciones de Análisis (sin envolventes)",
+                                        CombinacionesUnicas) Then Return
+
+        If Not MostrarFaseCombinaciones("Seismic", "Combinaciones Sísmicas",
+                                        CombinacionesUnicas) Then Return
+
+        If Not MostrarFaseCombinaciones("ALR_G", "Combinaciones ALR Gravitacional",
+                                        CombinacionesUnicas) Then Return
+
+        MostrarFaseCombinaciones("ALR_D", "Combinaciones ALR Dinámico",
+                                 CombinacionesUnicas)
+
+        _hayCambiosMuros = True
+    End Sub
+
+    ' Identifica cuál fila del grupo es Top y cuál es Bot. Tres estrategias en
+    ' orden de preferencia:
+    '   1. Columna Location contiene "top" / "bot" (ETABS típico).
+    '   2. Columna Station (E23) con valor numérico: mayor Z = Top.
+    '   3. Heurística |P|: Bot tiene más carga axial que Top (peso propio
+    '      acumulado). Solo se usa si (1) y (2) no funcionaron.
+    '
+    ' Requiere Col_P para la heurística (3).
+    Private Sub IdentificarTopBotConP(grupo As List(Of DataGridViewRow),
+                                       colLocation As Integer,
+                                       colP As Integer,
+                                       ByRef topRow As DataGridViewRow,
+                                       ByRef botRow As DataGridViewRow)
+        If grupo Is Nothing OrElse grupo.Count = 0 Then
+            topRow = Nothing : botRow = Nothing : Return
+        End If
+        If grupo.Count = 1 Then
+            topRow = grupo(0) : botRow = grupo(0) : Return
+        End If
+
+        ' Intento 1 y 2: por Location textual o numérica.
+        If colLocation >= 0 Then
+            Dim rowTopTxt As DataGridViewRow = Nothing
+            Dim rowBotTxt As DataGridViewRow = Nothing
+            Dim rowTopNum As DataGridViewRow = Nothing
+            Dim rowBotNum As DataGridViewRow = Nothing
+            Dim zMax As Single = Single.MinValue
+            Dim zMin As Single = Single.MaxValue
+            For Each r In grupo
+                Dim v = If(r.Cells(colLocation).Value?.ToString(), "").Trim().ToLowerInvariant()
+                If v.StartsWith("top") Then
+                    rowTopTxt = r
+                ElseIf v.StartsWith("bot") Then
+                    rowBotTxt = r
+                Else
+                    Dim z As Single
+                    If Single.TryParse(v, z) Then
+                        If z > zMax Then
+                            zMax = z : rowTopNum = r
+                        End If
+                        If z < zMin Then
+                            zMin = z : rowBotNum = r
+                        End If
+                    End If
+                End If
+            Next
+            topRow = If(rowTopTxt, rowTopNum)
+            botRow = If(rowBotTxt, rowBotNum)
+        End If
+
+        ' Intento 3: por |P| (Bot tiene más compresión que Top).
+        If (topRow Is Nothing OrElse botRow Is Nothing) AndAlso colP >= 0 AndAlso grupo.Count = 2 Then
+            Dim p0 As Single, p1 As Single
+            Single.TryParse(If(grupo(0).Cells(colP).Value?.ToString(), "0"), p0)
+            Single.TryParse(If(grupo(1).Cells(colP).Value?.ToString(), "0"), p1)
+            If Math.Abs(p0) > Math.Abs(p1) Then
+                botRow = grupo(0) : topRow = grupo(1)
+            ElseIf Math.Abs(p1) > Math.Abs(p0) Then
+                topRow = grupo(0) : botRow = grupo(1)
+            Else
+                topRow = grupo(0) : botRow = grupo(1)   ' |P| iguales → first=Top
+            End If
+        End If
+
+        ' Fallback final.
+        If topRow Is Nothing Then topRow = grupo(0)
+        If botRow Is Nothing Then botRow = grupo(grupo.Count - 1)
+    End Sub
+
+    ' Wrapper legacy sin Col_P (mantiene llamadas previas).
+    Private Sub IdentificarTopBot(grupo As List(Of DataGridViewRow),
+                                   colLocation As Integer,
+                                   ByRef topRow As DataGridViewRow,
+                                   ByRef botRow As DataGridViewRow)
+        IdentificarTopBotConP(grupo, colLocation, -1, topRow, botRow)
+    End Sub
+
+    Private Function MostrarFaseCombinaciones(evaluacion As String, titulo As String,
+                                               todas As List(Of String)) As Boolean
+        Form_Opciones_Combinaciones.Lista_Combinaciones.Items.Clear()
+        Form_Opciones_Combinaciones.Lista_Cargas_Design.Items.Clear()
+        For Each c In todas
+            Form_Opciones_Combinaciones.Lista_Combinaciones.Items.Add(c)
+        Next
+        Form_Opciones_Combinaciones.OpcionLlamado = "Muros"
+        Form_Opciones_Combinaciones.Evaluacion = evaluacion
+        Form_Opciones_Combinaciones.GroupBox2.Text = titulo
+        Form_Opciones_Combinaciones.ShowDialog()
+        Return (Form_Opciones_Combinaciones.DialogResult = DialogResult.OK)
+    End Function
+
+    ' Encadena una fase del diálogo con un mensaje opcional previo.
+    ' Usada por Button2_Click para presentar la secuencia de 4 fases en la
+    ' carga inicial de ETABS.
+    Private Sub EncadenarFase(todas As List(Of String), evaluacion As String,
+                               titulo As String, mensajePrevio As String)
+        If Not String.IsNullOrEmpty(mensajePrevio) Then
+            MessageBox.Show(mensajePrevio, titulo,
+                             MessageBoxButtons.OK, MessageBoxIcon.Information)
+        End If
+        MostrarFaseCombinaciones(evaluacion, titulo, todas)
+    End Sub
+
+    ' Recarga de Pier Forces: típico cuando el usuario reemplaza el Excel de ETABS
+    ' porque cambió la envolvente. Preserva refuerzo manual y secciones ya existentes;
+    ' solo re-procesa el bloque Info_Fuerzas (NO dispara Button2_Click porque las
+    ' tablas de Diseño/Secciones ya fueron consumidas en la carga inicial y provocan
+    ' ArgumentOutOfRangeException al releerlas vacías).
+    Private Sub RecargarPierForces_Click(sender As Object, e As EventArgs)
+        If proyecto.Elementos.Muros.Lista_Muros Is Nothing OrElse proyecto.Elementos.Muros.Lista_Muros.Count = 0 Then
+            MessageBox.Show("No hay muros cargados. Primero importa el proyecto completo desde ETABS.",
+                             "Recargar Pier Forces", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return
+        End If
+
+        Dim combosDesignPrevias = proyecto.Elementos.Muros.ListA_Combinaciones_Design?.ToList()
+        If combosDesignPrevias Is Nothing Then combosDesignPrevias = New List(Of String)()
+
+        If Not LlenarTabla_Fuerzas() Then Return    ' usuario canceló el OpenFileDialog
+
+        Me.Cursor = Cursors.WaitCursor
+        Try
+            ProcesarTablaFuerzas_Recarga()
+        Catch ex As Exception
+            Logger.Error(ex, "Form_06_PagMuros.RecargarPierForces_Click", "Error al procesar nuevas Pier Forces")
+            MessageBox.Show("Error al procesar Pier Forces. Revise el log para más detalles.",
+                             "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            Return
+        Finally
+            Me.Cursor = Cursors.Arrow
+        End Try
+
+        ' Validar que las combinaciones de diseño previamente seleccionadas sigan existiendo.
+        Dim nuevoSet As New HashSet(Of String)(
+            If(proyecto.Elementos.Muros.Lista_Combinaciones_Muros, New List(Of String)))
+        Dim desaparecidas = combosDesignPrevias.Where(Function(c) Not nuevoSet.Contains(c)).ToList()
+        If desaparecidas.Count > 0 Then
+            MessageBox.Show(
+                "Algunas combinaciones de diseño previamente seleccionadas no están en el nuevo archivo:" &
+                vbCrLf & vbCrLf & "  • " & String.Join(vbCrLf & "  • ", desaparecidas) & vbCrLf & vbCrLf &
+                "Vas a reseleccionar las combinaciones de los tres grupos.",
+                "Combinaciones no encontradas", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        End If
+
+        ' Tras cargar nuevas fuerzas, obligar a revalidar la selección de
+        ' combinaciones (Diseño / Sísmicas / EB). CRÍTICO: la lista EB puede
+        ' cambiar entre proyectos y no debe heredarse ciegamente.
+        AbrirSelectorCombinaciones(mostrarAviso:=True)
+
+        ' Ofrecer re-verificación automática (recalcula c ARCO con la nueva envolvente).
+        Dim yaVerificados = proyecto.Elementos.Muros.Lista_Muros.Any(Function(m) m.Ref_Modificado_Muros)
+        If yaVerificados Then
+            Dim res = MessageBox.Show(
+                "Pier Forces recargadas. ¿Re-verificar todos los muros con la nueva envolvente?" & vbCrLf &
+                "(Recalcula c ARCO y chequeos de EB; el refuerzo ingresado se mantiene.)",
+                "Re-verificar", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+            If res = DialogResult.Yes Then
+                For Each m In proyecto.Elementos.Muros.Lista_Muros
+                    If m.Ref_Modificado_Muros Then
+                        Try
+                            Form_06_00_PagInfoMuros.VerificarMuro_Publico(m)
+                        Catch ex As Exception
+                            Logger.Error(ex, "Form_06_PagMuros.RecargarPierForces", m.Name)
+                        End Try
+                    End If
+                Next
+            End If
+        End If
     End Sub
 
     Private Sub Combo_Elementos_SelectedIndexChanged(sender As Object, e As EventArgs) Handles Combo_Elementos.SelectedIndexChanged
@@ -741,6 +1154,34 @@ Public Class Form_06_PagMuros
         AddHandler itemAyuda.Click, Sub(s, ev) Form_AyudaImportacion.MostrarModulo("Muros")
         Menu_Muros.Items.Add(itemAyuda)
 
+        Dim itemParametros As New ToolStripMenuItem("Parámetros de diseño...")
+        itemParametros.ForeColor = Color.White
+        itemParametros.BackColor = Color.FromArgb(87, 87, 87)
+        itemParametros.ToolTipText = "Configurar método de EB, fuente de c, mínimo prescriptivo NSR-10 C.21.9.6.2"
+        AddHandler itemParametros.Click, Sub(s, ev)
+                                             Using dlg As New Form_Muros_Opciones()
+                                                 dlg.ShowDialog(Me)
+                                             End Using
+                                         End Sub
+        Menu_Muros.Items.Add(itemParametros)
+
+        ' Sub-item "Fuerzas (Pier Forces)" en "Actualizar Información".
+        ' Permite recargar la envolvente sin tocar refuerzo manual ni secciones ya ingresadas.
+        Dim itemFuerzas As New ToolStripMenuItem("Fuerzas (Pier Forces)")
+        itemFuerzas.ToolTipText = "Recargar Pier Forces (p. ej. envolvente actualizada) preservando refuerzo"
+        AddHandler itemFuerzas.Click, AddressOf RecargarPierForces_Click
+        ActualizarInformaciónToolStripMenuItem.DropDownItems.Add(itemFuerzas)
+
+        ' Ítem "Combinaciones de diseño..." en la barra de menú principal.
+        ' Permite abrir/revisar la selección de combinaciones (Design + Seismic)
+        ' en cualquier momento, no solo durante la carga inicial.
+        Dim itemCombos As New ToolStripMenuItem("Combinaciones de diseño...")
+        itemCombos.ForeColor = Color.White
+        itemCombos.BackColor = Color.FromArgb(87, 87, 87)
+        itemCombos.ToolTipText = "Revisar o cambiar las combinaciones de diseño y sísmicas"
+        AddHandler itemCombos.Click, AddressOf SeleccionarCombinaciones_Click
+        Menu_Muros.Items.Add(itemCombos)
+
         Dim itemPlanta As New ToolStripMenuItem("Planta de Muros")
         itemPlanta.ForeColor = Color.White
         itemPlanta.BackColor = Color.FromArgb(87, 87, 87)
@@ -951,9 +1392,25 @@ Public Class Form_06_PagMuros
 
             proyecto.Elementos.Muros.Lista_Muros(i).fc_Base = seccionMenorZ.fc
             proyecto.Elementos.Muros.Lista_Muros(i).Vmax_S = seccionMenorZ.Lista_Combinaciones.Where(Function(p) p.Name = Comb_Sismo).Max(Function(p) Math.Abs(p.V2))
-            proyecto.Elementos.Muros.Lista_Muros(i).Pmax_G = seccionMenorZ.Lista_Combinaciones.Where(Function(p) p.Name = Comb_G).Max(Function(p) Math.Abs(p.P))
 
-            proyecto.Elementos.Muros.Lista_Muros(i).Pmax_D = seccionMenorZ.Lista_Combinaciones.Where(Function(p) proyecto.Elementos.Muros.ListA_Combinaciones_Design.Contains(p.Name)).Max(Function(p) Math.Abs(p.P))
+            ' Pmax_G y Pmax_D vienen ahora de listas seleccionadas por el usuario
+            ' (Lista_Combinaciones_ALR_G / _D). Fallback: autodetect por nombre para
+            ' ALR_G y Combinaciones_Design para ALR_D (compat con proyectos viejos).
+            Dim combosALR_G = proyecto.Elementos.Muros.Lista_Combinaciones_ALR_G
+            If combosALR_G Is Nothing OrElse combosALR_G.Count = 0 Then
+                Dim fallbackG = seccionMenorZ.Lista_Combinaciones.Where(Function(p) p.Name = Comb_G).ToList()
+                proyecto.Elementos.Muros.Lista_Muros(i).Pmax_G = If(fallbackG.Any(), fallbackG.Max(Function(p) Math.Abs(p.P)), 0)
+            Else
+                Dim listG = seccionMenorZ.Lista_Combinaciones.Where(Function(p) combosALR_G.Contains(p.Name)).ToList()
+                proyecto.Elementos.Muros.Lista_Muros(i).Pmax_G = If(listG.Any(), listG.Max(Function(p) Math.Abs(p.P)), 0)
+            End If
+
+            Dim combosALR_D = proyecto.Elementos.Muros.Lista_Combinaciones_ALR_D
+            If combosALR_D Is Nothing OrElse combosALR_D.Count = 0 Then
+                combosALR_D = proyecto.Elementos.Muros.ListA_Combinaciones_Design
+            End If
+            Dim listD = seccionMenorZ.Lista_Combinaciones.Where(Function(p) combosALR_D.Contains(p.Name)).ToList()
+            proyecto.Elementos.Muros.Lista_Muros(i).Pmax_D = If(listD.Any(), listD.Max(Function(p) Math.Abs(p.P)), 0)
 
             For Each sec In proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones
                 Dim combsD = sec.Lista_Combinaciones.Where(Function(c) proyecto.Elementos.Muros.ListA_Combinaciones_Design.Contains(c.Name)).ToList()

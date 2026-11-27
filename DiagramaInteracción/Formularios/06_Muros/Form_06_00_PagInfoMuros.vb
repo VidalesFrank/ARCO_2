@@ -281,6 +281,61 @@ Public Class Form_06_00_PagInfoMuros
         ' ── Menú contextual: llenar columna ──────────────────────────────────
         ConfigurarMenuLlenarColumna()
 
+        ' ── Botón "EB Simétrico": copia refuerzo del EB izquierdo al derecho ──
+        ' Ancho 140 (menor que CALCULAR = 173) centrado contra CALCULAR, cuyo
+        ' centro X es 35 + 173/2 = 121.5 → X = 121.5 - 70 ≈ 52.
+        Dim btnEBSim As New Button() With {
+            .Text = "EB SIMÉTRICO" & vbCrLf & "Copiar I → D",
+            .BackColor = Color.FromArgb(87, 87, 87),
+            .ForeColor = Color.White,
+            .FlatStyle = FlatStyle.Flat,
+            .Font = New Font("Microsoft Sans Serif", 9, FontStyle.Bold),
+            .Location = New Point(52, 433),
+            .Size = New Size(140, 50),
+            .UseVisualStyleBackColor = False,
+            .TextAlign = ContentAlignment.MiddleCenter
+        }
+        AddHandler btnEBSim.Click, AddressOf BtnEBSimetrico_Click
+        Panel4.Controls.Add(btnEBSim)
+
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  EB Simétrico: para TODAS las filas del muro seleccionado, copia las
+    '  13 columnas del EB izquierdo (7-19) a las del derecho (21-33). La fila
+    '  par (Top) trae L_EB y RefH, la impar (Bot) solo barras — ambas se
+    '  copian en el mismo barrido, offset constante +14.
+    '
+    '  Acción puntual, no persistente: el usuario puede seguir editando
+    '  Der después si necesita asimetría puntual.
+    ' ─────────────────────────────────────────────────────────────────────
+    Private Sub BtnEBSimetrico_Click(sender As Object, e As EventArgs)
+        If Tabla_Info_EBorde.Rows.Count = 0 Then
+            MessageBox.Show("Primero seleccione un muro con secciones.", "EB Simétrico",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return
+        End If
+        Dim resp = MessageBox.Show(
+            "Se copiará el refuerzo del EB izquierdo al EB derecho en todas las filas del muro seleccionado." & vbCrLf & vbCrLf &
+            "Los valores actuales del EB derecho se sobrescribirán. ¿Continuar?",
+            "EB Simétrico — Copiar Izq → Der",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+        If resp <> DialogResult.Yes Then Return
+
+        Try
+            For Each row As DataGridViewRow In Tabla_Info_EBorde.Rows
+                For j As Integer = 7 To 19
+                    row.Cells(j + 14).Value = row.Cells(j).Value
+                Next
+            Next
+            ' Mantener la convención visual: celdas > 0 pintadas con Color_Celda.
+            Tabla_Info_Eb_CellContentClick(sender, New DataGridViewCellEventArgs(0, 0))
+        Catch ex As Exception
+            Logger.Error(ex, "Form_06_00_PagInfoMuros.BtnEBSimetrico_Click",
+                         "Copia simétrica de EB_I a EB_D")
+            MessageBox.Show("Error al aplicar simetría: " & ex.Message, "Error",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error)
+        End Try
     End Sub
 
     Private Sub AbrirDiagramaInteraccion(sender As Object, e As EventArgs)
@@ -297,6 +352,7 @@ Public Class Form_06_00_PagInfoMuros
             Return
         End If
         Dim form As New Form_DiagramaInteraccionMuro() With {
+            .Muro = muro,
             .Seccion = sec,
             .NombreMuro = muro.Label,
             .NombrePiso = sec.Piso,
@@ -849,6 +905,13 @@ Public Class Form_06_00_PagInfoMuros
 
     End Sub
 
+    ' Wrapper público para que otros formularios (p. ej. Form_06_PagMuros tras
+    ' recargar Pier Forces) puedan re-ejecutar la verificación sin depender de
+    ' Button4 ni del combo seleccionado en pantalla.
+    Public Sub VerificarMuro_Publico(Elemento As Muro)
+        VerificarMuro(Elemento)
+    End Sub
+
     ' Verifica cortante, C_Limite y elementos de borde para UN muro.
     ' Es llamado automáticamente por Button4 (al guardar) y por Button3 (todos los muros).
     Private Sub VerificarMuro(Elemento As Muro)
@@ -876,6 +939,53 @@ Public Class Form_06_00_PagInfoMuros
 
                     seccion.AsH_Req_Top = seccion.Rho_Min_T * seccion.tw_Planos * 10000
 
+                    '----- Cálculo interno de c y σ por ARCO --------
+                    ' Usa ListA_Combinaciones_Design (análisis = unificado).
+                    Dim combosEB = MuroCService.ResolverCombinacionesEB(proyecto.Elementos.Muros)
+                    Dim cTopARCO As MuroCService.ResultadoC = Nothing
+                    Dim cBotARCO As MuroCService.ResultadoC = Nothing
+                    MuroCService.CalcularC_Seccion(seccion, combosEB, cTopARCO, cBotARCO)
+
+                    ' Esfuerzos máximos por ARCO con distinción I vs D.
+                    ' Esf_I = max σ_I sobre todas las combinaciones (borde izq comprimido);
+                    ' Esf_D = max σ_D (borde der comprimido). Como σ depende del signo
+                    ' de M3, un borde toma su máximo con combos M3<0 y el otro con M3>0.
+                    Dim detTop = MuroCService.DetalleCombinaciones_UnLado(
+                        seccion, combosEB, seccion.ListaRefuerzoCompleto_Top, esTop:=True)
+                    Dim detBot = MuroCService.DetalleCombinaciones_UnLado(
+                        seccion, combosEB, seccion.ListaRefuerzoCompleto_Bot, esTop:=False)
+
+                    If detTop.Any() Then
+                        seccion.Esf_I_Top_ARCO = detTop.Max(Function(d) d.Sigma_I)
+                        seccion.Esf_D_Top_ARCO = detTop.Max(Function(d) d.Sigma_D)
+                        seccion.Combo_Esf_Top = detTop.OrderByDescending(
+                            Function(d) Math.Max(d.Sigma_I, d.Sigma_D)).First().Combo
+                    End If
+                    If detBot.Any() Then
+                        seccion.Esf_I_Bot_ARCO = detBot.Max(Function(d) d.Sigma_I)
+                        seccion.Esf_D_Bot_ARCO = detBot.Max(Function(d) d.Sigma_D)
+                        seccion.Combo_Esf_Bot = detBot.OrderByDescending(
+                            Function(d) Math.Max(d.Sigma_I, d.Sigma_D)).First().Combo
+                    End If
+                    If cTopARCO IsNot Nothing Then
+                        seccion.C_I_Top_ARCO = cTopARCO.C_Max
+                        seccion.C_D_Top_ARCO = cTopARCO.C_Max
+                        seccion.Combo_C_I_Top = cTopARCO.Combo_Gobernante
+                        seccion.Combo_C_D_Top = cTopARCO.Combo_Gobernante
+                        seccion.Pu_Gob_Top = cTopARCO.Pu_Gob
+                        seccion.Mu_Gob_Top = cTopARCO.Mu_Gob
+                        seccion.Vu_Gob_Top = cTopARCO.Vu_Gob
+                    End If
+                    If cBotARCO IsNot Nothing Then
+                        seccion.C_I_Bot_ARCO = cBotARCO.C_Max
+                        seccion.C_D_Bot_ARCO = cBotARCO.C_Max
+                        seccion.Combo_C_I_Bot = cBotARCO.Combo_Gobernante
+                        seccion.Combo_C_D_Bot = cBotARCO.Combo_Gobernante
+                        seccion.Pu_Gob_Bot = cBotARCO.Pu_Gob
+                        seccion.Mu_Gob_Bot = cBotARCO.Mu_Gob
+                        seccion.Vu_Gob_Bot = cBotARCO.Vu_Gob
+                    End If
+
                     '----- Verificacion de los elementos de borde --------------
                     seccion.EB_I_Top.Tipo_EB_Col = ""
                     seccion.EB_I_Bot.Tipo_EB_Col = ""
@@ -887,6 +997,17 @@ Public Class Form_06_00_PagInfoMuros
                         D_Techo = proyecto.Elementos.Muros.D_Techo_Y
                     End If
                     seccion.C_Limite = EB_C(proyecto.ParametrosSismicos.NDE, D_Techo, Elemento.Hw, seccion.Lw_Planos)
+
+                    ' Selecciona la fuente de c para el chequeo según la opción del usuario.
+                    ' Por defecto ARCO; si hay cero (sin combos cargados o sin diseño), cae a ETABS.
+                    Dim usarARCO As Boolean = (proyecto.Elementos.Muros.Opt_Fuente_C_Chequeo = cMuros.eFuenteC.ARCO)
+                    Dim cIT = If(usarARCO AndAlso seccion.C_I_Top_ARCO > 0, seccion.C_I_Top_ARCO, seccion.C_I_Top)
+                    Dim cIB = If(usarARCO AndAlso seccion.C_I_Bot_ARCO > 0, seccion.C_I_Bot_ARCO, seccion.C_I_Bot)
+                    Dim cDT = If(usarARCO AndAlso seccion.C_D_Top_ARCO > 0, seccion.C_D_Top_ARCO, seccion.C_D_Top)
+                    Dim cDB = If(usarARCO AndAlso seccion.C_D_Bot_ARCO > 0, seccion.C_D_Bot_ARCO, seccion.C_D_Bot)
+                    Dim factorCLim As Single = If(proyecto.Elementos.Muros.Opt_Factor_CLim > 0, proyecto.Elementos.Muros.Opt_Factor_CLim, 0.9F)
+                    Dim aplicarDef As Boolean = (proyecto.Elementos.Muros.Opt_Metodo_EB <> cMuros.eMetodoEB.Esfuerzos)
+                    Dim aplicarEsf As Boolean = (proyecto.Elementos.Muros.Opt_Metodo_EB <> cMuros.eMetodoEB.Deformaciones)
                     seccion.Chequeo_EB_I_Top_Def = "No requiere"
                     seccion.Chequeo_EB_I_Bot_Def = "No requiere"
                     seccion.Chequeo_EB_D_Top_Def = "No requiere"
@@ -912,97 +1033,77 @@ Public Class Form_06_00_PagInfoMuros
                     seccion.Req_EB_D_Top_NoEsp = False
                     seccion.Req_EB_D_Bot_NoEsp = False
 
-                    If seccion.C_Limite / 0.9 < seccion.C_I_Top Then
-                        seccion.EB_I_Top.L_EB_Req = Math.Max(seccion.C_I_Top - 0.1 * seccion.Lw_Planos, seccion.C_I_Top / 2)
+                    ' El chequeo por sección se evalúa SIEMPRE: cada sección donde
+                    ' c > c_lim/φ se marca como "Requiere por deformaciones", de modo
+                    ' que tabla y veredicto global sean consistentes (la vista por
+                    ' sección y el acumulador leen el mismo flag).
+                    ' La opción Opt_Chequeo_C (SoloSeccionCritica / Todos / Automática)
+                    ' solo afecta cómo se acumula LV_Req_Def en AcumularLVEB — no si
+                    ' una sección se marca Requiere individualmente.
+
+                    If aplicarDef AndAlso seccion.C_Limite / factorCLim < cIT Then
+                        seccion.EB_I_Top.L_EB_Req = Math.Max(cIT - 0.1 * seccion.Lw_Planos, cIT / 2)
                         seccion.Chequeo_EB_I_Top_Def = "Requiere"
                         seccion.EB_I_Top.Tipo_EB_Req = "Especial"
                         seccion.Req_EB_I_Top_Esp = True
-
-                        If Elemento.LV_EB_I_Req_Def <= seccion.Altura Then
-                            Elemento.LV_EB_I_Req_Def = seccion.Altura
-                        End If
                     End If
 
-                    If seccion.C_Limite / 0.9 < seccion.C_I_Bot Then
-                        seccion.EB_I_Bot.L_EB_Req = Math.Max(seccion.C_I_Bot - 0.1 * seccion.Lw_Planos, seccion.C_I_Bot / 2)
+                    If aplicarDef AndAlso seccion.C_Limite / factorCLim < cIB Then
+                        seccion.EB_I_Bot.L_EB_Req = Math.Max(cIB - 0.1 * seccion.Lw_Planos, cIB / 2)
                         seccion.Chequeo_EB_I_Bot_Def = "Requiere"
                         seccion.EB_I_Bot.Tipo_EB_Req = "Especial"
                         seccion.Req_EB_I_Bot_Esp = True
-
-                        If Elemento.LV_EB_I_Req_Def <= seccion.Altura Then
-                            Elemento.LV_EB_I_Req_Def = seccion.Altura
-                        End If
                     End If
 
-                    If seccion.C_Limite / 0.9 < seccion.C_D_Top Then
-                        seccion.EB_D_Top.L_EB_Req = Math.Max(seccion.C_D_Top - 0.1 * seccion.Lw_Planos, seccion.C_D_Top / 2)
+                    If aplicarDef AndAlso seccion.C_Limite / factorCLim < cDT Then
+                        seccion.EB_D_Top.L_EB_Req = Math.Max(cDT - 0.1 * seccion.Lw_Planos, cDT / 2)
                         seccion.Chequeo_EB_D_Top_Def = "Requiere"
                         seccion.EB_D_Top.Tipo_EB_Req = "Especial"
-
                         seccion.Req_EB_D_Top_Esp = True
-                        If Elemento.LV_EB_D_Req_Def <= seccion.Altura Then
-                            Elemento.LV_EB_D_Req_Def = seccion.Altura
-                        End If
                     End If
 
-                    If seccion.C_Limite / 0.9 < seccion.C_D_Bot Then
-                        seccion.EB_D_Bot.L_EB_Req = Math.Max(seccion.C_D_Bot - 0.1 * seccion.Lw_Planos, seccion.C_D_Bot / 2)
+                    If aplicarDef AndAlso seccion.C_Limite / factorCLim < cDB Then
+                        seccion.EB_D_Bot.L_EB_Req = Math.Max(cDB - 0.1 * seccion.Lw_Planos, cDB / 2)
                         seccion.Chequeo_EB_D_Bot_Def = "Requiere"
                         seccion.EB_D_Bot.Tipo_EB_Req = "Especial"
-
                         seccion.Req_EB_D_Bot_Esp = True
-                        If Elemento.LV_EB_D_Req_Def <= seccion.Altura Then
-                            Elemento.LV_EB_D_Req_Def = seccion.Altura
-                        End If
                     End If
 
+                    ' Criterio por esfuerzos (C.21.9.6.3): aplica por sección si el usuario lo eligió.
                     Dim Rev_EB_Esf_I_Top = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, seccion.Esf_I_Top)
                     Dim Rev_EB_Esf_I_Bot = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, seccion.Esf_I_Bot)
-
                     Dim Rev_EB_Esf_D_Top = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, seccion.Esf_D_Top)
                     Dim Rev_EB_Esf_D_Bot = EB_Esf(proyecto.ParametrosSismicos.NDE, Elemento.Hw, seccion.Lw_Planos, seccion.fc, seccion.Esf_D_Bot)
 
                     seccion.Esf_max = Rev_EB_Esf_I_Top(1)
                     seccion.Esf_Lim = Rev_EB_Esf_I_Top(2)
 
-                    seccion.Chequeo_EB_I_Top_Esf = Rev_EB_Esf_I_Top(0)
-                    If seccion.Chequeo_EB_I_Top_Esf = "Requiere" Then
+                    seccion.Chequeo_EB_I_Top_Esf = If(aplicarEsf, Rev_EB_Esf_I_Top(0), "No requiere")
+                    If aplicarEsf AndAlso seccion.Chequeo_EB_I_Top_Esf = "Requiere" Then
                         seccion.EB_I_Top.Tipo_EB_Req = "Especial"
-                        seccion.EB_I_Top.L_EB_Req = Math.Max(seccion.C_I_Top - 0.1 * seccion.Lw_Planos, seccion.C_I_Top / 2)
+                        seccion.EB_I_Top.L_EB_Req = Math.Max(cIT - 0.1 * seccion.Lw_Planos, cIT / 2)
                         seccion.Req_EB_I_Top_Esp = True
-                        If Elemento.LV_EB_I_Req_Esf <= seccion.Altura Then
-                            Elemento.LV_EB_I_Req_Esf = seccion.Altura
-                        End If
                     End If
 
-                    seccion.Chequeo_EB_I_Bot_Esf = Rev_EB_Esf_I_Bot(0)
-                    If seccion.Chequeo_EB_I_Bot_Esf = "Requiere" Then
+                    seccion.Chequeo_EB_I_Bot_Esf = If(aplicarEsf, Rev_EB_Esf_I_Bot(0), "No requiere")
+                    If aplicarEsf AndAlso seccion.Chequeo_EB_I_Bot_Esf = "Requiere" Then
                         seccion.EB_I_Bot.Tipo_EB_Req = "Especial"
-                        seccion.EB_I_Bot.L_EB_Req = Math.Max(seccion.C_I_Bot - 0.1 * seccion.Lw_Planos, seccion.C_I_Bot / 2)
+                        seccion.EB_I_Bot.L_EB_Req = Math.Max(cIB - 0.1 * seccion.Lw_Planos, cIB / 2)
                         seccion.Req_EB_I_Bot_Esp = True
-                        If Elemento.LV_EB_I_Req_Esf <= seccion.Altura Then
-                            Elemento.LV_EB_I_Req_Esf = seccion.Altura
-                        End If
                     End If
 
-                    seccion.Chequeo_EB_D_Top_Esf = Rev_EB_Esf_D_Top(0)
-                    If seccion.Chequeo_EB_D_Top_Esf = "Requiere" Then
+                    seccion.Chequeo_EB_D_Top_Esf = If(aplicarEsf, Rev_EB_Esf_D_Top(0), "No requiere")
+                    If aplicarEsf AndAlso seccion.Chequeo_EB_D_Top_Esf = "Requiere" Then
                         seccion.EB_D_Top.Tipo_EB_Req = "Especial"
-                        seccion.EB_D_Top.L_EB_Req = Math.Max(seccion.C_D_Top - 0.1 * seccion.Lw_Planos, seccion.C_D_Top / 2)
+                        seccion.EB_D_Top.L_EB_Req = Math.Max(cDT - 0.1 * seccion.Lw_Planos, cDT / 2)
                         seccion.Req_EB_D_Top_Esp = True
-                        If Elemento.LV_EB_D_Req_Esf <= seccion.Altura Then
-                            Elemento.LV_EB_D_Req_Esf = seccion.Altura
-                        End If
                     End If
 
-                    seccion.Chequeo_EB_D_Bot_Esf = Rev_EB_Esf_D_Bot(0)
-                    If seccion.Chequeo_EB_D_Bot_Esf = "Requiere" Then
+                    seccion.Chequeo_EB_D_Bot_Esf = If(aplicarEsf, Rev_EB_Esf_D_Bot(0), "No requiere")
+                    If aplicarEsf AndAlso seccion.Chequeo_EB_D_Bot_Esf = "Requiere" Then
                         seccion.EB_D_Bot.Tipo_EB_Req = "Especial"
-                        seccion.EB_D_Bot.L_EB_Req = Math.Max(seccion.C_D_Bot - 0.1 * seccion.Lw_Planos, seccion.C_D_Bot / 2)
+                        seccion.EB_D_Bot.L_EB_Req = Math.Max(cDB - 0.1 * seccion.Lw_Planos, cDB / 2)
                         seccion.Req_EB_D_Bot_Esp = True
-                        If Elemento.LV_EB_D_Req_Esf <= seccion.Altura Then
-                            Elemento.LV_EB_D_Req_Esf = seccion.Altura
-                        End If
                     End If
 
                     Dim Ash_H_EBI_Top = AceroH_EB(proyecto.ParametrosSismicos.NDE, seccion.EB_I_Top, seccion.tw_Planos, seccion.fc, seccion.fy)
@@ -1017,9 +1118,6 @@ Public Class Form_06_00_PagInfoMuros
 
                     If 0 < seccion.EB_I_Top.RefH.Separacion And seccion.EB_I_Top.RefH.Separacion <= Ash_H_EBI_Top(0) / 1000 Then
                         seccion.EB_I_Top.Tipo_EB_Col = "Especial"
-                        If Elemento.LV_EB_I_Col_Esp <= seccion.Altura Then
-                            Elemento.LV_EB_I_Col_Esp = seccion.Altura
-                        End If
                     ElseIf Ash_H_EBI_Top(0) / 1000 <= seccion.EB_I_Top.RefH.Separacion And seccion.EB_I_Top.RefH.Separacion > 0 Then
                         seccion.EB_I_Top.Tipo_EB_Col = "No especial"
                         If seccion.EB_I_Top.Tipo_EB_Req = "No especial" Then
@@ -1027,16 +1125,10 @@ Public Class Form_06_00_PagInfoMuros
                         ElseIf seccion.EB_I_Top.Tipo_EB_Req = "No requiere" Then
                             seccion.EB_I_Top.RefH_Req = 0
                         End If
-                        If Elemento.LV_EB_I_Col_NoEsp <= seccion.Altura Then
-                            Elemento.LV_EB_I_Col_NoEsp = seccion.Altura
-                        End If
                     End If
 
                     If 0 < seccion.EB_I_Bot.RefH.Separacion And seccion.EB_I_Bot.RefH.Separacion <= Ash_H_EBI_Bot(0) / 1000 Then
                         seccion.EB_I_Bot.Tipo_EB_Col = "Especial"
-                        If Elemento.LV_EB_I_Col_Esp <= seccion.Altura Then
-                            Elemento.LV_EB_I_Col_Esp = seccion.Altura
-                        End If
                     ElseIf Ash_H_EBI_Top(0) / 1000 <= seccion.EB_I_Bot.RefH.Separacion And seccion.EB_I_Bot.RefH.Separacion > 0 Then
                         seccion.EB_I_Bot.Tipo_EB_Col = "No especial"
                         If seccion.EB_I_Bot.Tipo_EB_Req = "No especial" Then
@@ -1044,16 +1136,10 @@ Public Class Form_06_00_PagInfoMuros
                         ElseIf seccion.EB_I_Bot.Tipo_EB_Req = "No requiere" Then
                             seccion.EB_I_Bot.RefH_Req = 0
                         End If
-                        If Elemento.LV_EB_I_Col_NoEsp <= seccion.Altura Then
-                            Elemento.LV_EB_I_Col_NoEsp = seccion.Altura
-                        End If
                     End If
 
                     If 0 < seccion.EB_D_Top.RefH.Separacion And seccion.EB_D_Top.RefH.Separacion <= Ash_H_EBD_Top(0) / 1000 Then
                         seccion.EB_D_Top.Tipo_EB_Col = "Especial"
-                        If Elemento.LV_EB_D_Col_Esp <= seccion.Altura Then
-                            Elemento.LV_EB_D_Col_Esp = seccion.Altura
-                        End If
                     ElseIf Ash_H_EBI_Top(0) / 1000 <= seccion.EB_D_Top.RefH.Separacion And seccion.EB_D_Top.RefH.Separacion > 0 Then
                         seccion.EB_D_Top.Tipo_EB_Col = "No especial"
                         If seccion.EB_D_Top.Tipo_EB_Req = "No especial" Then
@@ -1061,25 +1147,16 @@ Public Class Form_06_00_PagInfoMuros
                         ElseIf seccion.EB_D_Top.Tipo_EB_Req = "No requiere" Then
                             seccion.EB_D_Top.RefH_Req = 0
                         End If
-                        If Elemento.LV_EB_D_Col_NoEsp <= seccion.Altura Then
-                            Elemento.LV_EB_D_Col_NoEsp = seccion.Altura
-                        End If
                     End If
 
                     If 0 < seccion.EB_D_Bot.RefH.Separacion And seccion.EB_D_Bot.RefH.Separacion <= Ash_H_EBD_Bot(0) / 1000 Then
                         seccion.EB_D_Bot.Tipo_EB_Col = "Especial"
-                        If Elemento.LV_EB_D_Col_Esp <= seccion.Altura Then
-                            Elemento.LV_EB_D_Col_Esp = seccion.Altura
-                        End If
                     ElseIf Ash_H_EBI_Top(0) / 1000 <= seccion.EB_D_Bot.RefH.Separacion And seccion.EB_D_Bot.RefH.Separacion > 0 Then
                         seccion.EB_D_Bot.Tipo_EB_Col = "No especial"
                         If seccion.EB_D_Bot.Tipo_EB_Req = "No especial" Then
                             seccion.EB_D_Bot.RefH_Req = (Math.Round(seccion.EB_D_Bot.L_EB / 0.35, 0) + 1) * 32
                         ElseIf seccion.EB_D_Bot.Tipo_EB_Req = "No requiere" Then
                             seccion.EB_D_Bot.RefH_Req = 0
-                        End If
-                        If Elemento.LV_EB_D_Col_NoEsp <= seccion.Altura Then
-                            Elemento.LV_EB_D_Col_NoEsp = seccion.Altura
                         End If
                     End If
 
@@ -1106,7 +1183,139 @@ Public Class Form_06_00_PagInfoMuros
                     End If
         Next
 
+        ' ─── Segunda pasada: acumular correctamente LV_EB a nivel muro ─────
+        ' Reemplaza el acumulador defectuoso que solo tomaba el máximo de Altura.
+        AcumularLVEB(Elemento, proyecto.Elementos.Muros)
+
     End Sub
+
+    ' Identifica la sección crítica según la opción del usuario.
+    ' Default "SoloSeccionCritica" = la sección de menor Coor_Z_Bot (la base).
+    Private Function EsSeccionCritica(sec As SeccionMuro, muro As Muro,
+                                       modo As cMuros.eChequeoC) As Boolean
+        If muro Is Nothing OrElse muro.Lista_Secciones Is Nothing OrElse muro.Lista_Secciones.Count = 0 Then Return False
+
+        Select Case modo
+            Case cMuros.eChequeoC.TodosPisos
+                Return True
+            Case cMuros.eChequeoC.AutomaticaEnvolvente
+                ' Mayor demanda flexión: la que tenga Mu_Gob máxima en Top o Bot
+                Dim muMaxSec = muro.Lista_Secciones.OrderByDescending(
+                    Function(s) Math.Max(s.Mu_Gob_Top, s.Mu_Gob_Bot)).First()
+                Return muMaxSec Is sec
+            Case Else   ' SoloSeccionCritica
+                Dim baseSec = muro.Lista_Secciones.OrderBy(Function(s) s.Coor_Z_Bot).First()
+                Return baseSec Is sec
+        End Select
+    End Function
+
+    ' Acumula LV_EB_?_Req_Def/Esf y LV_EB_?_Col_Esp/NoEsp recorriendo las
+    ' secciones de abajo a arriba, sumando alturas contiguas donde se requiere.
+    ' Aplica el mínimo prescriptivo max(Lw, Mu/(4·Vu)) desde la sección crítica
+    ' si Opt_Aplicar_LwMu4Vu = True. Aplica descontinuación por σ < 0.15·fc
+    ' en el método por esfuerzos si Opt_Descontinuar_015fc = True.
+    Private Sub AcumularLVEB(muro As Muro, muros As cMuros)
+        muro.LV_EB_I_Req_Def = 0
+        muro.LV_EB_I_Req_Esf = 0
+        muro.LV_EB_I_Col_Esp = 0
+        muro.LV_EB_I_Col_NoEsp = 0
+        muro.LV_EB_D_Req_Def = 0
+        muro.LV_EB_D_Req_Esf = 0
+        muro.LV_EB_D_Col_Esp = 0
+        muro.LV_EB_D_Col_NoEsp = 0
+
+        If muro.Lista_Secciones Is Nothing OrElse muro.Lista_Secciones.Count = 0 Then Return
+
+        ' Ordenar secciones de la base hacia el tope (menor Z primero).
+        Dim secs = muro.Lista_Secciones.OrderBy(Function(s) s.Coor_Z_Bot).ToList()
+
+        ' LV requerida: por criterio de deformaciones usamos SIEMPRE las alturas
+        ' contiguas desde la base (el minimo prescriptivo max(Lw, Mu/4Vu) se agrega
+        ' después si está activo). La opción Opt_Chequeo_C queda para efectos
+        ' informativos; la norma no permite "saltar" secciones intermedias.
+        Dim fnReqDefI = Function(s As SeccionMuro) s.Chequeo_EB_I_Top_Def = "Requiere" OrElse s.Chequeo_EB_I_Bot_Def = "Requiere"
+        Dim fnReqEsfI = Function(s As SeccionMuro) s.Chequeo_EB_I_Top_Esf = "Requiere" OrElse s.Chequeo_EB_I_Bot_Esf = "Requiere"
+        Dim fnReqDefD = Function(s As SeccionMuro) s.Chequeo_EB_D_Top_Def = "Requiere" OrElse s.Chequeo_EB_D_Bot_Def = "Requiere"
+        Dim fnReqEsfD = Function(s As SeccionMuro) s.Chequeo_EB_D_Top_Esf = "Requiere" OrElse s.Chequeo_EB_D_Bot_Esf = "Requiere"
+
+        muro.LV_EB_I_Req_Def = AcumularAlturasContiguas(secs, fnReqDefI, Nothing)
+        muro.LV_EB_I_Req_Esf = AcumularAlturasContiguas(secs, fnReqEsfI, Nothing)
+        muro.LV_EB_D_Req_Def = AcumularAlturasContiguas(secs, fnReqDefD, Nothing)
+        muro.LV_EB_D_Req_Esf = AcumularAlturasContiguas(secs, fnReqEsfD, Nothing)
+
+        ' Descontinuación por 0.15·fc en método por esfuerzos:
+        ' truncar LV_Req_Esf hasta donde el esfuerzo máximo de las secciones consecutivas
+        ' siga encima de 0.15·fc. (Ya está implícito en Chequeo_*_Esf porque EB_Esf solo
+        ' marca "Requiere" si σ > σ_max — el 0.15·fc es σ_lim, usado como umbral de descontinuación.)
+        ' La función EB_Esf existente aplica σ > σ_max/0.9; así que el criterio de 0.15·fc
+        ' no interviene hoy en el flag "Requiere". Lo dejamos como mejora futura.
+
+        ' LV colocada: alturas contiguas desde la base donde el refuerzo transversal cumple.
+        muro.LV_EB_I_Col_Esp = AcumularAlturasContiguas(secs, Function(s) s.EB_I_Top.Tipo_EB_Col = "Especial" OrElse s.EB_I_Bot.Tipo_EB_Col = "Especial",
+                                                         Nothing)
+        muro.LV_EB_I_Col_NoEsp = AcumularAlturasContiguas(secs, Function(s) s.EB_I_Top.Tipo_EB_Col = "No especial" OrElse s.EB_I_Bot.Tipo_EB_Col = "No especial",
+                                                           Nothing)
+        muro.LV_EB_D_Col_Esp = AcumularAlturasContiguas(secs, Function(s) s.EB_D_Top.Tipo_EB_Col = "Especial" OrElse s.EB_D_Bot.Tipo_EB_Col = "Especial",
+                                                         Nothing)
+        muro.LV_EB_D_Col_NoEsp = AcumularAlturasContiguas(secs, Function(s) s.EB_D_Top.Tipo_EB_Col = "No especial" OrElse s.EB_D_Bot.Tipo_EB_Col = "No especial",
+                                                           Nothing)
+
+        ' Mínimo prescriptivo NSR-10 C.21.9.6.2: LV ≥ max(Lw, Mu/(4·Vu))
+        ' Cotas defensivas:
+        '   • Si Vu < umbral (1% de V_max_sísmico o 1 kN), ignorar Mu/(4·Vu)
+        '     porque la combinación gobernante tiene cortante despreciable y la
+        '     fórmula pierde sentido físico. Se usa solo Lw.
+        '   • LvMin se topa con Hw (altura total del muro). Nunca puede exceder
+        '     la altura real; valores mayores son artefacto numérico.
+        If muros.Opt_Aplicar_LwMu4Vu Then
+            Dim secBase = secs(0)
+            Dim LwBase As Single = secBase.Lw_Planos
+            Dim Mu As Single = Math.Max(secBase.Mu_Gob_Top, secBase.Mu_Gob_Bot)
+            Dim Vu As Single = Math.Max(secBase.Vu_Gob_Top, secBase.Vu_Gob_Bot)
+
+            Dim umbralVu As Single = Math.Max(1.0F, 0.01F * muro.Vmax_S)
+            Dim LvMin As Single = LwBase
+            If Vu > umbralVu Then
+                LvMin = Math.Max(LvMin, Mu / (4.0F * Vu))
+            End If
+
+            If muro.Hw > 0 Then LvMin = Math.Min(LvMin, muro.Hw)
+
+            Dim hayReqDef_I As Boolean = (muro.LV_EB_I_Req_Def > 0)
+            Dim hayReqDef_D As Boolean = (muro.LV_EB_D_Req_Def > 0)
+            If hayReqDef_I Then muro.LV_EB_I_Req_Def = Math.Max(muro.LV_EB_I_Req_Def, LvMin)
+            If hayReqDef_D Then muro.LV_EB_D_Req_Def = Math.Max(muro.LV_EB_D_Req_Def, LvMin)
+        End If
+    End Sub
+
+    ' Recorre las secciones (ordenadas de abajo a arriba) y acumula alturas
+    ' consecutivas mientras el predicado activaCheck sea True. Si no se cumple
+    ' en la primera sección, busca la primera que lo cumpla y arranca ahí.
+    '
+    ' Importante: usa (Coor_Z_Top - Coor_Z_Bot) como altura real del piso.
+    ' NO usar s.Altura, que en ARCO guarda la cota Z absoluta del tope (nombre
+    ' desafortunado) y hacía que LV_Col diera números absurdos (p. ej. 170 m
+    ' para un muro de 33 m porque sumaba 3+6+9+...+33).
+    Private Function AcumularAlturasContiguas(secs As List(Of SeccionMuro),
+                                               activa As Func(Of SeccionMuro, Boolean),
+                                               Optional activaCheck As Func(Of SeccionMuro, Boolean) = Nothing) As Single
+        If secs Is Nothing OrElse secs.Count = 0 Then Return 0
+        Dim total As Single = 0
+        Dim arranco As Boolean = False
+        For Each s In secs
+            Dim act = activa(s)
+            If activaCheck IsNot Nothing AndAlso Not act Then act = activaCheck(s)
+            If act Then
+                arranco = True
+                Dim h As Single = s.Coor_Z_Top - s.Coor_Z_Bot
+                If h <= 0 Then h = s.Altura   ' fallback para datos legacy sin Coor_Z_*
+                total += h
+            ElseIf arranco Then
+                Exit For
+            End If
+        Next
+        Return total
+    End Function
 
     Private Sub Button3_Click(sender As Object, e As EventArgs) Handles Button3.Click
         Try

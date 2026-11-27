@@ -837,7 +837,7 @@ Partial Class Form_06_01_ResultadosMuros
         '
         'ExportarToolStripMenuItem
         '
-        Me.ExportarToolStripMenuItem.DropDownItems.AddRange(New System.Windows.Forms.ToolStripItem() {Me.ResultadosAExcelToolStripMenuItem1, Me.ToolStripMenuItem1, Me.ToolStripMenuItem2})
+        Me.ExportarToolStripMenuItem.DropDownItems.AddRange(New System.Windows.Forms.ToolStripItem() {Me.ResultadosAExcelToolStripMenuItem1, Me.ToolStripMenuItem1})
         Me.ExportarToolStripMenuItem.ForeColor = System.Drawing.Color.White
         Me.ExportarToolStripMenuItem.Name = "ExportarToolStripMenuItem"
         Me.ExportarToolStripMenuItem.Size = New System.Drawing.Size(150, 27)

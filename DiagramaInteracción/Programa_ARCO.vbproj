@@ -783,6 +783,13 @@
     </Compile>
     <Compile Include="Formularios\06_Muros\MuroService.vb" />
     <Compile Include="Formularios\06_Muros\MuroService.Charts.vb" />
+    <Compile Include="Formularios\06_Muros\MuroCService.vb" />
+    <Compile Include="Formularios\06_Muros\Form_Muros_Opciones.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Formularios\06_Muros\Form_Muros_AuditoriaEB.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Funciones\EstadisticasInformeService.vb" />
     <Compile Include="Funciones\InformeChartsService.vb" />
     <Compile Include="Funciones\InformeTecnicoService.vb" />

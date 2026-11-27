@@ -320,10 +320,14 @@
 
         ' ── Pmax: compresión pura NSR-10 C.10.3.5 ────────────────────────
         '    P₀ = 0.85·f'c·(Ag - ΣAsb) + fy·ΣAsb    [kN]
+        '    Pn_max = 0.80·P₀ (C.10.3.5.1 — elementos con estribos, tope de
+        '    la meseta en el diagrama nominal). El diagrama φ queda limitado
+        '    a 0.65·0.80·P₀ por el producto de φ y Pn_max.
         Dim Ag As Single = B * H
         Dim Ast_m2 As Single = Lista_Refuerzo.Sum(Function(r) r.Asb) / 1_000_000
         Dim P0 As Single = (0.85 * fc * (Ag - Ast_m2) + fy * Ast_m2) * 1000
-        Dim Pmax_phi As Single = 0.65 * 0.8 * P0   ' φ=0.65, límite 0.8·P₀ (muros c/estribos)
+        Dim Pn_max As Single = 0.8F * P0
+        Dim Pmax_phi As Single = 0.65F * Pn_max   ' = 0.65·0.8·P₀
 
         ' ── Pmin: tracción pura ───────────────────────────────────────────
         Dim Pmin As Single = -fy * Ast_m2 * 1000
@@ -335,8 +339,11 @@
         Dim Lista_Mn As New List(Of Single)
         Dim Lista_Phi_Mn As New List(Of Single)
 
-        ' Punto inicial: compresión pura (M=0, P=P₀)
-        Lista_Pn.Add(P0) : Lista_Phi_Pn.Add(Pmax_phi)
+        ' Punto inicial: tope de la meseta de compresión (M=0, P=Pn_max).
+        ' Antes se usaba P₀ (compresión teórica sin meseta), que se unía con
+        ' el primer punto del barrido (Pn < 0.8·P₀) formando un pico. ACI R10.3.5
+        ' recomienda mostrar directamente la meseta en Pn_max para evitarlo.
+        Lista_Pn.Add(Pn_max) : Lista_Phi_Pn.Add(Pmax_phi)
         Lista_Mn.Add(0) : Lista_Phi_Mn.Add(0)
 
         ' ── Barrido de eje neutro: c de H hasta 0.04m (50 pasos) ─────────
@@ -368,7 +375,11 @@
                 ' Esfuerzo limitado a fy
                 Dim fsi As Single = Math.Max(-fy, Math.Min(fy, Es * esi))
 
-                ' Fuerza neta [kN] (descuento de concreto para barras en zona comprimida)
+                ' Fuerza neta [kN]. Se descuenta 0.85·fc al acero en toda la
+                ' zona comprimida (di < c), igual que el motor de Módulo 10 Pro
+                ' (AnalisisSeccionV2Service). Modelo equivalente: el concreto
+                ' que ocupa el área de la barra se contabilizó una vez con el
+                ' bloque Whitney, así que descontarlo evita doble conteo.
                 Dim Fs_bar As Single = If(di < c,
                                          (fsi - 0.85F * fc) * bar.Asb / 1000,
                                          fsi * bar.Asb / 1000)
@@ -377,8 +388,11 @@
                 Mst += Fs_bar * bar.Yr   ' momento respecto a Y=0 (centroide geométrico)
             Next
 
-            ' Resultantes
-            Dim Pn As Single = Cc + Fst
+            ' Resultantes. Pn se clippea al tope de la meseta Pn_max para que
+            ' el diagrama nominal y el φ muestren la meseta horizontal explícita
+            ' (NSR-10 C.10.3.5.1 / ACI R10.3.5). Mn conserva su valor — la
+            ' meseta del diagrama es (Mn variable, Pn_max constante).
+            Dim Pn As Single = Math.Min(Cc + Fst, Pn_max)
             Dim Mn As Single = Math.Abs(Cc * Yc + Mst)
 
             ' Factor φ (NSR-10 C.9.3.2.2) según deformación en barra más traccionada
@@ -393,8 +407,10 @@
                 phi = 0.9F
             End If
 
-            Dim phi_Pn As Single = phi * Pn
-            If phi_Pn > Pmax_phi Then phi_Pn = Pmax_phi
+            ' Pn ya viene clippeado a Pn_max, pero phi puede ser > 0.65 en la
+            ' transición (tracción controlada). Mantener el clamp a Pmax_phi
+            ' por si phi·Pn supera 0.65·Pn_max en esa zona.
+            Dim phi_Pn As Single = Math.Min(phi * Pn, Pmax_phi)
             Dim phi_Mn As Single = phi * Mn
 
             Lista_Pn.Add(Pn)

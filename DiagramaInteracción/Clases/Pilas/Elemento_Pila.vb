@@ -52,6 +52,19 @@ Public Class Elemento_Pila
     Private Sub InicializarDefaults(ctx As StreamingContext)
         ' Factor_Manual_DI = 0 → sin override (proyectos guardados antes de esta versión)
         ' CoordX/Y, TieneCoordenadas → en legacy quedan en 0/False y se resuelven on-demand.
+        ' Listas: si el stream las trae a Nothing (proyectos pre-OptionalField o
+        ' elementos creados fuera del flujo normal), se re-inicializan vacías.
+        If Matriz_PS Is Nothing Then Matriz_PS = New List(Of Single)
+        If Matriz_MS Is Nothing Then Matriz_MS = New List(Of Single)
+        If Matriz_PU Is Nothing Then Matriz_PU = New List(Of Single)
+        If Matriz_MU Is Nothing Then Matriz_MU = New List(Of Single)
+        If Matriz_V2 Is Nothing Then Matriz_V2 = New List(Of Single)
+        If Matriz_V3 Is Nothing Then Matriz_V3 = New List(Of Single)
+        If Matriz_Combinaciones Is Nothing Then Matriz_Combinaciones = New List(Of String)
+        If Matriz_DI_Mn Is Nothing Then Matriz_DI_Mn = New List(Of Single)
+        If Matriz_DI_Pn Is Nothing Then Matriz_DI_Pn = New List(Of Single)
+        If Matriz_DI_PhiMn Is Nothing Then Matriz_DI_PhiMn = New List(Of Single)
+        If Matriz_DI_PhiPn Is Nothing Then Matriz_DI_PhiPn = New List(Of Single)
     End Sub
 
     ' Envolvente C/D con el override manual: el manual solo gana si es mayor que el
@@ -69,14 +82,17 @@ Public Class Elemento_Pila
         End Get
     End Property
 
-    Public Matriz_PS As List(Of Single)
-    Public Matriz_MS As List(Of Single)
-    Public Matriz_PU As List(Of Single)
-    Public Matriz_MU As List(Of Single)
-    Public Matriz_V2 As List(Of Single)
-    Public Matriz_V3 As List(Of Single)
+    ' Listas de combinaciones: <OptionalField> para proyectos viejos y
+    ' además inicializadas en línea para que New() las deje listas.
+    ' OnDeserialized las reinicializa si el stream las trae a Nothing.
+    <OptionalField> Public Matriz_PS As List(Of Single) = New List(Of Single)
+    <OptionalField> Public Matriz_MS As List(Of Single) = New List(Of Single)
+    <OptionalField> Public Matriz_PU As List(Of Single) = New List(Of Single)
+    <OptionalField> Public Matriz_MU As List(Of Single) = New List(Of Single)
+    <OptionalField> Public Matriz_V2 As List(Of Single) = New List(Of Single)
+    <OptionalField> Public Matriz_V3 As List(Of Single) = New List(Of Single)
 
-    Public Matriz_Combinaciones As List(Of String)
+    <OptionalField> Public Matriz_Combinaciones As List(Of String) = New List(Of String)
 
     Public Ag_C As Single
     Public Ag_F As Single
@@ -90,8 +106,8 @@ Public Class Elemento_Pila
     Public Opcion_Hueca As String
     Public Esp_Anillo As Single
 
-    Public Matriz_DI_Mn As List(Of Single)
-    Public Matriz_DI_Pn As List(Of Single)
-    Public Matriz_DI_PhiMn As List(Of Single)
-    Public Matriz_DI_PhiPn As List(Of Single)
+    <OptionalField> Public Matriz_DI_Mn As List(Of Single) = New List(Of Single)
+    <OptionalField> Public Matriz_DI_Pn As List(Of Single) = New List(Of Single)
+    <OptionalField> Public Matriz_DI_PhiMn As List(Of Single) = New List(Of Single)
+    <OptionalField> Public Matriz_DI_PhiPn As List(Of Single) = New List(Of Single)
 End Class

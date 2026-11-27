@@ -1,10 +1,23 @@
-﻿Imports System.Data.OleDb
+Imports System.Data.OleDb
 Imports ARCO.Funciones_00_Varias
 Imports Excel = Microsoft.Office.Interop.Excel
 Imports System.Runtime.InteropServices
 
 Public Class Form_06_01_ResultadosMuros
     Public Shared proyecto As Proyecto = Form_00_PaginaPrincipal.proyecto
+
+    ' Controles creados en Load:
+    '  * tab "Resumen"     — una fila por muro (visión compacta)
+    '  * tab "Piso a Piso" — una fila por sección (todos los muros × pisos)
+    '  * checkbox "Solo no cumplen" en el MenuStrip (ToolStripControlHost, no
+    '    en un Panel aparte, para no tapar los headers del TabControl).
+    ' Separados del Designer para no chocar con las columnas ya pobladas allí.
+    Private _gridResumen As DataGridView
+    Private _gridPisoAPiso As DataGridView
+    Private _chkNoCumplen As CheckBox
+    ' Índice de columnas de veredicto por grilla — una fila oculta si TODAS sus
+    ' celdas aquí dicen "Cumple" / "No requiere" cuando el filtro está activo.
+    Private _colsChequeo As Dictionary(Of DataGridView, Integer())
 
     Private Sub Combo_Elementos_SelectedIndexChanged(sender As Object, e As EventArgs) Handles Combo_Elementos.SelectedIndexChanged
 
@@ -50,15 +63,30 @@ Public Class Form_06_01_ResultadosMuros
             Seccion(i / 2).F_Flexo_Top = Math.Round(Seccion(i / 2).Cuantia_Top_Col / Seccion(i / 2).Cuantia_Top_Req, 2)
             Seccion(i / 2).F_Flexo_Bot = Math.Round(Seccion(i / 2).Cuantia_Bot_Col / Seccion(i / 2).Cuantia_Bot_Req, 2)
 
+            ' Tooltip con las DOS lecturas del cumplimiento a flexión:
+            '  - C/D del DI (Factor_Demanda_Flexo, de CalculoFactorCapacidad)
+            '  - Relación de aceros ρ_col/ρ_req (la que está en la grilla)
+            ' Mismo contenido para la celda del factor y la del chequeo.
+            Dim ttTop = TooltipFlexoCelda(Seccion(i / 2), esTop:=True)
+            Dim ttBot = TooltipFlexoCelda(Seccion(i / 2), esTop:=False)
+            Tabla_Result_Flexo.Rows(i).Cells(10).ToolTipText = ttTop
+            Tabla_Result_Flexo.Rows(i + 1).Cells(10).ToolTipText = ttBot
+            Tabla_Result_Flexo.Rows(i).Cells(11).ToolTipText = ttTop
+            Tabla_Result_Flexo.Rows(i + 1).Cells(11).ToolTipText = ttBot
+            Tabla_Result_Flexo.Rows(i).Cells(8).ToolTipText = ttTop
+            Tabla_Result_Flexo.Rows(i + 1).Cells(8).ToolTipText = ttBot
+            Tabla_Result_Flexo.Rows(i).Cells(9).ToolTipText = ttTop
+            Tabla_Result_Flexo.Rows(i + 1).Cells(9).ToolTipText = ttBot
 
-            If (Seccion(i / 2).Cuantia_Top_Col / Seccion(i / 2).Cuantia_Top_Req) >= 0.9 Then
+
+            If (Seccion(i / 2).Cuantia_Top_Col / Seccion(i / 2).Cuantia_Top_Req) >= UMBRAL_CD Then
                 Tabla_Result_Flexo.Rows(i).Cells(11).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_Flexo, i, 11, "Cumple")
             Else
                 Tabla_Result_Flexo.Rows(i).Cells(11).Value = "No cumple"
                 FuncionColorCumple(Tabla_Result_Flexo, i, 11, "No cumple")
             End If
-            If (Seccion(i / 2).Cuantia_Bot_Col / Seccion(i / 2).Cuantia_Bot_Req) >= 0.9 Then
+            If (Seccion(i / 2).Cuantia_Bot_Col / Seccion(i / 2).Cuantia_Bot_Req) >= UMBRAL_CD Then
                 Tabla_Result_Flexo.Rows(i + 1).Cells(11).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_Flexo, i + 1, 11, "Cumple")
             Else
@@ -78,7 +106,7 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_Cortante.Rows(i / 2).Cells(8).Value = Format(Seccion(i / 2).Vs, "##,##0.00")
             Tabla_Result_Cortante.Rows(i / 2).Cells(9).Value = Format(Seccion(i / 2).Vn, "##,##0.00")
             Tabla_Result_Cortante.Rows(i / 2).Cells(10).Value = Format(Seccion(i / 2).F_Cortante, "##,##0.00")
-            If Seccion(i / 2).F_Cortante >= 0.9 Then
+            If Seccion(i / 2).F_Cortante >= UMBRAL_CD Then
                 Tabla_Result_Cortante.Rows(i / 2).Cells(10).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_Cortante, i / 2, 10, "Cumple")
             Else
@@ -90,7 +118,7 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_Cortante.Rows(i / 2).Cells(12).Value = Format(Seccion(i / 2).AsH_Req_Top, "##,##0.00")
             Tabla_Result_Cortante.Rows(i / 2).Cells(13).Value = Format(Seccion(i / 2).AsH_Col / Seccion(i / 2).AsH_Req_Top, "##,##0.00")
 
-            If (Seccion(i / 2).AsH_Col / Seccion(i / 2).AsH_Req_Top) >= 0.9 Then
+            If (Seccion(i / 2).AsH_Col / Seccion(i / 2).AsH_Req_Top) >= UMBRAL_CD Then
                 Tabla_Result_Cortante.Rows(i / 2).Cells(14).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_Cortante, i / 2, 14, "Cumple")
             Else
@@ -107,6 +135,8 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_EB1.Rows(i + 1).Cells(4).Value = Format(Seccion(i / 2).Esf_max, "##,##0.00")
             Tabla_Result_EB1.Rows(i).Cells(5).Value = Format(Seccion(i / 2).Esf_I_Top, "##,##0.00")
             Tabla_Result_EB1.Rows(i + 1).Cells(5).Value = Format(Seccion(i / 2).Esf_I_Bot, "##,##0.00")
+            Tabla_Result_EB1.Rows(i).Cells(5).ToolTipText = TooltipSigma("I-Top", Seccion(i / 2).Esf_I_Top, Seccion(i / 2).Esf_I_Top_ARCO, Seccion(i / 2).Combo_Esf_Top)
+            Tabla_Result_EB1.Rows(i + 1).Cells(5).ToolTipText = TooltipSigma("I-Bot", Seccion(i / 2).Esf_I_Bot, Seccion(i / 2).Esf_I_Bot_ARCO, Seccion(i / 2).Combo_Esf_Bot)
 
             Tabla_Result_EB1.Rows(i).Cells(6).Value = Seccion(i / 2).Chequeo_EB_I_Top_Esf
             Tabla_Result_EB1.Rows(i + 1).Cells(6).Value = Seccion(i / 2).Chequeo_EB_I_Bot_Esf
@@ -124,6 +154,8 @@ Public Class Form_06_01_ResultadosMuros
 
             Tabla_Result_EB1.Rows(i).Cells(7).Value = Format(Seccion(i / 2).Esf_D_Top, "##,##0.00")
             Tabla_Result_EB1.Rows(i + 1).Cells(7).Value = Format(Seccion(i / 2).Esf_D_Bot, "##,##0.00")
+            Tabla_Result_EB1.Rows(i).Cells(7).ToolTipText = TooltipSigma("D-Top", Seccion(i / 2).Esf_D_Top, Seccion(i / 2).Esf_D_Top_ARCO, Seccion(i / 2).Combo_Esf_Top)
+            Tabla_Result_EB1.Rows(i + 1).Cells(7).ToolTipText = TooltipSigma("D-Bot", Seccion(i / 2).Esf_D_Bot, Seccion(i / 2).Esf_D_Bot_ARCO, Seccion(i / 2).Combo_Esf_Bot)
             Tabla_Result_EB1.Rows(i).Cells(8).Value = Seccion(i / 2).Chequeo_EB_D_Top_Esf
             Tabla_Result_EB1.Rows(i + 1).Cells(8).Value = Seccion(i / 2).Chequeo_EB_D_Bot_Esf
 
@@ -140,17 +172,30 @@ Public Class Form_06_01_ResultadosMuros
 
             Tabla_Result_EB1.Rows(i).Cells(9).Value = Format(Seccion(i / 2).C_Limite, "##,##0.00")
             Tabla_Result_EB1.Rows(i + 1).Cells(9).Value = Format(Seccion(i / 2).C_Limite, "##,##0.00")
-            Tabla_Result_EB1.Rows(i).Cells(10).Value = Format(Seccion(i / 2).C_I_Top, "##,##0.00")
-            Tabla_Result_EB1.Rows(i + 1).Cells(10).Value = Format(Seccion(i / 2).C_I_Bot, "##,##0.00")
 
-            If Seccion(i / 2).C_I_Top <= Seccion(i / 2).C_Limite / 0.9 Then
+            ' Fuente de c para el chequeo según opciones del usuario.
+            Dim usarARCO As Boolean = (proyecto.Elementos.Muros.Opt_Fuente_C_Chequeo = cMuros.eFuenteC.ARCO)
+            Dim fCLim As Single = If(proyecto.Elementos.Muros.Opt_Factor_CLim > 0, proyecto.Elementos.Muros.Opt_Factor_CLim, 0.9F)
+
+            Dim sec = Seccion(i / 2)
+            Dim cIT = If(usarARCO AndAlso sec.C_I_Top_ARCO > 0, sec.C_I_Top_ARCO, sec.C_I_Top)
+            Dim cIB = If(usarARCO AndAlso sec.C_I_Bot_ARCO > 0, sec.C_I_Bot_ARCO, sec.C_I_Bot)
+            Dim cDT = If(usarARCO AndAlso sec.C_D_Top_ARCO > 0, sec.C_D_Top_ARCO, sec.C_D_Top)
+            Dim cDB = If(usarARCO AndAlso sec.C_D_Bot_ARCO > 0, sec.C_D_Bot_ARCO, sec.C_D_Bot)
+
+            Tabla_Result_EB1.Rows(i).Cells(10).Value = Format(cIT, "##,##0.00")
+            Tabla_Result_EB1.Rows(i + 1).Cells(10).Value = Format(cIB, "##,##0.00")
+            Tabla_Result_EB1.Rows(i).Cells(10).ToolTipText = TooltipC("I-Top", sec.C_I_Top, sec.C_I_Top_ARCO, sec.Combo_C_I_Top, usarARCO)
+            Tabla_Result_EB1.Rows(i + 1).Cells(10).ToolTipText = TooltipC("I-Bot", sec.C_I_Bot, sec.C_I_Bot_ARCO, sec.Combo_C_I_Bot, usarARCO)
+
+            If cIT <= sec.C_Limite / fCLim Then
                 Tabla_Result_EB1.Rows(i).Cells(11).Value = "No requiere"
                 FuncionColorCumple(Tabla_Result_EB1, i, 11, "Cumple")
             Else
                 Tabla_Result_EB1.Rows(i).Cells(11).Value = "Requiere"
                 FuncionColorCumple(Tabla_Result_EB1, i, 11, "No cumple")
             End If
-            If Seccion(i / 2).C_I_Bot <= Seccion(i / 2).C_Limite / 0.9 Then
+            If cIB <= sec.C_Limite / fCLim Then
                 Tabla_Result_EB1.Rows(i + 1).Cells(11).Value = "No requiere"
                 FuncionColorCumple(Tabla_Result_EB1, i + 1, 11, "Cumple")
             Else
@@ -158,17 +203,19 @@ Public Class Form_06_01_ResultadosMuros
                 FuncionColorCumple(Tabla_Result_EB1, i + 1, 11, "No cumple")
             End If
 
-            Tabla_Result_EB1.Rows(i).Cells(12).Value = Format(Seccion(i / 2).C_D_Top, "##,##0.00")
-            Tabla_Result_EB1.Rows(i + 1).Cells(12).Value = Format(Seccion(i / 2).C_D_Bot, "##,##0.00")
+            Tabla_Result_EB1.Rows(i).Cells(12).Value = Format(cDT, "##,##0.00")
+            Tabla_Result_EB1.Rows(i + 1).Cells(12).Value = Format(cDB, "##,##0.00")
+            Tabla_Result_EB1.Rows(i).Cells(12).ToolTipText = TooltipC("D-Top", sec.C_D_Top, sec.C_D_Top_ARCO, sec.Combo_C_D_Top, usarARCO)
+            Tabla_Result_EB1.Rows(i + 1).Cells(12).ToolTipText = TooltipC("D-Bot", sec.C_D_Bot, sec.C_D_Bot_ARCO, sec.Combo_C_D_Bot, usarARCO)
 
-            If Seccion(i / 2).C_D_Top <= Seccion(i / 2).C_Limite / 0.9 Then
+            If cDT <= sec.C_Limite / fCLim Then
                 Tabla_Result_EB1.Rows(i).Cells(13).Value = "No requiere"
                 FuncionColorCumple(Tabla_Result_EB1, i, 13, "Cumple")
             Else
                 Tabla_Result_EB1.Rows(i).Cells(13).Value = "Requiere"
                 FuncionColorCumple(Tabla_Result_EB1, i, 13, "No cumple")
             End If
-            If Seccion(i / 2).C_D_Bot <= Seccion(i / 2).C_Limite / 0.9 Then
+            If cDB <= sec.C_Limite / fCLim Then
                 Tabla_Result_EB1.Rows(i + 1).Cells(13).Value = "No requiere"
                 FuncionColorCumple(Tabla_Result_EB1, i + 1, 13, "Cumple")
             Else
@@ -238,14 +285,14 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_EB1.Rows(i).Cells(17).Value = Format(Seccion(i / 2).EB_I_Top.L_EB, "##,##0.00")
             Tabla_Result_EB1.Rows(i + 1).Cells(17).Value = Format(Seccion(i / 2).EB_I_Bot.L_EB, "##,##0.00")
 
-            If Seccion(i / 2).EB_I_Top.L_EB_Req <= (Seccion(i / 2).EB_I_Top.L_EB / 0.9) Then
+            If Seccion(i / 2).EB_I_Top.L_EB_Req <= (Seccion(i / 2).EB_I_Top.L_EB / UMBRAL_CD) Then
                 Tabla_Result_EB1.Rows(i).Cells(18).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_EB1, i, 18, "Cumple")
             Else
                 Tabla_Result_EB1.Rows(i).Cells(18).Value = "No cumple"
                 FuncionColorCumple(Tabla_Result_EB1, i, 18, "No cumple")
             End If
-            If Seccion(i / 2).EB_I_Bot.L_EB_Req <= (Seccion(i / 2).EB_I_Bot.L_EB) / 0.9 Then
+            If Seccion(i / 2).EB_I_Bot.L_EB_Req <= (Seccion(i / 2).EB_I_Bot.L_EB) / UMBRAL_CD Then
                 Tabla_Result_EB1.Rows(i + 1).Cells(18).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_EB1, i + 1, 18, "Cumple")
             Else
@@ -259,14 +306,14 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_EB1.Rows(i).Cells(20).Value = Format(Seccion(i / 2).EB_D_Top.L_EB, "##,##0.00")
             Tabla_Result_EB1.Rows(i + 1).Cells(20).Value = Format(Seccion(i / 2).EB_D_Bot.L_EB, "##,##0.00")
 
-            If Seccion(i / 2).EB_D_Top.L_EB_Req <= (Seccion(i / 2).EB_D_Top.L_EB) / 0.9 Then
+            If Seccion(i / 2).EB_D_Top.L_EB_Req <= (Seccion(i / 2).EB_D_Top.L_EB) / UMBRAL_CD Then
                 Tabla_Result_EB1.Rows(i).Cells(21).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_EB1, i, 21, "Cumple")
             Else
                 Tabla_Result_EB1.Rows(i).Cells(21).Value = "No cumple"
                 FuncionColorCumple(Tabla_Result_EB1, i, 21, "No cumple")
             End If
-            If Seccion(i / 2).EB_D_Bot.L_EB_Req <= (Seccion(i / 2).EB_D_Bot.L_EB) / 0.9 Then
+            If Seccion(i / 2).EB_D_Bot.L_EB_Req <= (Seccion(i / 2).EB_D_Bot.L_EB) / UMBRAL_CD Then
                 Tabla_Result_EB1.Rows(i + 1).Cells(21).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_EB1, i + 1, 21, "Cumple")
             Else
@@ -348,14 +395,14 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_EB2.Rows(i + 1).Cells(7).Value = Format(Seccion(i / 2).EB_I_Bot.RefH.Acero_T, "##,##0.00")
 
 
-            If Seccion(i / 2).EB_I_Top.RefH_Req * 0.9 <= Seccion(i / 2).EB_I_Top.RefH.Acero_T Then
+            If Seccion(i / 2).EB_I_Top.RefH_Req * UMBRAL_CD <= Seccion(i / 2).EB_I_Top.RefH.Acero_T Then
                 Tabla_Result_EB2.Rows(i).Cells(8).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_EB2, i, 8, "Cumple")
             Else
                 Tabla_Result_EB2.Rows(i).Cells(8).Value = "No cumple"
                 FuncionColorCumple(Tabla_Result_EB2, i, 8, "No cumple")
             End If
-            If Seccion(i / 2).EB_I_Bot.RefH_Req * 0.9 <= Seccion(i / 2).EB_I_Bot.RefH.Acero_T Then
+            If Seccion(i / 2).EB_I_Bot.RefH_Req * UMBRAL_CD <= Seccion(i / 2).EB_I_Bot.RefH.Acero_T Then
                 Tabla_Result_EB2.Rows(i + 1).Cells(8).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_EB2, i + 1, 8, "Cumple")
             Else
@@ -374,14 +421,14 @@ Public Class Form_06_01_ResultadosMuros
             Tabla_Result_EB2.Rows(i + 1).Cells(12).Value = Format(Seccion(i / 2).EB_D_Bot.RefH_Req, "##,##0.00")
             Tabla_Result_EB2.Rows(i + 1).Cells(13).Value = Format(Seccion(i / 2).EB_D_Bot.RefH.Acero_T, "##,##0.00")
 
-            If Seccion(i / 2).EB_D_Top.RefH_Req * 0.9 <= Seccion(i / 2).EB_D_Top.RefH.Acero_T Then
+            If Seccion(i / 2).EB_D_Top.RefH_Req * UMBRAL_CD <= Seccion(i / 2).EB_D_Top.RefH.Acero_T Then
                 Tabla_Result_EB2.Rows(i).Cells(14).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_EB2, i, 14, "Cumple")
             Else
                 Tabla_Result_EB2.Rows(i).Cells(14).Value = "No cumple"
                 FuncionColorCumple(Tabla_Result_EB2, i, 14, "No cumple")
             End If
-            If Seccion(i / 2).EB_D_Bot.RefH_Req * 0.9 <= Seccion(i / 2).EB_D_Bot.RefH.Acero_T Then
+            If Seccion(i / 2).EB_D_Bot.RefH_Req * UMBRAL_CD <= Seccion(i / 2).EB_D_Bot.RefH.Acero_T Then
                 Tabla_Result_EB2.Rows(i + 1).Cells(14).Value = "Cumple"
                 FuncionColorCumple(Tabla_Result_EB2, i + 1, 14, "Cumple")
             Else
@@ -417,96 +464,7 @@ Public Class Form_06_01_ResultadosMuros
             FuncionColorCumple(Tabla_Result_EB2, 0, 22, "No cumple")
         End If
 
-    End Sub
-
-    Private Sub AExcelToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles AExcelToolStripMenuItem.Click
-
-        Me.Cursor = Cursors.WaitCursor
-
-        Dim Archivo As String = "RevisiónMuros"
-        Dim connection As String = "Provider=sqloledb;Data Source==miServidor;Initial Catalog=bdd_Web;User Id=web;Password="
-        Dim conexion As New OleDbConnection(connection)
-
-        Dim Color_Interior As Color = Color.FromArgb(200, 200, 200)
-        Dim appXL As Excel.Application = Nothing
-        Dim wbXL As Excel.Workbook = Nothing
-        Dim Hoja_Resultados As Excel.Worksheet = Nothing
-        Try
-        appXL = New Excel.Application
-        wbXL = appXL.Workbooks.Add()
-
-        Hoja_Resultados = wbXL.Sheets("Hoja1")
-        Hoja_Resultados.PageSetup.Application.ActiveWindow.DisplayGridlines = False
-
-        Hoja_Resultados.Name = "Flexo-Compresion"
-
-        Hoja_Resultados.Range("A1:G1").Interior.Color = Color_Interior
-        Hoja_Resultados.Range("A1:P10000").Font.Name = "Arial"
-        Hoja_Resultados.Range("A1:G1").Font.Bold = True
-        Hoja_Resultados.Range("A1:G2").Font.Size = 11
-        Hoja_Resultados.Range("A2:P10000").Font.Size = 10
-        Hoja_Resultados.Range("A1:P100").HorizontalAlignment = Excel.XlVAlign.xlVAlignCenter
-        Hoja_Resultados.Range("A1:P10000").VerticalAlignment = Excel.XlVAlign.xlVAlignCenter
-        Hoja_Resultados.Range("A:G").ColumnWidth = 17
-
-        Hoja_Resultados.Cells(1, 1) = "Muro"
-        Hoja_Resultados.Cells(1, 2) = "Piso critico"
-        Hoja_Resultados.Cells(1, 3) = "Lw (m)"
-        Hoja_Resultados.Cells(1, 4) = "tw (m)"
-        Hoja_Resultados.Cells(1, 5) = "Cuantía Col (%)"
-        Hoja_Resultados.Cells(1, 6) = "Cuantía Col/Req"
-        Hoja_Resultados.Cells(1, 7) = "Verificación)"
-
-        For i = 0 To proyecto.Elementos.Muros.Lista_Muros.Count - 1
-            Dim muro = proyecto.Elementos.Muros.Lista_Muros(i)
-            Hoja_Resultados.Cells(2 + i, 1) = muro.Name
-            Hoja_Resultados.Cells(2 + i, 3) = muro.Lw
-            Hoja_Resultados.Cells(2 + i, 4) = muro.tw
-
-            Dim valmin_Bot As Single = muro.Lista_Secciones.Min(Of Single)(Function(p) p.F_Flexo_Bot)
-            Dim valmin_Top As Single = muro.Lista_Secciones.Min(Of Single)(Function(p) p.F_Flexo_Top)
-
-            Dim posCri As Integer = muro.Lista_Secciones.FindIndex(Function(p) p.F_Flexo_Bot = valmin_Bot)
-            Dim posCri1 As Integer = muro.Lista_Secciones.FindIndex(Function(p) p.F_Flexo_Top = valmin_Top)
-
-            If valmin_Bot > valmin_Top Then
-                posCri = posCri1
-            End If
-            Hoja_Resultados.Cells(2 + i, 2) = muro.Lista_Secciones(posCri).Piso
-            Hoja_Resultados.Cells(2 + i, 5) = Format(muro.Lista_Secciones(posCri).Cuantia_Bot_Col, "##,##0.00")
-            Hoja_Resultados.Cells(2 + i, 6) = Format(Math.Min(muro.Lista_Secciones(posCri).F_Flexo_Bot, muro.Lista_Secciones(posCri).F_Flexo_Top), "##,##0.00")
-
-            If Math.Min(muro.Lista_Secciones(posCri).F_Flexo_Bot, muro.Lista_Secciones(posCri).F_Flexo_Top) < 0.9 Then
-                Hoja_Resultados.Cells(2 + i, 7) = "No cumple"
-                Hoja_Resultados.Range("F" & 2 + i).Font.Color = Color.FromArgb(156, 0, 6)
-                Hoja_Resultados.Range("F" & 2 + i).Interior.Color = Color.FromArgb(255, 199, 206)
-            Else
-                Hoja_Resultados.Cells(2 + i, 7) = "Cumple"
-                Hoja_Resultados.Range("F" & 2 + i).Font.Color = Color.FromArgb(0, 97, 0)
-                Hoja_Resultados.Range("F" & 2 + i).Interior.Color = Color.FromArgb(198, 239, 206)
-            End If
-
-        Next
-
-        Dim saveFileDialog1 As New SaveFileDialog()
-        saveFileDialog1.Title = "Guardar documento Excel"
-        saveFileDialog1.Filter = "Excel File|*.xlsx"
-        saveFileDialog1.FileName = Convert.ToString(Archivo & "_Proyecto - " & PagInfoGeneral.NameProject.Text)
-        saveFileDialog1.ShowDialog()
-        wbXL.SaveAs(saveFileDialog1.FileName)
-        appXL.Workbooks.Close()
-        appXL.Quit()
-        System.Diagnostics.Process.Start(saveFileDialog1.FileName)
-        Catch ex As Exception
-            Logger.Error(ex, "Form_06_01_ResultadosMuros", "Error al exportar a Excel")
-            MessageBox.Show("Error al exportar los datos a excel.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
-        Finally
-            ExcelExportService.CerrarYLiberar(appXL, wbXL, Hoja_Resultados)
-            conexion.Close()
-            Cursor = Cursors.Arrow
-        End Try
-
-
+        AplicarFiltroNoCumplen()
     End Sub
 
     Private Sub ResultadosAExcelToolStripMenuItem1_Click(sender As Object, e As EventArgs) Handles ResultadosAExcelToolStripMenuItem1.Click
@@ -650,7 +608,7 @@ Public Class Form_06_01_ResultadosMuros
             Hoja_Resultados.Cells(2 + i, 6) = Convert.ToString(Math.Round(Cuantia_Col, 2) & " %")
             Hoja_Resultados.Cells(2 + i, 7) = Math.Round(F_Flexo, 2).ToString("0.00")
 
-            If F_Flexo < 0.9 Then
+            If F_Flexo < UMBRAL_CD Then
                 Hoja_Resultados.Range("G" & 2 + i).Font.Color = Color.FromArgb(156, 0, 6)
                 Hoja_Resultados.Range("G" & 2 + i).Interior.Color = Color.FromArgb(255, 199, 206)
             Else
@@ -665,7 +623,7 @@ Public Class Form_06_01_ResultadosMuros
             Hoja_Resultados.Cells(2 + i, 10) = Av_Col.ToString("0.00")
             Hoja_Resultados.Cells(2 + i, 11) = F_Av.ToString("0.00")
 
-            If F_Av < 0.9 Then
+            If F_Av < UMBRAL_CD Then
                 Hoja_Resultados.Range("K" & 2 + i).Font.Color = Color.FromArgb(156, 0, 6)
                 Hoja_Resultados.Range("K" & 2 + i).Interior.Color = Color.FromArgb(255, 199, 206)
             Else
@@ -706,7 +664,7 @@ Public Class Form_06_01_ResultadosMuros
 
             Hoja_Resultados.Cells(2 + i, 14) = LEB_Req.ToString("0.00")
             Hoja_Resultados.Cells(2 + i, 15) = LEB_Col.ToString("0.00")
-            If LEB_Col > 0.9 * LEB_Req Then
+            If LEB_Col > UMBRAL_CD * LEB_Req Then
                 Hoja_Resultados.Cells(2 + i, 16) = "Cumple"
                 Hoja_Resultados.Range("P" & 2 + i).Font.Color = Color.FromArgb(0, 97, 0)
                 Hoja_Resultados.Range("P" & 2 + i).Interior.Color = Color.FromArgb(198, 239, 206)
@@ -718,7 +676,7 @@ Public Class Form_06_01_ResultadosMuros
 
             Hoja_Resultados.Cells(2 + i, 17) = LV_Req.ToString("0.00")
             Hoja_Resultados.Cells(2 + i, 18) = LV_Col.ToString("0.00")
-            If LEB_Col > 0.9 * LEB_Req Then
+            If LEB_Col > UMBRAL_CD * LEB_Req Then
                 Hoja_Resultados.Cells(2 + i, 19) = "Cumple"
                 Hoja_Resultados.Range("S" & 2 + i).Font.Color = Color.FromArgb(0, 97, 0)
                 Hoja_Resultados.Range("S" & 2 + i).Interior.Color = Color.FromArgb(198, 239, 206)
@@ -730,7 +688,7 @@ Public Class Form_06_01_ResultadosMuros
 
             Hoja_Resultados.Cells(2 + i, 20) = Ash_Req.ToString("0.00")
             Hoja_Resultados.Cells(2 + i, 21) = Ash_Col.ToString("0.00")
-            If Ash_Col > 0.9 * Ash_Req Then
+            If Ash_Col > UMBRAL_CD * Ash_Req Then
                 Hoja_Resultados.Cells(2 + i, 22) = "Cumple"
                 Hoja_Resultados.Range("V" & 2 + i).Font.Color = Color.FromArgb(0, 97, 0)
                 Hoja_Resultados.Range("V" & 2 + i).Interior.Color = Color.FromArgb(198, 239, 206)
@@ -1020,6 +978,20 @@ Public Class Form_06_01_ResultadosMuros
 
         Dim nuevaFuente As Font = New Font("Microsoft Sans Serif", 10, FontStyle.Bold)
 
+        ' Botón "Auditar EB..." en la barra: abre vista por piso × combinación
+        ' con c, Lh y la fila gobernante resaltada.
+        Dim itemAuditarEB As New ToolStripMenuItem("Auditar EB...")
+        itemAuditarEB.ForeColor = Color.White
+        itemAuditarEB.BackColor = Color.FromArgb(87, 87, 87)
+        itemAuditarEB.ToolTipText = "Resumen por muro × piso × combinación del cálculo de c, Lh y LV"
+        AddHandler itemAuditarEB.Click, Sub(s, ev)
+                                            Using dlg As New Form_Muros_AuditoriaEB()
+                                                dlg.MuroPreseleccionado = Combo_Elementos.Text
+                                                dlg.ShowDialog(Me)
+                                            End Using
+                                        End Sub
+        MenuStrip1.Items.Add(itemAuditarEB)
+
         Dim Tabla = Tabla_Result_Flexo
         For i = 0 To Tabla.ColumnCount - 1
             If Tabla.Columns(i).GetType() Is GetType(DataGridViewTextBoxColumn) Then
@@ -1056,247 +1028,469 @@ Public Class Form_06_01_ResultadosMuros
             End If
         Next
 
-
-
-
+        ' ── Tabs "Resumen" (por muro) y "Piso a Piso" (por sección) ─────────
+        '    + filtro "Solo no cumplen" + accesos Dashboard/Planta.
+        '    Las 4 tabs del Designer (Flexo, Cortante, EB1, EB2) quedan después
+        '    del índice 1 y siguen activas con el muro del combo.
+        ConstruirTabResumen(nuevaFuente)
+        ConstruirTabPisoAPiso(nuevaFuente)
+        ConstruirFiltroNoCumplen()
+        AgregarAtajosMenu()
+        PoblarTabResumen()
+        PoblarTabPisoAPiso()
 
     End Sub
 
-    Private Sub ToolStripMenuItem2_Click(sender As Object, e As EventArgs) Handles ToolStripMenuItem2.Click
+    ' Tooltip comparativo para las celdas de σ. Muestra σ ETABS y σ ARCO con
+    ' la combinación gobernante del cálculo interno. El valor "usado" sigue
+    ' siendo σ ETABS hasta que el usuario decida migrar.
+    Private Function TooltipSigma(etiqueta As String, sigmaEtabs As Single,
+                                   sigmaArco As Single, comboArco As String) As String
+        Dim sb As New System.Text.StringBuilder()
+        sb.AppendLine($"Posición: {etiqueta}")
+        sb.AppendLine($"σ ETABS: {sigmaEtabs:0.00} MPa")
+        If sigmaArco > 0 Then
+            sb.AppendLine($"σ ARCO:  {sigmaArco:0.00} MPa")
+            If Not String.IsNullOrEmpty(comboArco) Then
+                sb.AppendLine($"Combinación gobernante (ARCO): {comboArco}")
+            End If
+            If sigmaEtabs > 0 Then
+                Dim dif As Single = (sigmaArco - sigmaEtabs) / sigmaEtabs * 100.0F
+                sb.AppendLine($"Diferencia: {dif:+0.0;-0.0} %")
+            End If
+        Else
+            sb.AppendLine("σ ARCO: (sin cálculo — faltan combinaciones de análisis)")
+        End If
+        sb.AppendLine()
+        sb.AppendLine("Valor usado para chequeo: σ ETABS (informativo)")
+        Return sb.ToString()
+    End Function
 
-        Me.Cursor = Cursors.WaitCursor
+    ' Tooltip comparativo para las celdas de c. Muestra el valor de la fuente
+    ' no elegida (ARCO si se usa ETABS y viceversa) junto con la combinación
+    ' gobernante del cálculo interno.
+    Private Function TooltipC(etiqueta As String, cEtabs As Single, cArco As Single,
+                               comboArco As String, usandoARCO As Boolean) As String
+        Dim sb As New System.Text.StringBuilder()
+        sb.AppendLine($"Posición: {etiqueta}")
+        sb.AppendLine($"c ETABS: {cEtabs:0.0000} m")
+        If cArco > 0 Then
+            sb.AppendLine($"c ARCO:  {cArco:0.0000} m")
+            If Not String.IsNullOrEmpty(comboArco) Then
+                sb.AppendLine($"Combinación gobernante (ARCO): {comboArco}")
+            End If
+            If cEtabs > 0 Then
+                Dim dif As Single = (cArco - cEtabs) / cEtabs * 100.0F
+                sb.AppendLine($"Diferencia: {dif:+0.0;-0.0} %")
+            End If
+        Else
+            sb.AppendLine("c ARCO: (sin cálculo — faltan combinaciones de diseño o refuerzo)")
+        End If
+        sb.AppendLine()
+        sb.AppendLine($"Fuente usada para chequeo: {If(usandoARCO, "ARCO", "ETABS")}")
+        Return sb.ToString()
+    End Function
 
-        Dim P As Single = 2
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Tab "Resumen" — una fila por muro con el peor factor en altura.
+    '  Reusa MurosResumenService.CalcularFila (misma convención que el
+    '  dashboard y el Resumen Ejecutivo, así no se contradicen).
+    ' ─────────────────────────────────────────────────────────────────────
+    Private Sub ConstruirTabResumen(fuenteHeader As Font)
+        Dim tabResumen As New TabPage("Resumen") With {.BackColor = Color.White}
+        _gridResumen = New DataGridView() With {
+            .Name = "Tabla_Resumen",
+            .Dock = DockStyle.Fill,
+            .BackgroundColor = Color.Gainsboro,
+            .BorderStyle = BorderStyle.Fixed3D,
+            .AllowUserToAddRows = False,
+            .AllowUserToResizeRows = False,
+            .AllowUserToOrderColumns = False,
+            .RowHeadersVisible = False,
+            .SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            .MultiSelect = False,
+            .ReadOnly = True,
+            .ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize
+        }
+        _gridResumen.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter
+        _gridResumen.ColumnHeadersDefaultCellStyle.Font = fuenteHeader
+        _gridResumen.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter
 
-        Dim Archivo As String = "RevisiónMuros"
-        Dim connection As String = "Provider=sqloledb;Data Source==miServidor;Initial Catalog=bdd_Web;User Id=web;Password="
-        Dim conexion As New OleDbConnection(connection)
+        Dim addCol = Sub(nombre As String, ancho As Integer)
+                         Dim c As New DataGridViewTextBoxColumn() With {
+                             .HeaderText = nombre,
+                             .Width = ancho,
+                             .SortMode = DataGridViewColumnSortMode.Automatic
+                         }
+                         _gridResumen.Columns.Add(c)
+                     End Sub
 
-        Dim Color_Interior As Color = Color.FromArgb(200, 200, 200)
-        Dim appXL As Excel.Application = Nothing
-        Dim wbXL As Excel.Workbook = Nothing
-        Dim Hoja_Resultados As Excel.Worksheet = Nothing
-        Try
-        appXL = New Excel.Application
-        wbXL = appXL.Workbooks.Add()
+        addCol("Muro", 120)
+        addCol("Dir", 50)
+        addCol("Lw (m)", 80)
+        addCol("Hw (m)", 80)
+        addCol("C/D Flexo", 100)
+        addCol("Piso Flex", 90)
+        addCol("C/D Cort", 100)
+        addCol("Piso Cort", 90)
+        addCol("EB Izq", 120)
+        addCol("EB Der", 120)
+        addCol("ALR G", 80)
+        addCol("ALR D", 80)
+        addCol("Estado", 110)
 
-        Hoja_Resultados = wbXL.Sheets("Hoja1")
-        Hoja_Resultados.PageSetup.Application.ActiveWindow.DisplayGridlines = False
-        Hoja_Resultados.Name = "Revisión Flexo-Compresion"
+        AddHandler _gridResumen.CellDoubleClick, AddressOf TablaResumen_CellDoubleClick
+        tabResumen.Controls.Add(_gridResumen)
+        TabControl1.TabPages.Insert(0, tabResumen)
+        TabControl1.SelectedIndex = 0
+    End Sub
 
-        'Hoja_Resultados.Range("A1:A2").MergeCells = True
-        'Hoja_Resultados.Range("B1:B2").MergeCells = True
-        'Hoja_Resultados.Range("C1:C2").MergeCells = True
-        Hoja_Resultados.Range("A1:J2").Interior.Color = Color_Interior
-        Hoja_Resultados.Range("A1:P10000").Font.Name = "Arial"
-        Hoja_Resultados.Range("A1:P2").Font.Bold = True
-        Hoja_Resultados.Range("A1:P2").Font.Size = 11
-        Hoja_Resultados.Range("A3:P10000").Font.Size = 10
-        Hoja_Resultados.Range("A1:P100").HorizontalAlignment = Excel.XlVAlign.xlVAlignCenter
-        Hoja_Resultados.Range("A1:P10000").VerticalAlignment = Excel.XlVAlign.xlVAlignCenter
-        Hoja_Resultados.Range("A:J").ColumnWidth = 15
+    Private Sub PoblarTabResumen()
+        If _gridResumen Is Nothing Then Return
+        _gridResumen.Rows.Clear()
+        For Each m In proyecto.Elementos.Muros.Lista_Muros
+            If m Is Nothing Then Continue For
+            Dim fila = MurosResumenService.CalcularFila(m)
+            Dim r As Integer = _gridResumen.Rows.Add()
+            Dim row = _gridResumen.Rows(r)
+            row.Cells(0).Value = fila.Label
+            row.Cells(1).Value = fila.Direccion
+            row.Cells(2).Value = Math.Round(fila.Lw, 2)
+            row.Cells(3).Value = Math.Round(fila.Hw, 2)
 
-        Hoja_Resultados.Cells(1, 1) = "Nombre Muro - REV"
-        Hoja_Resultados.Cells(1, 2) = "Nombre Muro - DIS"
-        Hoja_Resultados.Cells(1, 3) = "Lw (m)"
-        Hoja_Resultados.Cells(1, 4) = "tw (m)"
-        Hoja_Resultados.Cells(1, 5) = "Piso"
+            If fila.FFlexMin >= 0 Then
+                row.Cells(4).Value = Math.Round(fila.FFlexMin, 2)
+                PintarCeldaCD(row.Cells(4), fila.FFlexMin)
+            Else
+                row.Cells(4).Value = "—"
+            End If
+            row.Cells(5).Value = fila.PisoCriticoFlex
 
-        Hoja_Resultados.Cells(1, 6) = "Flexo-Compresión"
-        Hoja_Resultados.Cells(2, 6) = "Cuantía Colocada"
-        Hoja_Resultados.Cells(2, 7) = "Cuantía Requerida"
-        Hoja_Resultados.Cells(2, 8) = "Capacidad/Demanda"
-        Hoja_Resultados.Cells(2, 9) = "As Colocado (cm2)"
-        Hoja_Resultados.Cells(2, 10) = "As Requerido (cm2)"
-        Hoja_Resultados.Range("F1:J1").Merge(True)
+            If fila.FCortMin >= 0 Then
+                row.Cells(6).Value = Math.Round(fila.FCortMin, 2)
+                PintarCeldaCD(row.Cells(6), fila.FCortMin)
+            Else
+                row.Cells(6).Value = "—"
+            End If
+            row.Cells(7).Value = fila.PisoCriticoCort
 
+            row.Cells(8).Value = fila.EBIzq
+            PintarCeldaEB(row.Cells(8), fila.EBIzq)
+            row.Cells(9).Value = fila.EBDer
+            PintarCeldaEB(row.Cells(9), fila.EBDer)
 
-        Dim g As Integer = 3
-        Dim R_Ash_Min As Single = 1
-        Dim Fc_Max As Single = 35
+            row.Cells(10).Value = Math.Round(fila.ALR_G, 3)
+            row.Cells(11).Value = Math.Round(fila.ALR_D, 3)
 
-        For i = 0 To proyecto.Elementos.Muros.Lista_Muros.Count - 1
-            Dim Muro = proyecto.Elementos.Muros.Lista_Muros(i)
+            row.Cells(12).Value = If(fila.Cumple, "Cumple", "Revisar")
+            FuncionColorCumple(_gridResumen, r, 12, If(fila.Cumple, "Cumple", "No cumple"))
+            row.Tag = fila.Cumple
+        Next
+    End Sub
 
-            Dim F As Single = 100
-            Dim Cuantia_Col As Single
-            Dim Cuantia_Req As Single
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Tab "Piso a Piso" — una fila por sección (TODOS los muros × TODOS
+    '  los pisos). Mantiene las tabs de detalle intactas: aquí se ve todo
+    '  el inventario filtrable/ordenable sin cambiar de muro en el combo.
+    ' ─────────────────────────────────────────────────────────────────────
+    Private Sub ConstruirTabPisoAPiso(fuenteHeader As Font)
+        Dim tabP As New TabPage("Piso a Piso") With {.BackColor = Color.White}
+        _gridPisoAPiso = New DataGridView() With {
+            .Name = "Tabla_PisoAPiso",
+            .Dock = DockStyle.Fill,
+            .BackgroundColor = Color.Gainsboro,
+            .BorderStyle = BorderStyle.Fixed3D,
+            .AllowUserToAddRows = False,
+            .AllowUserToResizeRows = False,
+            .AllowUserToOrderColumns = False,
+            .RowHeadersVisible = False,
+            .SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            .MultiSelect = False,
+            .ReadOnly = True,
+            .ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize
+        }
+        _gridPisoAPiso.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter
+        _gridPisoAPiso.ColumnHeadersDefaultCellStyle.Font = fuenteHeader
+        _gridPisoAPiso.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter
 
-            Dim As_Col As Single
-            Dim As_Req As Single
+        Dim addCol = Sub(nombre As String, ancho As Integer)
+                         Dim c As New DataGridViewTextBoxColumn() With {
+                             .HeaderText = nombre,
+                             .Width = ancho,
+                             .SortMode = DataGridViewColumnSortMode.Automatic
+                         }
+                         _gridPisoAPiso.Columns.Add(c)
+                     End Sub
 
-            For j = 0 To Muro.Lista_Secciones.Count - 1
-                Dim Tramo = Muro.Lista_Secciones(j)
+        addCol("Muro", 110)
+        addCol("Piso", 80)
+        addCol("Dir", 50)
+        addCol("tw (m)", 70)
+        addCol("Lw (m)", 70)
+        addCol("C/D Flexo", 95)
+        addCol("C/D Cort", 90)
+        addCol("EB Izq", 115)
+        addCol("EB Der", 115)
+        addCol("Estado", 100)
 
-                If (Tramo.Cuantia_Top_Col / Tramo.Cuantia_Top_Req) <= (Tramo.Cuantia_Bot_Col / Tramo.Cuantia_Bot_Req) Then
-                    F = Tramo.Cuantia_Top_Col / Tramo.Cuantia_Top_Req
-                    Cuantia_Col = Tramo.Cuantia_Top_Col
-                    Cuantia_Req = Tramo.Cuantia_Top_Req
+        AddHandler _gridPisoAPiso.CellDoubleClick, AddressOf TablaPisoAPiso_CellDoubleClick
+        tabP.Controls.Add(_gridPisoAPiso)
+        ' Insertar en posición 1 — queda inmediatamente después del Resumen
+        ' y antes de las tabs de detalle (Flexo, Cortante, EB1, EB2).
+        TabControl1.TabPages.Insert(1, tabP)
+    End Sub
 
-                    As_Col = Tramo.AsT_Top_Col
-                    As_Req = Tramo.As_Top_Req
+    Private Sub PoblarTabPisoAPiso()
+        If _gridPisoAPiso Is Nothing Then Return
+        _gridPisoAPiso.Rows.Clear()
+        For Each m In proyecto.Elementos.Muros.Lista_Muros
+            If m Is Nothing OrElse m.Lista_Secciones Is Nothing Then Continue For
+            For Each sec In m.Lista_Secciones
+                If sec Is Nothing Then Continue For
+                Dim fila = MurosResumenService.CalcularFilaSeccion(m, sec)
+                Dim r As Integer = _gridPisoAPiso.Rows.Add()
+                Dim row = _gridPisoAPiso.Rows(r)
+
+                row.Cells(0).Value = fila.Muro
+                row.Cells(1).Value = fila.Piso
+                row.Cells(2).Value = m.Direccion.ToString()
+                row.Cells(3).Value = Math.Round(fila.tw, 2)
+                row.Cells(4).Value = Math.Round(fila.Lw, 2)
+
+                If Not Double.IsNaN(fila.FFlexMin) Then
+                    row.Cells(5).Value = Math.Round(fila.FFlexMin, 2)
+                    PintarCeldaCD(row.Cells(5), fila.FFlexMin)
                 Else
-                    F = Tramo.Cuantia_Bot_Col / Tramo.Cuantia_Bot_Req
-                    Cuantia_Col = Tramo.Cuantia_Bot_Col
-                    Cuantia_Req = Tramo.Cuantia_Bot_Req
-
-                    As_Col = Tramo.AsT_Bot_Col
-                    As_Req = Tramo.As_Bot_Req
+                    row.Cells(5).Value = "—"
                 End If
 
-                If F < 0.9 Then
-                    Hoja_Resultados.Cells(g, 1) = Muro.Name
-                    Hoja_Resultados.Cells(g, 2) = Muro.Label
-                    Hoja_Resultados.Cells(g, 3) = Tramo.Lw_Model
-                    Hoja_Resultados.Cells(g, 4) = Tramo.tw_Model
-                    Hoja_Resultados.Cells(g, 5) = Tramo.Piso
-
-                    Hoja_Resultados.Cells(g, 6) = Convert.ToString(Math.Round(Cuantia_Col, 2) & " %")
-                    Hoja_Resultados.Cells(g, 7) = Convert.ToString(Math.Round(Cuantia_Req, 2) & " %")
-                    Hoja_Resultados.Cells(g, 8) = Math.Round(F, 2)
-
-                    If F < 0.9 Then
-                        Hoja_Resultados.Range("H" & g).Font.Color = Color.FromArgb(156, 0, 6)
-                        Hoja_Resultados.Range("h" & g).Interior.Color = Color.FromArgb(255, 199, 206)
-                    Else
-                        Hoja_Resultados.Range("H" & g).Font.Color = Color.FromArgb(0, 97, 0)
-                        Hoja_Resultados.Range("H" & g).Interior.Color = Color.FromArgb(198, 239, 206)
-                    End If
-
-                    Hoja_Resultados.Cells(g, 9) = Math.Round(As_Col / 100, 2)
-                    Hoja_Resultados.Cells(g, 10) = Math.Round(As_Req / 100, 2)
-
-                    g += 1
+                If fila.FCortante > 0 Then
+                    row.Cells(6).Value = Math.Round(fila.FCortante, 2)
+                    PintarCeldaCD(row.Cells(6), fila.FCortante)
+                Else
+                    row.Cells(6).Value = "—"
                 End If
+
+                Dim txtEBI = PeorEBSeccion(fila.EB_I_Esf, fila.EB_I_Def)
+                Dim txtEBD = PeorEBSeccion(fila.EB_D_Esf, fila.EB_D_Def)
+                row.Cells(7).Value = txtEBI
+                PintarCeldaEB(row.Cells(7), txtEBI)
+                row.Cells(8).Value = txtEBD
+                PintarCeldaEB(row.Cells(8), txtEBD)
+
+                Dim estado = fila.EstadoGlobal
+                row.Cells(9).Value = estado
+                Select Case estado
+                    Case "OK"
+                        FuncionColorCumple(_gridPisoAPiso, r, 9, "Cumple")
+                    Case "Sin dato"
+                        row.Cells(9).Style.BackColor = Color.FromArgb(230, 230, 230)
+                        row.Cells(9).Style.ForeColor = Color.FromArgb(90, 90, 90)
+                    Case Else
+                        FuncionColorCumple(_gridPisoAPiso, r, 9, "No cumple")
+                End Select
+                row.Tag = (estado = "OK")
             Next
         Next
-
-        Dim Hoja_Cortante As Excel.Worksheet
-        Hoja_Cortante = wbXL.Sheets.Add()
-        Hoja_Cortante = wbXL.Sheets("Hoja2")
-        Hoja_Cortante.PageSetup.Application.ActiveWindow.DisplayGridlines = False
-        Hoja_Cortante.Name = "Revisión Cortante"
-        g = 3
-
-        Hoja_Cortante.Cells(1, 1) = "Nombre Muro - REV"
-        Hoja_Cortante.Cells(1, 2) = "Nombre Muro - DIS"
-        Hoja_Cortante.Cells(1, 3) = "Piso"
-        Hoja_Cortante.Cells(1, 4) = "Revisión Cortante"
-        Hoja_Cortante.Cells(2, 4) = "Av Req (mm2/m)"
-        Hoja_Cortante.Cells(2, 5) = "Av Col (mm2/m)"
-        Hoja_Cortante.Cells(2, 6) = "Av Col/Req"
-        Hoja_Cortante.Range("D1:F1").Merge(True)
-
-        Hoja_Cortante.Range("A1:A2").MergeCells = True
-        Hoja_Cortante.Range("B1:B2").MergeCells = True
-        Hoja_Cortante.Range("C1:C2").MergeCells = True
-        Hoja_Cortante.Range("A1:F2").Interior.Color = Color_Interior
-        Hoja_Cortante.Range("A1:P10000").Font.Name = "Arial"
-        Hoja_Cortante.Range("A1:P2").Font.Bold = True
-        Hoja_Cortante.Range("A1:P2").Font.Size = 11
-        Hoja_Cortante.Range("A3:P10000").Font.Size = 10
-        Hoja_Cortante.Range("A1:P100").HorizontalAlignment = Excel.XlVAlign.xlVAlignCenter
-        Hoja_Cortante.Range("A1:P10000").VerticalAlignment = Excel.XlVAlign.xlVAlignCenter
-        Hoja_Cortante.Range("A:F").ColumnWidth = 15
-
-        For i = 0 To proyecto.Elementos.Muros.Lista_Muros.Count - 1
-            Dim Muro = proyecto.Elementos.Muros.Lista_Muros(i)
-            For j = 0 To Muro.Lista_Secciones.Count - 1
-                Dim Tramo = Muro.Lista_Secciones(j)
-
-                If Tramo.AsH_Col < 0.9 * Tramo.AsH_Req_Top Then
-                    Hoja_Cortante.Cells(g, 1) = Muro.Name
-                    Hoja_Cortante.Cells(g, 2) = Muro.Label
-                    Hoja_Cortante.Cells(g, 3) = Tramo.Piso
-
-                    Hoja_Cortante.Cells(g, 4) = Math.Round(Tramo.AsH_Req_Top, 2)
-                    Hoja_Cortante.Cells(g, 5) = Math.Round(Tramo.AsH_Col, 2)
-                    Hoja_Cortante.Cells(g, 6) = Math.Round(Tramo.AsH_Col / Tramo.AsH_Req_Top, 2)
-
-                    If Tramo.AsH_Col < 0.9 * Tramo.AsH_Req_Top Then
-                        Hoja_Cortante.Range("F" & g).Font.Color = Color.FromArgb(156, 0, 6)
-                        Hoja_Cortante.Range("F" & g).Interior.Color = Color.FromArgb(255, 199, 206)
-                    Else
-                        Hoja_Cortante.Range("F" & g).Font.Color = Color.FromArgb(0, 97, 0)
-                        Hoja_Cortante.Range("F" & g).Interior.Color = Color.FromArgb(198, 239, 206)
-                    End If
-                    g += 1
-                End If
-            Next
-        Next
-
-
-        'Dim Hoja_EB As Excel.Worksheet
-        'Hoja_EB = wbXL.Sheets.Add("ElementodeBorde")
-        'g = 3
-
-
-
-
-
-        'For i = 0 To Proyecto.Elementos.Muros.Lista_Muros.Count - 1
-        '    Dim Muro = Proyecto.Elementos.Muros.Lista_Muros(i)
-
-        '    Hoja_EB.Cells(g, 1) = Muro.Label
-
-
-        '    For j = 0 To Muro.Lista_Secciones.Count - 1
-        '        Dim Tramo = Muro.Lista_Secciones(j)
-
-        '        If Tramo.Chequeo_EB_I_Top_Esf = "No requiere" And Tramo.Chequeo_EB_D_Top_Esf = "No requiere" And Tramo.Chequeo_EB_I_Bot_Esf = "No requiere" And Tramo.Chequeo_EB_D_Bot_Esf = "No requiere" Then
-        '            Hoja_EB.Cells(g, 2) = "No requiere"
-        '        ElseIf (Tramo.Chequeo_EB_I_Bot_Esf = "Requiere" And Tramo.Chequeo_EB_I_Bot_Def = "Requiere") Or (Tramo.Chequeo_EB_D_Bot_Esf = "Requiere" And Tramo.Chequeo_EB_D_Bot_Def = "Requiere") Then
-        '            Hoja_EB.Cells(g, 2) = "Requiere por ambos"
-        '        ElseIf (Tramo.Chequeo_EB_I_Bot_Esf = "Requiere" And Tramo.Chequeo_EB_I_Bot_Def = "No requiere") Or (Tramo.Chequeo_EB_D_Bot_Esf = "Requiere" And Tramo.Chequeo_EB_D_Bot_Def = "No requiere") Then
-        '            Hoja_EB.Cells(g, 2) = "Requiere por esfuerzos"
-        '        ElseIf (Tramo.Chequeo_EB_I_Bot_Esf = "No requiere" And Tramo.Chequeo_EB_I_Bot_Def = "Requiere") Or (Tramo.Chequeo_EB_D_Bot_Esf = "No requiere" And Tramo.Chequeo_EB_D_Bot_Def = "Requiere") Then
-        '            Hoja_EB.Cells(g, 2) = "Requiere por deformaciones"
-        '        End If
-
-        '        Hoja_EB.Cells(g, 3) = Math.Round(Tramo.EB_I_Bot.L_EB, 2)
-        '        Hoja_EB.Cells(g, 4) = Math.Round(Tramo.EB_I_Bot.L_EB_Req, 2)
-        '        If Tramo.EB_I_Bot.L_EB / Tramo.EB_I_Bot.L_EB_Req < 0.9 Then
-        '            Hoja_EB.Cells(g, 5) = "Cumple"
-        '            Hoja_EB.Range("E" & g).Interior.Color = Color.FromArgb(198, 239, 206)
-        '        Else
-        '            Hoja_EB.Cells(g, 5) = "No cumple"
-        '            Hoja_EB.Range("E" & g).Interior.Color = Color.FromArgb(255, 199, 206)
-        '        End If
-
-        '        Hoja_EB.Cells(g, 6) = Math.Round(Tramo.EB_D_Bot.L_EB, 2)
-        '        Hoja_EB.Cells(g, 7) = Math.Round(Tramo.EB_D_Bot.L_EB_Req, 2)
-        '        If Tramo.EB_I_Bot.L_EB / Tramo.EB_I_Bot.L_EB_Req < 0.9 Then
-        '            Hoja_EB.Cells(g, 8) = "Cumple"
-        '            Hoja_EB.Range("H" & g).Interior.Color = Color.FromArgb(198, 239, 206)
-        '        Else
-        '            Hoja_EB.Cells(g, 8) = "No cumple"
-        '            Hoja_EB.Range("H" & g).Interior.Color = Color.FromArgb(255, 199, 206)
-        '        End If
-
-        '        g += 1
-        '    Next
-        'Next
-
-
-
-        Dim saveFileDialog1 As New SaveFileDialog()
-        saveFileDialog1.Title = "Guardar documento Excel"
-        saveFileDialog1.Filter = "Excel File|*.xlsx"
-        saveFileDialog1.FileName = Convert.ToString(Archivo & "_Proyecto - " & PagInfoGeneral.NameProject.Text)
-        saveFileDialog1.ShowDialog()
-        wbXL.SaveAs(saveFileDialog1.FileName)
-        appXL.Workbooks.Close()
-        appXL.Quit()
-        System.Diagnostics.Process.Start(saveFileDialog1.FileName)
-
-        Catch ex As Exception
-            Logger.Error(ex, "Form_06_01_ResultadosMuros", "Error al exportar a Excel")
-            MessageBox.Show("Error al exportar los datos a excel.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
-        Finally
-            ExcelExportService.CerrarYLiberar(appXL, wbXL, Hoja_Resultados)
-            conexion.Close()
-            Cursor = Cursors.Arrow
-        End Try
-
     End Sub
+
+    Private Sub TablaPisoAPiso_CellDoubleClick(sender As Object, e As DataGridViewCellEventArgs)
+        If e.RowIndex < 0 Then Return
+        Dim label = Convert.ToString(_gridPisoAPiso.Rows(e.RowIndex).Cells(0).Value)
+        If String.IsNullOrEmpty(label) Then Return
+        Dim m = proyecto.Elementos.Muros.Lista_Muros.FirstOrDefault(
+            Function(x) x IsNot Nothing AndAlso x.Label = label)
+        If m Is Nothing Then Return
+        If Combo_Elementos.Items.Contains(m.Name) Then
+            Combo_Elementos.Text = m.Name
+            ' Tab 2 = Flexo-Compresión (índices 0 = Resumen, 1 = Piso a Piso)
+            If TabControl1.TabPages.Count > 2 Then TabControl1.SelectedIndex = 2
+        End If
+    End Sub
+
+    ' "Requiere" si alguno de los dos criterios lo requiere; "No requiere" si
+    ' ambos están definidos y no lo requieren; "—" si no hay dato.
+    Private Shared Function PeorEBSeccion(esf As String, def As String) As String
+        If esf = "Requiere" OrElse def = "Requiere" Then Return "Requiere"
+        If esf = "No requiere" OrElse def = "No requiere" Then Return "No Requiere"
+        Return "—"
+    End Function
+
+    ' Tooltip para una celda del tab Flexo-Compresión — las DOS lecturas de
+    ' cumplimiento (C/D del DI con el combo gobernante + relación de aceros
+    ' ρ_col/ρ_req, que es lo que muestra la grilla). Así el usuario ve ambos
+    ' veredictos cuando pueden diferir en el margen.
+    Private Shared Function TooltipFlexoCelda(sec As SeccionMuro, esTop As Boolean) As String
+        Dim sb As New System.Text.StringBuilder()
+        sb.AppendLine($"Piso {sec.Piso} — {If(esTop, "Top", "Bottom")}")
+        sb.AppendLine()
+
+        Dim fDI = If(esTop, sec.Factor_Demanda_Flexo_Top, sec.Factor_Demanda_Flexo_Bot)
+        If fDI > 0 AndAlso fDI < 99 Then
+            Dim v = If(fDI >= UMBRAL_CD, "cumple", "no cumple")
+            sb.AppendLine($"C/D del diagrama de interacción: {fDI:F2}  ({v})")
+            Dim comboGob = If(esTop, sec.Combinacion_Demanda_Flexo_Top, sec.Combinacion_Demanda_Flexo_Bot)
+            If Not String.IsNullOrEmpty(comboGob) Then
+                sb.AppendLine($"  combo gobernante:  {comboGob}")
+            End If
+        Else
+            sb.AppendLine("C/D del diagrama de interacción:  sin cálculo")
+        End If
+
+        Dim rCol = If(esTop, sec.Cuantia_Top_Col, sec.Cuantia_Bot_Col)
+        Dim rReq = If(esTop, sec.Cuantia_Top_Req, sec.Cuantia_Bot_Req)
+        If rReq > 0 Then
+            Dim rel = rCol / rReq
+            Dim v = If(rel >= UMBRAL_CD, "cumple", "no cumple")
+            sb.AppendLine($"Relación de aceros ρcol/ρreq:    {rel:F2}  ({v})")
+            sb.AppendLine($"  ρ colocada:   {rCol:F3} %")
+            sb.AppendLine($"  ρ requerida:  {rReq:F3} %")
+        Else
+            sb.AppendLine("Relación de aceros ρcol/ρreq:    sin dato (ρreq = 0)")
+        End If
+
+        Return sb.ToString().TrimEnd()
+    End Function
+
+    Private Shared Sub PintarCeldaCD(c As DataGridViewCell, v As Double)
+        Dim cumple = v >= UMBRAL_CD
+        c.Style.BackColor = If(cumple, Color.FromArgb(198, 239, 206), Color.FromArgb(255, 199, 206))
+        c.Style.ForeColor = If(cumple, Color.FromArgb(0, 97, 0), Color.FromArgb(156, 0, 6))
+    End Sub
+
+    Private Shared Sub PintarCeldaEB(c As DataGridViewCell, txt As String)
+        Select Case txt
+            Case "No Requiere"
+                c.Style.BackColor = Color.FromArgb(198, 239, 206)
+                c.Style.ForeColor = Color.FromArgb(0, 97, 0)
+            Case "No Especial", "Especializado"
+                c.Style.BackColor = Color.FromArgb(255, 235, 170)
+                c.Style.ForeColor = Color.FromArgb(120, 70, 0)
+        End Select
+    End Sub
+
+    Private Sub TablaResumen_CellDoubleClick(sender As Object, e As DataGridViewCellEventArgs)
+        If e.RowIndex < 0 Then Return
+        Dim label = Convert.ToString(_gridResumen.Rows(e.RowIndex).Cells(0).Value)
+        If String.IsNullOrEmpty(label) Then Return
+        Dim m = proyecto.Elementos.Muros.Lista_Muros.FirstOrDefault(
+            Function(x) x IsNot Nothing AndAlso x.Label = label)
+        If m Is Nothing Then Return
+        If Combo_Elementos.Items.Contains(m.Name) Then
+            Combo_Elementos.Text = m.Name
+            ' Tab 2 = Flexo-Compresión (índices 0 = Resumen, 1 = Piso a Piso)
+            If TabControl1.TabPages.Count > 2 Then TabControl1.SelectedIndex = 2
+        End If
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Filtro "Solo elementos que no cumplen" — oculta filas en las tabs
+    '  Resumen, Piso a Piso y en las 4 grillas detalle. El checkbox va en
+    '  el MenuStrip vía ToolStripControlHost: en una versión anterior se
+    '  anclaba a un Panel Dock=Top dentro de Panel1 y tapaba los headers
+    '  del TabControl por el Z-order del docking.
+    '
+    '  Los índices de columnas de veredicto son los que pobló el Designer
+    '  (Form_06_01_ResultadosMuros.Designer.vb) — si cambian ahí,
+    '  actualizar también _colsChequeo.
+    ' ─────────────────────────────────────────────────────────────────────
+    Private Sub ConstruirFiltroNoCumplen()
+        _chkNoCumplen = New CheckBox() With {
+            .Text = "Solo no cumplen",
+            .AutoSize = True,
+            .BackColor = Color.FromArgb(87, 87, 87),
+            .ForeColor = Color.White,
+            .Font = New Font("Segoe UI", 9.5),
+            .Padding = New Padding(10, 0, 0, 0)
+        }
+        AddHandler _chkNoCumplen.CheckedChanged, Sub(s, ev) AplicarFiltroNoCumplen()
+        Dim host As New ToolStripControlHost(_chkNoCumplen) With {
+            .BackColor = Color.FromArgb(87, 87, 87),
+            .ForeColor = Color.White,
+            .ToolTipText = "Oculta filas que cumplen en todas las tablas"
+        }
+        MenuStrip1.Items.Add(host)
+
+        _colsChequeo = New Dictionary(Of DataGridView, Integer()) From {
+            {Tabla_Result_Flexo, New Integer() {11}},
+            {Tabla_Result_Cortante, New Integer() {10, 14}},
+            {Tabla_Result_EB1, New Integer() {14, 15, 18, 21, 23, 25}},
+            {Tabla_Result_EB2, New Integer() {8, 14, 18, 22}}
+        }
+    End Sub
+
+    Private Sub AplicarFiltroNoCumplen()
+        If _chkNoCumplen Is Nothing Then Return
+        Dim soloNo = _chkNoCumplen.Checked
+
+        ' Tabs Resumen y Piso a Piso — row.Tag guarda True si cumple OK.
+        For Each g In {_gridResumen, _gridPisoAPiso}
+            If g Is Nothing Then Continue For
+            For Each row As DataGridViewRow In g.Rows
+                Dim cumple = (row.Tag IsNot Nothing AndAlso CBool(row.Tag))
+                row.Visible = Not (soloNo AndAlso cumple)
+            Next
+        Next
+
+        If _colsChequeo Is Nothing Then Return
+        For Each kv In _colsChequeo
+            Dim grid = kv.Key
+            Dim cols = kv.Value
+            For Each row As DataGridViewRow In grid.Rows
+                Dim algoFalla = False
+                For Each c In cols
+                    If c >= row.Cells.Count Then Continue For
+                    Dim v = Convert.ToString(row.Cells(c).Value)
+                    If String.IsNullOrEmpty(v) Then Continue For
+                    If v = "No cumple" OrElse v = "Revisar" OrElse v.StartsWith("Requiere") Then
+                        algoFalla = True
+                        Exit For
+                    End If
+                Next
+                row.Visible = Not (soloNo AndAlso Not algoFalla)
+            Next
+        Next
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Atajos en la barra: Dashboard (gráficas) y Planta de Muros.
+    '  Se agregan dinámicamente como "Auditar EB" para no tocar Designer.
+    ' ─────────────────────────────────────────────────────────────────────
+    Private Sub AgregarAtajosMenu()
+        Dim itemDashboard As New ToolStripMenuItem("Dashboard...")
+        itemDashboard.ForeColor = Color.White
+        itemDashboard.BackColor = Color.FromArgb(87, 87, 87)
+        itemDashboard.ToolTipText = "Gráficas de C/D, ALR y categorías para todos los muros"
+        AddHandler itemDashboard.Click, Sub(s, ev)
+                                            Dim f As New Form_Graficos_Muros()
+                                            f.Show(Me)
+                                        End Sub
+        MenuStrip1.Items.Add(itemDashboard)
+
+        Dim itemPlanta As New ToolStripMenuItem("Planta de Muros...")
+        itemPlanta.ForeColor = Color.White
+        itemPlanta.BackColor = Color.FromArgb(87, 87, 87)
+        itemPlanta.ToolTipText = "Vista en planta por piso con los muros coloreados por C/D"
+        AddHandler itemPlanta.Click, AddressOf AbrirPlantaMuros
+        MenuStrip1.Items.Add(itemPlanta)
+    End Sub
+
+    Private Sub AbrirPlantaMuros(sender As Object, e As EventArgs)
+        If proyecto Is Nothing OrElse proyecto.Elementos.Muros Is Nothing OrElse
+           proyecto.Elementos.Muros.Lista_Muros Is Nothing OrElse
+           proyecto.Elementos.Muros.Lista_Muros.Count = 0 Then
+            MessageBox.Show("No hay muros cargados.", "Sin datos",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return
+        End If
+        Dim form As New Form_Planta_Muros() With {
+            .Proyecto = proyecto,
+            .GridLines = proyecto?.Elementos?.Grids?.GridLines
+        }
+        Dim muro = proyecto.Elementos.Muros.Lista_Muros.FirstOrDefault(
+            Function(m) m IsNot Nothing AndAlso m.Name = Combo_Elementos.Text)
+        If muro IsNot Nothing Then form.Seleccionado = muro
+        form.Show(Me)
+    End Sub
+
 End Class

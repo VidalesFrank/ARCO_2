@@ -3,14 +3,43 @@ Imports System.Runtime.Serialization
 <Serializable>
 Public Class cMuros
 
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Enums de opciones de diseño (configurables por el usuario)
+    ' ─────────────────────────────────────────────────────────────────────
+    Public Enum eMetodoEB
+        Deformaciones   ' solo C.21.9.6.2 (c > c_lim)
+        Esfuerzos       ' solo C.21.9.6.3 (σ > 0.2·fc)
+        Ambos           ' envolvente de los dos (default)
+    End Enum
+
+    Public Enum eChequeoC
+        SoloSeccionCritica  ' norma pura: c solo en la base (default)
+        AutomaticaEnvolvente ' sección con mayor Mu o Pu
+        TodosPisos          ' conservador: c en cada sección
+    End Enum
+
+    Public Enum eFuenteC
+        ETABS   ' usa C_I_Top/Bot/C_D_Top/Bot leídos de ETABS
+        ARCO    ' usa C_*_ARCO calculados internamente (default)
+    End Enum
+
     <OptionalField> Public Lista_Muros As New List(Of Muro)
     <OptionalField> Public Lista_Pisos_Muros As List(Of String)
     <OptionalField> Public Lista_fc_Muros As List(Of Single)
 
     <OptionalField> Public Lista_Combinaciones_Muros As New List(Of String)
+    ' Lista legacy preservada por compatibilidad con proyectos antiguos.
+    ' Nuevo código usa Lista_Combinaciones_ALR_G / _D.
     <OptionalField> Public Lista_Combinaciones_ALR_Muros As New List(Of String)
+    ' Combinaciones de análisis: flexo-compresión, cortante, elementos de borde.
+    ' Nombre heredado "Design"; representa el conjunto unificado.
     <OptionalField> Public ListA_Combinaciones_Design As New List(Of String)
     <OptionalField> Public ListA_Combinaciones_Sismo As New List(Of String)
+    ' Deprecado — no se usa; queda para no romper deserialización de .esm viejos.
+    <OptionalField> Public ListA_Combinaciones_EB As New List(Of String)
+    ' Combinaciones específicas para ALR, separadas por tipo (NSR-10 muros 0.35).
+    <OptionalField> Public Lista_Combinaciones_ALR_G As New List(Of String)
+    <OptionalField> Public Lista_Combinaciones_ALR_D As New List(Of String)
 
     Public Info_Diseño As Boolean
     Public Info_Secciones As Boolean
@@ -33,6 +62,20 @@ Public Class cMuros
     <OptionalField> Public Joints As New List(Of cJoint)()
     <OptionalField> Public Frames As New List(Of cFrame)()
 
+    '========= OPCIONES DE DISEÑO (Form_Muros_Opciones) ========
+    ' Todas <OptionalField> para compatibilidad con proyectos anteriores.
+    ' OnDeserialized asigna los defaults NSR-10 si vienen en 0/Nothing.
+    <OptionalField> Public Opt_Metodo_EB As eMetodoEB
+    <OptionalField> Public Opt_Chequeo_C As eChequeoC
+    <OptionalField> Public Opt_Aplicar_LwMu4Vu As Boolean
+    <OptionalField> Public Opt_Descontinuar_015fc As Boolean
+    <OptionalField> Public Opt_Factor_CLim As Single
+    <OptionalField> Public Opt_Fuente_C_Chequeo As eFuenteC
+    <OptionalField> Public Opt_DuX_YaAmplificado As Boolean
+    <OptionalField> Public Opt_DuY_YaAmplificado As Boolean
+    <OptionalField> Public Opt_fy_Diseno As Single
+    <OptionalField> Public Opt_Validado_Usuario As Boolean
+
     <OnDeserialized>
     Private Sub InicializarDefaults(ctx As StreamingContext)
         If Lista_Muros Is Nothing Then Lista_Muros = New List(Of Muro)
@@ -42,8 +85,29 @@ Public Class cMuros
         If Lista_Combinaciones_ALR_Muros Is Nothing Then Lista_Combinaciones_ALR_Muros = New List(Of String)
         If ListA_Combinaciones_Design Is Nothing Then ListA_Combinaciones_Design = New List(Of String)
         If ListA_Combinaciones_Sismo Is Nothing Then ListA_Combinaciones_Sismo = New List(Of String)
+        If ListA_Combinaciones_EB Is Nothing Then ListA_Combinaciones_EB = New List(Of String)
+        If Lista_Combinaciones_ALR_G Is Nothing Then Lista_Combinaciones_ALR_G = New List(Of String)
+        If Lista_Combinaciones_ALR_D Is Nothing Then Lista_Combinaciones_ALR_D = New List(Of String)
         If Joints Is Nothing Then Joints = New List(Of cJoint)()
         If Frames Is Nothing Then Frames = New List(Of cFrame)()
+        AsegurarDefaultsOpciones()
+    End Sub
+
+    Public Sub AsegurarDefaultsOpciones()
+        ' Si el proyecto es viejo, los enums entran como 0 (primer valor).
+        ' Eso coincide con los defaults sugeridos (Deformaciones, SoloSeccionCritica, ETABS=0 pero queremos ARCO).
+        ' Para evitar ambigüedad usamos la bandera Opt_Validado_Usuario: si es False, forzamos defaults NSR-10.
+        If Not Opt_Validado_Usuario Then
+            Opt_Metodo_EB = eMetodoEB.Ambos
+            Opt_Chequeo_C = eChequeoC.SoloSeccionCritica
+            Opt_Aplicar_LwMu4Vu = True
+            Opt_Descontinuar_015fc = True
+            Opt_Factor_CLim = 0.9F
+            Opt_Fuente_C_Chequeo = eFuenteC.ARCO
+            Opt_DuX_YaAmplificado = False
+            Opt_DuY_YaAmplificado = False
+            If Opt_fy_Diseno <= 0 Then Opt_fy_Diseno = 420.0F
+        End If
     End Sub
 
 End Class

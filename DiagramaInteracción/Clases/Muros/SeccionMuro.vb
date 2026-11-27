@@ -112,6 +112,39 @@ Public Class SeccionMuro
     Public C_D_Top As Single
     Public C_D_Bot As Single
 
+    '------------ PROFUNDIDAD DE EJE NEUTRO CALCULADA POR ARCO -------------
+    ' Se calcula en VerificarMuro recorriendo las combinaciones de diseño con
+    ' AnalisisSeccionV2Service.CalcularEjeNeutroDadoP sobre la sección Top/Bot.
+    ' Guardamos el máximo c para cada borde (I = fibra extrema izquierda bajo M+;
+    ' D = fibra extrema derecha bajo M-).
+    <OptionalField> Public C_I_Top_ARCO As Single
+    <OptionalField> Public C_I_Bot_ARCO As Single
+    <OptionalField> Public C_D_Top_ARCO As Single
+    <OptionalField> Public C_D_Bot_ARCO As Single
+
+    '------------ ESFUERZOS CALCULADOS POR ARCO -------------
+    ' σ = Pu/(Lw·tw) + 6·Mu/(tw·Lw²)  [MPa] — máximo entre todas las combinaciones
+    ' de análisis. El mismo σ se asigna a I y D porque el muro es simétrico.
+    <OptionalField> Public Esf_I_Top_ARCO As Single
+    <OptionalField> Public Esf_I_Bot_ARCO As Single
+    <OptionalField> Public Esf_D_Top_ARCO As Single
+    <OptionalField> Public Esf_D_Bot_ARCO As Single
+    <OptionalField> Public Combo_Esf_Top As String
+    <OptionalField> Public Combo_Esf_Bot As String
+
+    <OptionalField> Public Combo_C_I_Top As String
+    <OptionalField> Public Combo_C_I_Bot As String
+    <OptionalField> Public Combo_C_D_Top As String
+    <OptionalField> Public Combo_C_D_Bot As String
+
+    ' Pu/Mu/Vu asociados a la combinación que gobernó c (para mínimo max(Lw, Mu/4Vu))
+    <OptionalField> Public Pu_Gob_Top As Single
+    <OptionalField> Public Mu_Gob_Top As Single
+    <OptionalField> Public Vu_Gob_Top As Single
+    <OptionalField> Public Pu_Gob_Bot As Single
+    <OptionalField> Public Mu_Gob_Bot As Single
+    <OptionalField> Public Vu_Gob_Bot As Single
+
     Public Chequeo_EB_I_Top_Def As String
     Public Chequeo_EB_I_Bot_Def As String
     Public Chequeo_EB_D_Top_Def As String
@@ -223,12 +256,29 @@ Public Class SeccionMuro
     Public Class Fuerzas_Elementos
 
         Public Name As String
+        ' Legacy: valores absolutos máximos entre Top y Bot (compat código existente).
         Public P As Single
         Public V2 As Single
         Public V3 As Single
         Public T As Single
         Public M2 As Single
         Public M3 As Single
+
+        ' Con signo: separados Top/Bot, necesarios para evaluar σ_I vs σ_D
+        ' del instante crítico. P se guarda como |P| (compresión positiva);
+        ' M3 y V2 preservan el signo real para decidir qué borde comprime.
+        ' Convención: M3 > 0 comprime el borde Derecho (D);
+        '             M3 < 0 comprime el borde Izquierdo (I).
+        <OptionalField> Public P_Top As Single
+        <OptionalField> Public M3_Top As Single
+        <OptionalField> Public V2_Top As Single
+        <OptionalField> Public P_Bot As Single
+        <OptionalField> Public M3_Bot As Single
+        <OptionalField> Public V2_Bot As Single
+        ' True si la importación pobló los campos *_Top/*_Bot con signo.
+        ' En .esm viejos queda False por default (OptionalField), y los consumidores
+        ' caen al comportamiento legacy (P, M3, V2 absolutos para ambas secciones).
+        <OptionalField> Public TieneFuerzasConSigno As Boolean
 
     End Class
 

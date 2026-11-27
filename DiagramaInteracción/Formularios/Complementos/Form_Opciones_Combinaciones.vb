@@ -97,6 +97,24 @@
                 For i = 0 To Lista_Cargas_Design.Items.Count - 1
                     Proyecto.Elementos.Muros.ListA_Combinaciones_Sismo.Add(Lista_Cargas_Design.Items(i))
                 Next
+            ElseIf Evaluacion = "ALR_G" Then
+                ' Combinaciones gravitacionales de servicio para ALR_G (sin sismo).
+                If Proyecto.Elementos.Muros.Lista_Combinaciones_ALR_G Is Nothing Then
+                    Proyecto.Elementos.Muros.Lista_Combinaciones_ALR_G = New List(Of String)
+                End If
+                Proyecto.Elementos.Muros.Lista_Combinaciones_ALR_G.Clear()
+                For i = 0 To Lista_Cargas_Design.Items.Count - 1
+                    Proyecto.Elementos.Muros.Lista_Combinaciones_ALR_G.Add(Lista_Cargas_Design.Items(i))
+                Next
+            ElseIf Evaluacion = "ALR_D" Then
+                ' Combinaciones dinámicas (con sismo) para ALR_D.
+                If Proyecto.Elementos.Muros.Lista_Combinaciones_ALR_D Is Nothing Then
+                    Proyecto.Elementos.Muros.Lista_Combinaciones_ALR_D = New List(Of String)
+                End If
+                Proyecto.Elementos.Muros.Lista_Combinaciones_ALR_D.Clear()
+                For i = 0 To Lista_Cargas_Design.Items.Count - 1
+                    Proyecto.Elementos.Muros.Lista_Combinaciones_ALR_D.Add(Lista_Cargas_Design.Items(i))
+                Next
             End If
 
         ElseIf OpcionLlamado = "Pilas" Then

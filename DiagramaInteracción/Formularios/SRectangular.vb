@@ -78,7 +78,10 @@ Partial Public Class SRectangular
 
             Dim nuevaSerie As New DataVisualization.Charting.Series()
             nuevaSerie.Name = "Recta"
-            nuevaSerie.ChartType = DataVisualization.Charting.SeriesChartType.Spline
+            ' Line (no Spline): la Spline interpola con curvas Catmull-Rom y en
+            ' una envolvente con pocos puntos arma picos y vueltas donde el
+            ' diagrama real es poligonal. Igual que Form_DiagramaInteraccionMuro.
+            nuevaSerie.ChartType = DataVisualization.Charting.SeriesChartType.Line
             nuevaSerie.BorderWidth = 2
             nuevaSerie.Color = Color.Red
             nuevaSerie.BorderDashStyle = ChartDashStyle.Dash
@@ -178,7 +181,10 @@ Partial Public Class SRectangular
         Grafico_DI.Series.Clear()
 
         Dim serie As New Series("Diagrama Interacción")
-        serie.ChartType = SeriesChartType.Spline
+        ' Line (no Spline): la envolvente φMn-φPn es poligonal en los puntos
+        ' muestreados; la Spline suaviza y agrega "picos" artificiales,
+        ' sobre todo en la zona de compresión pura.
+        serie.ChartType = SeriesChartType.Line
         serie.BorderWidth = 2
         serie.Color = Color.Blue
 

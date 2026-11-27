@@ -239,7 +239,7 @@ Partial Public Class MuroService
     ' Intersección de rayo desde origen en dirección (Md, Pd) con la envolvente.
     ' Retorna t tal que el punto de intersección es (t*Md, t*Pd).
     ' Factor = t: si t < 1 la demanda supera la capacidad; si t > 1 está dentro.
-    Private Shared Function FactorInteraccionDireccion(Md As Single, Pd As Single,
+    Public Shared Function FactorInteraccionDireccion(Md As Single, Pd As Single,
                                                         Lista_Mn As List(Of Single),
                                                         lista_Pn As List(Of Single)) As Single
         Dim t_mejor As Single = 100
