@@ -224,6 +224,21 @@ que "Ver Diagrama P-M" y "Ver Sección Muro" mostraran diagramas distintos.
 - Densidad = ΣAg / `Info.Area` (Información General); IM = densidad / pisos.
   Con área 0 queda en 0 y se avisa en el log.
 
+### Dashboard: Ficha del edificio y Mapa ALR–cortante (`MurosFichaService`)
+Vistas iniciales de `Form_Graficos_Muros`. Todo se lee en la **sección de base** de
+cada muro (menor `Coor_Z_Bot`).
+- Mapa: x = ALR dinámico (si no hay, el gravitacional), y = v/√f'c = Vu/(Acv·√f'c),
+  color por hw/lw (≤ 1.5 / 1.5–2 / ≥ 2, los límites de αc en C.21.9.4.1). Líneas de
+  referencia: ALR 0.20 y 0.35; v/√f'c 0.083 (cuantías mínimas reducidas), 0.17 (αc)
+  y 0.62 = 0.75·0.83 (tope de Vn).
+- **`Muro.Hw` = altura real** (máx Z superior − mín Z inferior) y `Ar = Hw/Lw`, siempre
+  vía `MurosMacroService.ActualizarAlturaYEsbeltez`. Lo llaman las dos importaciones y
+  `Obtencion_Macroparametros`, que corrige los .esm viejos. Hasta 2026-11-27 Hw era la
+  **cota** superior absoluta, y como Hw entra en δu/hw de c_lim (`EB_C`) y en el LV
+  mínimo, con la base en cota positiva c_lim salía no conservador.
+- Pendiente: el menú "Secciones de muros" (`SeccionesDeMurosToolStripMenuItem_Click`)
+  divide tw y Lw por 1000 y la importación inicial no; leen la misma hoja.
+
 ### Vu en muros
 Se calcula en `Obtencion_Macroparametros()` usando `ListA_Combinaciones_Design`:
 ```vb

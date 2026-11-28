@@ -786,6 +786,7 @@
     <Compile Include="Formularios\06_Muros\MuroCService.vb" />
     <Compile Include="Formularios\06_Muros\MuroCombinacionesCService.vb" />
     <Compile Include="Formularios\06_Muros\MurosMacroService.vb" />
+    <Compile Include="Formularios\06_Muros\MurosFichaService.vb" />
     <Compile Include="Formularios\06_Muros\Form_Muros_CombinacionesC.vb">
       <SubType>Form</SubType>
     </Compile>

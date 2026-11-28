@@ -221,12 +221,11 @@ Public Class Form_06_PagMuros
 
                 Next
 
-                Dim seccionMayorZ As SeccionMuro = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones.OrderBy(Function(seccion) seccion.Coor_Z_Top).Last()
 
-                proyecto.Elementos.Muros.Lista_Muros(i).Hw = seccionMayorZ.Coor_Z_Top
                 proyecto.Elementos.Muros.Lista_Muros(i).tw = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones.Count - 1).tw_Model
                 proyecto.Elementos.Muros.Lista_Muros(i).Lw = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones.Count - 1).Lw_Model
-                proyecto.Elementos.Muros.Lista_Muros(i).Ar = proyecto.Elementos.Muros.Lista_Muros(i).Hw / proyecto.Elementos.Muros.Lista_Muros(i).Lw
+                ' Hw = altura real (no la cota superior) y Ar = Hw/Lw.
+                MurosMacroService.ActualizarAlturaYEsbeltez(proyecto.Elementos.Muros.Lista_Muros(i))
             Next
 
             Check_Secciones.Checked = True
@@ -1356,6 +1355,10 @@ Public Class Form_06_PagMuros
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Direccion_Muro =
                                 MuroCombinacionesCService.DireccionPorAngulo(Convert.ToDouble(Tabla.Rows(j).Cells(2).Value))
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Altura = Convert.ToSingle(Tabla.Rows(j).Cells(15).Value)
+                            ' Cotas (CGBotZ / CGTopZ), igual que la importación inicial: la altura
+                            ' real del muro (Hw) sale de ellas.
+                            proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Coor_Z_Bot = Convert.ToSingle(Tabla.Rows(j).Cells(12).Value)
+                            proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Coor_Z_Top = Convert.ToSingle(Tabla.Rows(j).Cells(15).Value)
 
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).As_Top_Req = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Model * proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Model * proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Cuantia_Top_Req * 10000
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).As_Bot_Req = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Model * proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Model * proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Cuantia_Bot_Req * 10000
@@ -1364,10 +1367,10 @@ Public Class Form_06_PagMuros
                         End If
                     Next
                 Next
-                proyecto.Elementos.Muros.Lista_Muros(i).Hw = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones.Max(Function(p) p.Altura)
                 proyecto.Elementos.Muros.Lista_Muros(i).tw = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones.Count - 1).tw_Model
                 proyecto.Elementos.Muros.Lista_Muros(i).Lw = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones.Count - 1).Lw_Model
-                proyecto.Elementos.Muros.Lista_Muros(i).Ar = proyecto.Elementos.Muros.Lista_Muros(i).Hw / proyecto.Elementos.Muros.Lista_Muros(i).Lw
+                ' Hw = altura real (no la cota superior) y Ar = Hw/Lw.
+                MurosMacroService.ActualizarAlturaYEsbeltez(proyecto.Elementos.Muros.Lista_Muros(i))
             Next
         End If
 
@@ -1410,6 +1413,8 @@ Public Class Form_06_PagMuros
             'Comb_D = Proyecto.Elementos.Muros.Lista_Combinaciones_Muros.FirstOrDefault(Function(comb) comb.ToUpper().Contains("ENV") And comb.ToUpper().Contains("MIN"))
 
             proyecto.Elementos.Muros.Lista_Muros(i).fc_Base = seccionMenorZ.fc
+            ' Corrige Hw/Ar de proyectos guardados con Hw = cota superior.
+            MurosMacroService.ActualizarAlturaYEsbeltez(proyecto.Elementos.Muros.Lista_Muros(i))
             proyecto.Elementos.Muros.Lista_Muros(i).Vmax_S = MurosMacroService.VmaxSeccion(seccionMenorZ,
                 If(seccionMenorZ.Direccion_Muro = eNumeradores.eDireccion.Y, combosSismoY, combosSismoX))
 

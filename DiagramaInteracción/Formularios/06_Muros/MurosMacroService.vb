@@ -30,6 +30,20 @@ Public Module MurosMacroService
     End Function
 
     ''' <summary>
+    ''' Hw = altura real del muro (máx Z superior − mín Z inferior) y Ar = Hw / Lw.
+    ''' Hasta 2026-11-27 Hw era la COTA superior absoluta (Coor_Z_Top de la última
+    ''' sección), que solo es la altura si la base está en Z = 0. Hw entra en δu/hw
+    ''' de c_lim (EB_C) y en el LV mínimo del elemento de borde: con base en cota
+    ''' positiva c_lim salía no conservador. Si no hay cotas, deja lo que había.
+    ''' </summary>
+    Public Sub ActualizarAlturaYEsbeltez(m As Muro)
+        If m Is Nothing Then Return
+        Dim h = MurosFichaService.AlturaMuro(m)
+        If Not Double.IsNaN(h) Then m.Hw = CSng(h)
+        m.Ar = If(m.Lw > 0, m.Hw / m.Lw, 0)
+    End Sub
+
+    ''' <summary>
     ''' Combinaciones para el cortante sísmico de un muro en la dirección dada.
     ''' 1) las de la fase "Sísmicas" con sismo principal en esa dirección;
     ''' 2) si no hay, las de diseño con sismo en esa dirección (las mismas del c);

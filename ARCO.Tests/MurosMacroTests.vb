@@ -92,6 +92,33 @@ Public Class MurosMacroTests
     End Sub
 
     <TestMethod>
+    Public Sub AlturaYEsbeltez_HwEsAlturaReal_NoCotaSuperior()
+        ' Base en z = -6 (sótanos), cubierta en z = 30: altura 36, no 30.
+        Dim m As New Muro With {.Name = "M1", .Lw = 6, .Hw = 30,
+                                .Lista_Secciones = New List(Of SeccionMuro) From {
+                                    New SeccionMuro With {.Piso = "S1", .Coor_Z_Bot = -6, .Coor_Z_Top = 0},
+                                    New SeccionMuro With {.Piso = "P1", .Coor_Z_Bot = 0, .Coor_Z_Top = 30}}}
+        MurosMacroService.ActualizarAlturaYEsbeltez(m)
+        Assert.AreEqual(36.0F, m.Hw, 0.001F)
+        Assert.AreEqual(6.0F, m.Ar, 0.001F)
+
+        ' Base en z = +3: antes Hw = 33 (cota), ahora 30 → c_lim deja de ser no conservador.
+        Dim m2 As New Muro With {.Name = "M2", .Lw = 5,
+                                 .Lista_Secciones = New List(Of SeccionMuro) From {
+                                     New SeccionMuro With {.Piso = "P1", .Coor_Z_Bot = 3, .Coor_Z_Top = 33}}}
+        MurosMacroService.ActualizarAlturaYEsbeltez(m2)
+        Assert.AreEqual(30.0F, m2.Hw, 0.001F)
+    End Sub
+
+    <TestMethod>
+    Public Sub AlturaYEsbeltez_SinCotas_ConservaHw_YLwCeroNoDivide()
+        Dim m As New Muro With {.Name = "M1", .Lw = 0, .Hw = 12, .Lista_Secciones = New List(Of SeccionMuro)}
+        MurosMacroService.ActualizarAlturaYEsbeltez(m)
+        Assert.AreEqual(12.0F, m.Hw)
+        Assert.AreEqual(0.0F, m.Ar)
+    End Sub
+
+    <TestMethod>
     Public Sub Protagonicos_PorcentajesEnCero_NoDividePorCero()
         Dim l = New List(Of Muro) From {ConPorc("A", 0), ConPorc("B", 0), ConPorc("C", 0)}
         MurosMacroService.ClasificarProtagonicos(l)
