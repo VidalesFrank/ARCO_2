@@ -15,4 +15,10 @@ Public Class cTablasETABS
     Public Property TablaShellAssign As DataTable
     Public Property TablaBaseReactions As DataTable
 
+    ' Desplazamientos de piso de ETABS (Story Max Over Avg Displacements o Diaphragm Center Of Mass
+    ' Displacements) para el laboratorio de elementos de borde: las derivas se calculan a partir de ellos.
+    ' Campos (no propiedades) para poder marcarlos <OptionalField>: los .esm anteriores no los traen.
+    <System.Runtime.Serialization.OptionalField> Public TablaDesplazPiso As DataTable
+    <System.Runtime.Serialization.OptionalField> Public HojaDesplazPiso As String
+
 End Class

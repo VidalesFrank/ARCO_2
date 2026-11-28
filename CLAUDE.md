@@ -147,7 +147,11 @@ Usar `ObtenerHojasExcel()` y `ResolverNombreHoja()` de `Funciones_00_Varias.vb` 
 - `Form_Reporte_Ejecutivo_Muros.vb`: resumen ejecutivo plano, checkbox "solo con observaciones"
 
 ### Índices DataGridView en `Form_06_00_PagInfoMuros.vb` (`Tabla_Info_EBorde`)
-El mapeo de celdas es crítico — Button4_Click (guardar) y SelectedIndexChanged (mostrar) deben coincidir exactamente. Los bloques EB_I ocupan columnas 7-19, EB_D ocupa columnas 21-33.
+El mapeo de celdas es crítico — Button4_Click (guardar) y SelectedIndexChanged (mostrar) deben coincidir exactamente.
+Desde 2026-11-28 los índices viven en **`Form_06_00_PagInfoMuros.ColEB`** (`I_Lh`=7, `I_B2..I_B10`, `I_Ramas`,
+`I_BarraRamas`, `I_AsEq`, `I_Sep`, `I_Tipo`=20; el bloque D igual desde `D_Lh`=21). **No escribir números sueltos.**
+`VerificarColumnasEB` compara con los encabezados del Designer al abrir (y en `InfoMurosColumnasEBTests`). Con números
+sueltos el bucle que pinta las barras de D recorría 21–28 (Long. EBD sí, #10 no).
 
 ### Filtro combo `C_Lista_Secciones_Principales`
 Solo mostrar muros que tienen `Ref_Modificado_Muros = True` **Y** al menos una sección con `S_Patron = True`.
@@ -194,6 +198,9 @@ delega en `DI_Circular10` (antes ~10 puntos, arrancaba en P₀). En Pilas lo eli
 Opciones → "Condiciones del proyecto" (`cPilas.Transversal_Circular`; .esm viejo = estribos, lo que
 calculaba antes) y `PilaService.CalcularDIyFlexo` es la única ruta DI + flexo. Columnas circulares
 usan `tramo.TipoTransversal`; el módulo 10, espiral por defecto.
+
+**Motor de fibras (`EvalFibras`):** desde 2026-11-28 también usa `RefuerzoSimple.FyEfectivo` (malla 490). Fy = 0 → fy
+general, así que el módulo 10 queda idéntico (`FibrasFyPorBarraTests`).
 
 **Malla electrosoldada en el DI de muros:** `MuroService.RefuerzoParaDI(sec, esTop)` = barras +
 `BarrasMalla` (alambres virtuales cada 0.15 m, área total = Acero_T·Lw, la misma de la cuantía).
@@ -245,13 +252,21 @@ Métodos A (NSR-10, normativo), B (altura restante, comparativo), C–F (investi
 cada resultado con su clase y su **TipoC** (Nominal ≠ Demanda); sin C no hay índice.
 Cnom = `CalcularEjeNeutroDadoP`; Cdemanda = `EjeNeutroBajoCurvatura10` (envoltorio de `EvalFibras`).
 **Trampa:** con concreto que se descarga, P(c) no es monótona: se barre hasta el primer cruce, y
-con el modelo no confinado, εc > 0.003 = estado no admisible. Hoy δu es `D_Techo_X/Y` (lo escribe
-el usuario): ARCO no importa desplazamientos de ETABS. Interfaz: Muros → "Laboratorio EB (experimental)"
-(`Form_LaboratorioEB`, solo el muro de referencia; el cálculo lo orquesta `EvaluadorLabEB`, y
+con el modelo no confinado, εc > 0.003 = estado no admisible. δu = `D_Techo_X/Y` (lo escribe el usuario);
+el perfil por piso sale de los **desplazamientos** de ETABS (Story Max Over Avg Displacements, o Diaphragm CM;
+las derivas se calculan de ellos; Story Drifts solo de respaldo) vía `DesplazamientosLab`, por nombre de piso y
+relativo a la base del muro. La hoja se guarda en `TablasEtabs.TablaDesplazPiso` (`<OptionalField>`): la toma la
+importación de Pier Forces si viene en el mismo Excel y, si el proyecto no la tiene, el laboratorio la **pide** al abrir.
+Es la única escritura del laboratorio (dato de entrada, como Pier Forces): nunca refuerzo ni resultados. Interfaz: Resultados de muros → Herramientas → "Laboratorio de elementos de borde"
+(`Form_LaboratorioEB`: muro de referencia o un muro del proyecto vía `MuroLabFactory`, Pu = el del c de
+ARCO, así que Cnom = c de ARCO; la lectura compara "ARCO hoy" con el método A; el cálculo lo orquesta `EvaluadorLabEB`, y
 `EvaluarTodos` + `LecturaLabEB` dan el modo comparar y la lectura para decidir).
+"Exportar reporte" (`ReporteLabEB`, ClosedXML, `LaboratorioEBReporteTests`): Resumen (parámetros, lectura, tabla A–G,
+hipótesis), Por nivel, Perfil (u, Pu, Cnom, Cdemanda, LEB,h) y Gráficas. Exporta lo que está en pantalla, **no recalcula**,
+y cada hoja lleva la leyenda de herramienta experimental.
 **UI propia, no MS Chart** (`LabEB_UI_*`: diagramas GDI+ con cursor y tarjeta, sección con ε, KPI,
 tema oscuro/claro). **DPI:** ARCO es *DPI unaware* a propósito (app.manifest); el laboratorio se abre
-con `Form_LaboratorioEB.Abrir(owner)`, que crea **solo esa ventana** en per-monitor v2
+con `Form_LaboratorioEB.Abrir(owner, proyecto)`, que crea **solo esa ventana** en per-monitor v2
 (`DpiLab`) y escala todo con `_esc`. Fuentes en **píxeles** ya escalados (`DibujoLab.Fuente`): en
 modo mixto no confiar en los puntos. VB no distingue mayúsculas: un helper `E()` choca con el
 parámetro `e` de `OnPaint`, y `Byte − Byte` desborda (mezclar colores en `Integer`).
@@ -267,6 +282,34 @@ parámetro `e` de `OnPaint`, y `Byte − Byte` desborda (mezclar colores en `Int
   2026-11-27). No "corregirlo" a t·Lw³ (flexión) ni a t·Lw (cortante).
 - Densidad = ΣAg / `Info.Area` (Información General); IM = densidad / pisos.
   Con área 0 queda en 0 y se avisa en el log.
+
+### Resultados de muros: menú y planta
+Barra de `Form_06_01_ResultadosMuros` (armada en `OrganizarMenu`, no en el Designer): **Ver** (planta,
+dashboard, auditoría EB) · **Reportes** (Excel resumen/completo, resumen por muro, ejecutivo, informe de
+estado) · **Herramientas** (laboratorio EB) · "Solo no cumplen" a la derecha.
+`Form_Planta_Muros`, panel derecho: alzado con **barras horizontales** por piso de Flexo (definitivo),
+Cortante y EB (Ash); semáforo de C/D, línea en `UMBRAL_CD`, ▲/▼ si el índice cambia ≥ 30 % respecto al
+piso de abajo (`SALTO_RELATIVO`), contorno en el mínimo de cada columna; EB "no req." ≠ sin dato.
+Clic en un piso → la planta muestra ese piso.
+**Elementos de borde en planta** (casilla "Elementos de borde", `MurosEBPlantaService`): por extremo I/D, relleno = especial,
+rayado = no especial, borde verde/ámbar/rojo = cumple / Ash insuficiente / corto o sin colocar, contorno discontinuo = largo
+requerido. I es el extremo **negativo** del eje local (ARCO: M3 > 0 comprime D); en planta se ubica con `Muro.AxisAngle`
+(se guarda al importar Pier Section Properties; .esm viejo = NaN → se supone 0°/90°, I en la coordenada menor).
+**Índice de EB (C/D) = mín(Ash col/req, L col/L req)** del peor extremo (`MurosEBPlantaService.IndiceSeccion`): lo usan la
+planta, el alzado y el mapa de calor. Un EB requerido sin colocar con L req calculado da 0, no "sin dato".
+Botón "Laboratorio EB…" (y el menú de Resultados) abre el laboratorio con el muro elegido (`Form_LaboratorioEB.Abrir(..., muroLabel)`).
+**Auditoría EB no modal**: una sola ventana, sigue a `Combo_Elementos` (`MostrarMuro`, acepta Name o Label; antes
+Resultados pasaba el Label y la auditoría buscaba el Name, así que abría en el primer muro).
+**Excel de Resultados con ClosedXML** (`MurosResultadosExcelService`, sin Interop): decide el factor **definitivo** de flexo
+(ρcol/ρreq y C/D del DI a la vista), LV contra LV (antes el "Chequeo LV" miraba el LH), sección de base = menor
+`Coor_Z_Bot` (antes la de menor `Altura` de piso), solo muros calculados, cancelar el diálogo no falla.
+
+`MurosAlturaService` (sin UI, `MurosAlturaServiceTests`) es la única definición de "salto" e índice EB en
+altura. La usan el alzado y dos vistas del **Dashboard**: **Índices en altura** (mapa de calor muro × piso,
+muros X luego Y en orden natural; el salto se mide contra el piso de abajo **del mismo muro con dato**) y
+**Derivas** (Δu/h por piso de la tabla de desplazamientos guardada, envolvente o por caso; el piso más bajo
+de la tabla descansa en u = 0; Story Drifts solo de respaldo; límite 1 % de A.6.4.1). Valores de ETABS
+**sin amplificar**: si el caso no está escalado para derivas, la gráfica no lo corrige.
 
 ### Dashboard: Ficha del edificio y Mapa ALR–cortante (`MurosFichaService`)
 Vistas iniciales de `Form_Graficos_Muros`. Todo se lee en la **sección de base** de

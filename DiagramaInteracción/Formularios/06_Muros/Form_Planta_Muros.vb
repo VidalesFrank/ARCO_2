@@ -1,4 +1,4 @@
-Imports System.Drawing
+﻿Imports System.Drawing
 Imports System.Drawing.Drawing2D
 Imports ARCO.eNumeradores
 
@@ -43,6 +43,8 @@ Public Class Form_Planta_Muros
     Private _cmbChequeo As ComboBox
     Private _lblChequeo As Label
     Private _chkSoloNoCumple As CheckBox
+    Private _chkEB As CheckBox
+    Private _btnLab As Button
     Private _reporte As GeometriaPlantasService.ReporteFaltantes
 
     ' Panel derecho con el alzado del muro seleccionado — muestra todas las
@@ -181,13 +183,34 @@ Public Class Form_Planta_Muros
         pnlPiso.Controls.Add(_cmbChequeo)
         pnlPiso.Controls.Add(_chkSoloNoCumple)
 
+        _chkEB = New CheckBox With {
+            .Location = New Point(740, 12), .Size = New Size(170, 24), .Checked = True,
+            .Text = "Elementos de borde", .ForeColor = Color.White, .BackColor = GrisARCO,
+            .Font = New Font("Segoe UI", 10)
+        }
+        AddHandler _chkEB.CheckedChanged, Sub() _canvas.Refrescar()
+        pnlPiso.Controls.Add(_chkEB)
+
+        _btnLab = New Button With {
+            .Location = New Point(920, 9), .Size = New Size(170, 30), .Text = "Laboratorio EB…",
+            .FlatStyle = FlatStyle.Flat, .BackColor = ColorBoton, .ForeColor = GrisARCO,
+            .Font = New Font("Segoe UI", 9.5F, FontStyle.Bold), .Enabled = False, .Cursor = Cursors.Hand
+        }
+        _btnLab.FlatAppearance.BorderColor = Color.FromArgb(255, 213, 79)
+        AddHandler _btnLab.Click, Sub()
+                                      If Seleccionado IsNot Nothing Then Form_LaboratorioEB.Abrir(Me, Proyecto, Seleccionado.Label)
+                                  End Sub
+        Dim tipLab As New ToolTip()
+        tipLab.SetToolTip(_btnLab, "Abre el laboratorio de elementos de borde (experimental, solo lectura) con el muro seleccionado")
+        pnlPiso.Controls.Add(_btnLab)
+
         ' Al cambiar el chequeo, repintar también el alzado (que lee Chequeo).
         AddHandler _cmbChequeo.SelectedIndexChanged, Sub() _canvasAlzado?.Invalidate()
 
         ' ── Panel derecho: alzado del muro seleccionado ──────────────
         _pnlAlzado = New Panel With {
             .Dock = DockStyle.Right,
-            .Width = 300,
+            .Width = 520,
             .BackColor = GrisARCO,
             .Padding = New Padding(0)
         }
@@ -198,7 +221,7 @@ Public Class Form_Planta_Muros
             .Font = New Font("Segoe UI", 11, FontStyle.Bold),
             .ForeColor = Color.White,
             .BackColor = GrisARCO,
-            .Text = "Alzado del muro"
+            .Text = "Alzado e índices por piso"
         }
         _canvasAlzado = New DoubleBufferedPanel With {
             .Dock = DockStyle.Fill,
@@ -206,6 +229,17 @@ Public Class Form_Planta_Muros
         }
         AddHandler _canvasAlzado.Paint, AddressOf DibujarAlzado
         AddHandler _canvasAlzado.MouseMove, AddressOf AlzadoMouseMove
+        ' Clic en un piso del alzado → la planta muestra ese piso.
+        AddHandler _canvasAlzado.MouseClick, Sub(s2, ev2)
+                                                 For Each item In _rectsAlzado
+                                                     If item.Rect.Contains(ev2.Location) AndAlso _cmbPiso.Items.Contains(item.Sec.Piso) Then
+                                                         _cmbPiso.SelectedItem = item.Sec.Piso
+                                                         _canvasAlzado.Invalidate()
+                                                         Exit For
+                                                     End If
+                                                 Next
+                                             End Sub
+        _canvasAlzado.Cursor = Cursors.Hand
         AddHandler _canvasAlzado.MouseLeave, Sub(s, ev)
                                                  _seccionHoverAlzado = Nothing
                                                  _tooltipAlzado?.Hide(_canvasAlzado)
@@ -253,6 +287,8 @@ Public Class Form_Planta_Muros
         ' Fill primero (Z-order bajo → procesado al final, se queda con lo que
         ' queda); luego Right (alzado); por último Top (barra superior).
         Me.Controls.Add(_canvas)
+        ' Divisor para ensanchar o angostar el alzado con sus barras.
+        Me.Controls.Add(New Splitter With {.Dock = DockStyle.Right, .Width = 5, .BackColor = Color.FromArgb(70, 70, 70), .MinExtra = 300, .MinSize = 300})
         Me.Controls.Add(_pnlAlzado)
         Me.Controls.Add(pnlPiso)
     End Sub
@@ -433,19 +469,14 @@ Public Class Form_Planta_Muros
             lineas.Add("Cortante  sin cálculo")
         End If
 
-        ' EB — requerimientos y suficiencia del refuerzo colocado en los 4 EB.
-        Dim fEB = FactorEB(sec)
-        Dim reqI = sec.Req_EB_I_Top_NoEsp OrElse sec.Req_EB_I_Top_Esp OrElse
-                   sec.Req_EB_I_Bot_NoEsp OrElse sec.Req_EB_I_Bot_Esp
-        Dim reqD = sec.Req_EB_D_Top_NoEsp OrElse sec.Req_EB_D_Top_Esp OrElse
-                   sec.Req_EB_D_Bot_NoEsp OrElse sec.Req_EB_D_Bot_Esp
-        If Not reqI AndAlso Not reqD Then
-            lineas.Add("Elementos de borde  no requiere en I ni en D")
-        ElseIf fEB < 0 Then
-            lineas.Add($"Elementos de borde  I {If(reqI, "requiere", "—")} / D {If(reqD, "requiere", "—")}   (sin refuerzo asignado)")
-        Else
-            Dim v = If(fEB >= Funciones_00_Varias.UMBRAL_CD, "cumple", "no cumple")
-            lineas.Add($"Elementos de borde  I {If(reqI, "requiere", "—")} / D {If(reqD, "requiere", "—")}   Ash col/req = {fEB:F2}   ({v})")
+        ' EB — por extremo: tipo, largo requerido vs. colocado y Ash.
+        lineas.Add(LineaEB("I", MurosEBPlantaService.Extremo(sec, True)))
+        lineas.Add(LineaEB("D", MurosEBPlantaService.Extremo(sec, False)))
+        If Double.IsNaN(m.AxisAngle) Then lineas.Add("(I/D ubicados suponiendo 0°/90°: reimporte para tomar el ángulo de ETABS)")
+        If MurosAlturaService.RequiereEB(sec) Then
+            Dim fEB = FactorEB(sec)
+            lineas.Add(If(fEB < 0, "Elementos de borde  sin dato de Ash ni de largo",
+                          $"Elementos de borde  C/D = {fEB:F2} (mín de Ash y largo)   ({If(Math.Round(fEB, 2) >= Funciones_00_Varias.UMBRAL_CD, "cumple", "no cumple")})"))
         End If
 
         Dim factorActivo = FactorCD(sec, Chequeo)
@@ -499,7 +530,116 @@ Public Class Form_Planta_Muros
                 items.Add(New PlantaLeyendaItem(ColorNoCumple, $"{etiqueta}  C/D < {Funciones_00_Varias.UMBRAL_CD:F2}"))
                 items.Add(New PlantaLeyendaItem(ColorSinCalcular, "Sin calcular"))
         End Select
+        If MostrarEB Then
+            items.Add(New PlantaLeyendaItem(Color.FromArgb(25, 25, 25), "EB especial colocado (relleno)"))
+            items.Add(New PlantaLeyendaItem(Color.FromArgb(110, 110, 110), "EB no especial colocado (rayado)"))
+            items.Add(New PlantaLeyendaItem(ColorEstadoEB(MurosEBPlantaService.eEstadoEB.Cumple), "EB: borde verde = cumple"))
+            items.Add(New PlantaLeyendaItem(ColorEstadoEB(MurosEBPlantaService.eEstadoEB.AshInsuficiente), "EB: borde ámbar = Ash insuficiente"))
+            items.Add(New PlantaLeyendaItem(ColorEstadoEB(MurosEBPlantaService.eEstadoEB.Corto), "EB: rojo = corto o sin colocar (- - requerido)"))
+        End If
         Return items
+    End Function
+
+    ' =====================================================================
+    ' Elementos de borde en planta (MurosEBPlantaService)
+    '   · relleno oscuro = EB especial colocado; rayado = no especial;
+    '   · borde del color del estado (verde cumple, ámbar Ash insuficiente, rojo corto o sin EB);
+    '   · contorno discontinuo hasta el largo REQUERIDO si es mayor que el colocado;
+    '   · letras I / D en los extremos cuando el muro se ve suficientemente grande.
+    ' =====================================================================
+    Private ReadOnly Property MostrarEB As Boolean
+        Get
+            Return _chkEB IsNot Nothing AndAlso _chkEB.Checked
+        End Get
+    End Property
+
+    Private Shared Function ColorEstadoEB(e As MurosEBPlantaService.eEstadoEB) As Color
+        Select Case e
+            Case MurosEBPlantaService.eEstadoEB.Cumple : Return Color.FromArgb(40, 210, 140)
+            Case MurosEBPlantaService.eEstadoEB.AshInsuficiente : Return Color.FromArgb(255, 176, 0)
+            Case Else : Return Color.FromArgb(255, 60, 60)
+        End Select
+    End Function
+
+    Private Sub DibujarEBMuro(g As Graphics, m As Muro, sec As SeccionMuro, rect As RectangleF)
+        Dim lw = sec.Lw_Planos
+        If lw <= 0 Then Return
+        Dim enX = (sec.Direccion_Muro = eDireccion.X)
+        Dim largoPx = If(enX, rect.Width, rect.Height)
+        If largoPx < 6 Then Return
+        Dim iMenor = MurosEBPlantaService.IEnCoordenadaMenor(m)
+
+        ' Rectángulo de un extremo con largo lenPx (en Y la pantalla está invertida: la cota menor es abajo).
+        Dim tramo = Function(enMenor As Boolean, lenPx As Single) As RectangleF
+                        lenPx = Math.Min(Math.Max(lenPx, 2.0F), largoPx)
+                        If enX Then
+                            Return If(enMenor, New RectangleF(rect.X, rect.Y, lenPx, rect.Height),
+                                               New RectangleF(rect.Right - lenPx, rect.Y, lenPx, rect.Height))
+                        End If
+                        Return If(enMenor, New RectangleF(rect.X, rect.Bottom - lenPx, rect.Width, lenPx),
+                                           New RectangleF(rect.X, rect.Y, rect.Width, lenPx))
+                    End Function
+
+        Using fLetra As New Font("Segoe UI", 7.5F, FontStyle.Bold)
+            For Each esI In {True, False}
+                Dim ex = MurosEBPlantaService.Extremo(sec, esI)
+                Dim enMenor = (esI = iMenor)
+
+                ' Letra I / D fuera del extremo (también si no requiere: orienta la lectura).
+                If largoPx > 70 Then
+                    Dim letra = If(esI, "I", "D")
+                    Dim sz = g.MeasureString(letra, fLetra)
+                    Dim p As PointF
+                    If enX Then
+                        p = If(enMenor, New PointF(rect.X - sz.Width - 1, rect.Y + rect.Height / 2 - sz.Height / 2),
+                                        New PointF(rect.Right + 1, rect.Y + rect.Height / 2 - sz.Height / 2))
+                    Else
+                        p = If(enMenor, New PointF(rect.Right + 2, rect.Bottom - sz.Height),
+                                        New PointF(rect.Right + 2, rect.Y))
+                    End If
+                    Using br As New SolidBrush(If(ex.Requiere, ColorEstadoEB(ex.Estado), Color.FromArgb(120, 120, 120)))
+                        g.DrawString(letra, fLetra, br, p)
+                    End Using
+                End If
+                If Not ex.Requiere Then Continue For
+
+                Dim col = ColorEstadoEB(ex.Estado)
+                Dim pxCol = CSng(Math.Min(ex.LCol, lw) / lw * largoPx)
+                Dim pxReq = CSng(Math.Min(ex.LReq, lw) / lw * largoPx)
+
+                If ex.LCol > 0 Then
+                    Dim rc = tramo(enMenor, pxCol)
+                    If ex.Especial Then
+                        Using b As New SolidBrush(Color.FromArgb(225, 25, 25, 25))
+                            g.FillRectangle(b, rc)
+                        End Using
+                    Else
+                        Using b As New Drawing2D.HatchBrush(Drawing2D.HatchStyle.WideUpwardDiagonal, Color.FromArgb(235, 25, 25, 25), Color.FromArgb(90, 255, 255, 255))
+                            g.FillRectangle(b, rc)
+                        End Using
+                    End If
+                    Using pn As New Pen(col, 2.0F)
+                        g.DrawRectangle(pn, rc.X, rc.Y, rc.Width, rc.Height)
+                    End Using
+                End If
+                If ex.LReq > ex.LCol + 0.005 OrElse ex.LCol <= 0 Then
+                    ' Requerido (o, sin largo requerido calculado, una marca del ancho del muro).
+                    Dim pxMarca = If(ex.LReq > 0, pxReq, CSng(Math.Max(If(enX, rect.Height, rect.Width), 4)))
+                    Dim rq = tramo(enMenor, pxMarca)
+                    Using pn As New Pen(col, 2.0F) With {.DashStyle = Drawing2D.DashStyle.Dash}
+                        g.DrawRectangle(pn, rq.X - 1, rq.Y - 1, rq.Width + 2, rq.Height + 2)
+                    End Using
+                End If
+            Next
+        End Using
+    End Sub
+
+    Private Shared Function LineaEB(lado As String, ex As MurosEBPlantaService.ExtremoEB) As String
+        If Not ex.Requiere Then Return $"EB {lado}: no requiere"
+        Dim tipo = If(ex.Especial, "especial", "no especial")
+        Dim lreq = If(ex.LReq > 0, $"Lreq {ex.LReq:0.00} m", "Lreq —")
+        Dim lcol = If(ex.LCol > 0, $"colocado {ex.LCol:0.00} m", "sin colocar")
+        Return $"EB {lado}: {tipo} · {lreq} · {lcol} · {MurosEBPlantaService.TextoEstado(ex)}"
     End Function
 
     Private Sub OnCanvasSeleccion(el As Object)
@@ -511,8 +651,9 @@ Public Class Form_Planta_Muros
     Private Sub ActualizarAlzado()
         If _lblMuroSel IsNot Nothing Then
             Dim m = Seleccionado
-            _lblMuroSel.Text = If(m Is Nothing, "Alzado del muro", $"Alzado: {m.Label}")
+            _lblMuroSel.Text = If(m Is Nothing, "Alzado e índices por piso", $"Alzado e índices: {m.Label}")
         End If
+        If _btnLab IsNot Nothing Then _btnLab.Enabled = (Seleccionado IsNot Nothing)
         _canvasAlzado?.Invalidate()
     End Sub
 
@@ -564,6 +705,7 @@ Public Class Form_Planta_Muros
                     g.FillRectangle(b, rect)
                 End Using
                 g.DrawRectangle(penBorde, rect.X, rect.Y, rect.Width, rect.Height)
+                If MostrarEB Then DibujarEBMuro(g, m, sec, rect)
 
                 If ReferenceEquals(m, sel) Then
                     g.DrawRectangle(penSelec, rect.X - 2, rect.Y - 2, rect.Width + 4, rect.Height + 4)
@@ -636,34 +778,11 @@ Public Class Form_Planta_Muros
         End Select
     End Function
 
-    ''' <summary>
-    ''' C/D del refuerzo horizontal (Ash) de los EB que lo requieren. Si
-    ''' ninguno requiere EB, devuelve 2.0 (verde con holgura, para que aparezca
-    ''' como "cumple" en la planta cuando se filtra por EB).
-    ''' </summary>
+    ''' <summary>C/D de EB (Ash y largo, peor extremo). 2.0 si no requiere; −1 si requiere y no hay dato.</summary>
     Private Shared Function FactorEB(sec As SeccionMuro) As Single
-        Dim ebs = {sec.EB_I_Top, sec.EB_I_Bot, sec.EB_D_Top, sec.EB_D_Bot}
-        Dim requiere = {
-            sec.Req_EB_I_Top_NoEsp OrElse sec.Req_EB_I_Top_Esp,
-            sec.Req_EB_I_Bot_NoEsp OrElse sec.Req_EB_I_Bot_Esp,
-            sec.Req_EB_D_Top_NoEsp OrElse sec.Req_EB_D_Top_Esp,
-            sec.Req_EB_D_Bot_NoEsp OrElse sec.Req_EB_D_Bot_Esp
-        }
-
-        If Not requiere.Any(Function(x) x) Then Return 2.0F
-
-        Dim peor As Single = Single.MaxValue
-        Dim hayDato As Boolean = False
-        For i As Integer = 0 To 3
-            If requiere(i) AndAlso ebs(i) IsNot Nothing AndAlso ebs(i).RefH_Req > 0 Then
-                Dim rel As Single = ebs(i).RefH.Acero_T / ebs(i).RefH_Req
-                If rel < peor Then peor = rel
-                hayDato = True
-            End If
-        Next
-
-        If Not hayDato Then Return -1
-        Return peor
+        If Not MurosAlturaService.RequiereEB(sec) Then Return 2.0F
+        Dim v = MurosEBPlantaService.IndiceSeccion(sec)
+        Return If(Double.IsNaN(v), -1.0F, CSng(v))
     End Function
 
     Private Shared Function SeccionDelPiso(m As Muro, piso As String) As SeccionMuro
@@ -672,12 +791,51 @@ Public Class Form_Planta_Muros
     End Function
 
     ' =====================================================================
-    ' Alzado del muro seleccionado — secciones apiladas por Z con color
-    ' según el chequeo activo. El piso que está mostrando la planta se
-    ' resalta con borde azul. Al filtrar "solo no cumplen", los pisos que
-    ' cumplen se dibujan desaturados para seguir viendo la silueta sin
-    ' confundirlos con los problemáticos.
+    ' Alzado del muro seleccionado: una fila por piso (alto proporcional a la
+    ' altura del piso) con la silueta del muro coloreada por el chequeo activo
+    ' y, a la derecha, BARRAS HORIZONTALES de los tres índices (flexo definitivo,
+    ' cortante, EB) para ver de un vistazo los saltos y los bajos entre pisos:
+    '   · color por C/D (< 0.90 rojo, 0.90–1.15 ámbar, ≥ 1.15 verde), línea en 0.90;
+    '   · ▲/▼ si el índice cambia ≥ SALTO_RELATIVO respecto al piso de abajo;
+    '   · contorno blanco en el mínimo de cada columna (el piso que gobierna).
+    ' El piso que muestra la planta se resalta en azul; con "solo no cumplen",
+    ' las filas que cumplen se atenúan.
     ' =====================================================================
+    Private Const SALTO_RELATIVO As Double = MurosAlturaService.SALTO_RELATIVO
+    Private Const ESCALA_MAX_CD As Single = CSng(MurosAlturaService.ESCALA_MAX_CD)
+
+    Private Structure IndicePiso
+        Public Valor As Single          ' C/D; < 0 = sin dato
+        Public NoRequiere As Boolean    ' solo EB: el piso no requiere elemento de borde
+        Public ReadOnly Property Valido As Boolean
+            Get
+                Return Valor >= 0 AndAlso Not NoRequiere
+            End Get
+        End Property
+    End Structure
+
+    Private Shared Function IndicesDe(sec As SeccionMuro) As IndicePiso()
+        Dim eb As New IndicePiso
+        Dim requiere = sec.Req_EB_I_Top_NoEsp OrElse sec.Req_EB_I_Top_Esp OrElse sec.Req_EB_I_Bot_NoEsp OrElse sec.Req_EB_I_Bot_Esp OrElse
+                       sec.Req_EB_D_Top_NoEsp OrElse sec.Req_EB_D_Top_Esp OrElse sec.Req_EB_D_Bot_NoEsp OrElse sec.Req_EB_D_Bot_Esp
+        If requiere Then eb.Valor = FactorEB(sec) Else eb.NoRequiere = True : eb.Valor = -1
+        Return {New IndicePiso With {.Valor = FactorCD(sec, TipoChequeo.Flexo)},
+                New IndicePiso With {.Valor = FactorCD(sec, TipoChequeo.Cortante)},
+                eb}
+    End Function
+
+    Private Shared Function ColorIndice(v As Single) As Color
+        If v < Funciones_00_Varias.UMBRAL_CD Then Return ColorNoCumple
+        If v < 1.15F Then Return ColorAmbar
+        Return ColorCumple
+    End Function
+
+    ''' <summary>Salto respecto al piso de abajo: +1 sube, −1 baja, 0 sin salto o sin dato.</summary>
+    Private Shared Function Salto(actual As IndicePiso, abajo As IndicePiso) As Integer
+        If Not actual.Valido OrElse Not abajo.Valido Then Return 0
+        Return MurosAlturaService.Salto(actual.Valor, abajo.Valor)
+    End Function
+
     Private Sub DibujarAlzado(sender As Object, e As PaintEventArgs)
         Dim g = e.Graphics
         g.SmoothingMode = SmoothingMode.AntiAlias
@@ -689,7 +847,7 @@ Public Class Form_Planta_Muros
         If muro Is Nothing OrElse muro.Lista_Secciones Is Nothing OrElse muro.Lista_Secciones.Count = 0 Then
             Using f As New Font("Segoe UI", 10, FontStyle.Italic),
                   br As New SolidBrush(Color.FromArgb(180, 180, 180))
-                Dim msg = "Seleccioná un muro en la planta" & vbCrLf & "para ver su alzado."
+                Dim msg = "Seleccione un muro en la planta" & vbCrLf & "para ver su alzado y sus índices por piso."
                 Dim sz = g.MeasureString(msg, f)
                 g.DrawString(msg, f, br,
                              (_canvasAlzado.Width - sz.Width) / 2,
@@ -702,114 +860,166 @@ Public Class Form_Planta_Muros
                         OrderBy(Function(s) s.Coor_Z_Bot).ToList()
         If secs.Count = 0 Then Return
 
-        ' Altura total del muro — usar Coor_Z si viene, sino acumular Altura.
+        ' Cotas de cada piso: Coor_Z si viene, si no la altura acumulada.
         Dim usoCoor As Boolean = secs.Any(Function(s) s.Coor_Z_Top > s.Coor_Z_Bot)
-        Dim zMin As Single, zMax As Single
-        If usoCoor Then
-            zMin = secs.Min(Function(s) s.Coor_Z_Bot)
-            zMax = secs.Max(Function(s) s.Coor_Z_Top)
-        Else
-            zMin = 0
-            zMax = secs.Sum(Function(s) s.Altura)
-        End If
+        Dim z1s(secs.Count - 1) As Single, z2s(secs.Count - 1) As Single
+        Dim zAcum As Single = 0
+        For i = 0 To secs.Count - 1
+            If usoCoor Then
+                z1s(i) = secs(i).Coor_Z_Bot : z2s(i) = secs(i).Coor_Z_Top
+            Else
+                z1s(i) = zAcum : z2s(i) = zAcum + secs(i).Altura : zAcum = z2s(i)
+            End If
+        Next
+        Dim zMin = z1s.Min(), zMax = z2s.Max()
         Dim hwTotal As Single = Math.Max(zMax - zMin, 0.1F)
 
         Dim lwMax As Single = secs.Max(Function(s) s.Lw_Planos)
         If lwMax <= 0 Then lwMax = muro.Lw
         If lwMax <= 0 Then lwMax = 1
 
-        Const marginX As Integer = 50
-        Const marginYTop As Integer = 20
-        Const marginYBot As Integer = 30
-        Dim areaH As Single = Math.Max(_canvasAlzado.Height - marginYTop - marginYBot, 50)
-        Dim areaW As Single = Math.Max(_canvasAlzado.Width - 2 * marginX, 50)
+        Dim indices = secs.Select(Function(s) IndicesDe(s)).ToList()
 
+        ' ── Geometría de columnas ──
+        Const margenSup As Integer = 40, margenInf As Integer = 48
+        Const anchoPiso As Integer = 52, anchoSil As Integer = 44, sep As Integer = 10
+        Dim xSil As Single = anchoPiso
+        Dim xBarras As Single = xSil + anchoSil + sep
+        Dim anchoBarras As Single = Math.Max(_canvasAlzado.Width - xBarras - 8, 120)
+        Dim anchoCol As Single = anchoBarras / 3
+        Dim areaH As Single = Math.Max(_canvasAlzado.Height - margenSup - margenInf, 60)
         Dim escalaY As Single = areaH / hwTotal
-        Dim escalaX As Single = areaW / lwMax
 
         Dim pisoDePlanta = PisoSeleccionado
         Dim soloNo = (_chkSoloNoCumple IsNot Nothing AndAlso _chkSoloNoCumple.Checked)
         Dim tipo = Chequeo
+        Dim colActiva = If(tipo = TipoChequeo.Flexo, 0, If(tipo = TipoChequeo.Cortante, 1, If(tipo = TipoChequeo.EB, 2, -1)))
+        Dim titulos = {"Flexo", "Cortante", "EB (Ash)"}
 
-        Using penBorde As New Pen(Color.FromArgb(40, 40, 40), 1.2F),
-              penDestacado As New Pen(Color.FromArgb(20, 120, 220), 2.5F),
-              fontPiso As New Font("Segoe UI", 8.5F, FontStyle.Bold),
+        ' Mínimo de cada columna (el piso que gobierna).
+        Dim iMin(2) As Integer
+        For c = 0 To 2
+            iMin(c) = -1
+            For i = 0 To secs.Count - 1
+                If indices(i)(c).Valido AndAlso (iMin(c) < 0 OrElse indices(i)(c).Valor < indices(iMin(c))(c).Valor) Then iMin(c) = i
+            Next
+        Next
+
+        Using penBorde As New Pen(Color.FromArgb(40, 40, 40), 1.0F),
+              penDestacado As New Pen(Color.FromArgb(20, 120, 220), 2.0F),
+              penUmbral As New Pen(Color.FromArgb(230, 230, 230), 1.0F) With {.DashStyle = DashStyle.Dash},
+              penUno As New Pen(Color.FromArgb(90, 255, 255, 255), 1.0F),
+              penMin As New Pen(Color.White, 1.6F),
+              penGuia As New Pen(Color.FromArgb(70, 70, 70), 1.0F),
+              fontPiso As New Font("Segoe UI", 8.0F, FontStyle.Bold),
+              fontTit As New Font("Segoe UI", 8.5F, FontStyle.Bold),
+              fontTitAct As New Font("Segoe UI", 8.5F, FontStyle.Bold Or FontStyle.Underline),
               fontCD As New Font("Segoe UI", 7.5F),
+              fontEje As New Font("Segoe UI", 7.0F),
               brTxt As New SolidBrush(Color.White),
-              brTxtGris As New SolidBrush(Color.FromArgb(150, 150, 150))
+              brTxtGris As New SolidBrush(Color.FromArgb(150, 150, 150)),
+              brFondoCol As New SolidBrush(Color.FromArgb(62, 62, 62)),
+              brSube As New SolidBrush(Color.FromArgb(120, 200, 255)),
+              brBaja As New SolidBrush(Color.FromArgb(255, 150, 60))
 
-            ' Acumulador cuando no hay Coor_Z (usa Altura secuencial de abajo).
-            Dim zAcum As Single = 0
-            For Each sec In secs
-                Dim z1 As Single, z2 As Single
-                If usoCoor Then
-                    z1 = sec.Coor_Z_Bot
-                    z2 = sec.Coor_Z_Top
-                Else
-                    z1 = zAcum
-                    z2 = zAcum + sec.Altura
-                    zAcum = z2
-                End If
-
-                Dim lwPx As Single = sec.Lw_Planos * escalaX
-                If lwPx < 20 Then lwPx = 20
-                Dim altoPx As Single = Math.Max((z2 - z1) * escalaY, 4)
-                Dim xPx As Single = marginX + (areaW - lwPx) / 2
-                Dim yPx As Single = marginYTop + (areaH - (z2 - zMin) * escalaY)
-
-                Dim rect = New RectangleF(xPx, yPx, lwPx, altoPx)
-                _rectsAlzado.Add((rect, sec))
-
-                Dim colorBase = ColorDe(sec, tipo)
-                Dim factor = FactorCD(sec, tipo)
-
-                ' Si el filtro está activo y esta sección cumple o no tiene
-                ' dato, se desatura para seguir viendo la silueta del muro.
-                Dim colorFill = colorBase
-                If soloNo AndAlso (factor < 0 OrElse factor >= Funciones_00_Varias.UMBRAL_CD) Then
-                    colorFill = Color.FromArgb(40, colorBase)
-                End If
-
-                Using b As New SolidBrush(colorFill)
-                    g.FillRectangle(b, rect)
-                End Using
-                g.DrawRectangle(penBorde, rect.X, rect.Y, rect.Width, rect.Height)
-
-                ' Piso que la planta está mostrando — borde azul.
-                If Not String.IsNullOrEmpty(pisoDePlanta) AndAlso sec.Piso = pisoDePlanta Then
-                    g.DrawRectangle(penDestacado,
-                                    rect.X - 2, rect.Y - 2,
-                                    rect.Width + 4, rect.Height + 4)
-                End If
-
-                ' Nombre del piso a la izquierda, C/D del chequeo activo a la derecha.
-                Dim yCenter = rect.Y + rect.Height / 2
-                Dim sPiso = sec.Piso
-                If Not String.IsNullOrEmpty(sPiso) Then
-                    Dim sz = g.MeasureString(sPiso, fontPiso)
-                    g.DrawString(sPiso, fontPiso, brTxt,
-                                 rect.X - sz.Width - 6, yCenter - sz.Height / 2)
-                End If
-
-                Dim txtCD As String
-                If factor < 0 Then
-                    txtCD = "—"
-                Else
-                    txtCD = factor.ToString("0.00")
-                End If
-                Dim szCD = g.MeasureString(txtCD, fontCD)
-                Dim brCD = If(factor < 0, brTxtGris, brTxt)
-                g.DrawString(txtCD, fontCD, brCD,
-                             rect.X + rect.Width + 4, yCenter - szCD.Height / 2)
+            ' ── Encabezados y escala de cada columna ──
+            For c = 0 To 2
+                Dim x0 = xBarras + c * anchoCol
+                g.FillRectangle(brFondoCol, x0 + 2, margenSup - 2, anchoCol - 6, areaH + 4)
+                Dim f = If(c = colActiva, fontTitAct, fontTit)
+                Dim szT = g.MeasureString(titulos(c), f)
+                g.DrawString(titulos(c), f, If(c = colActiva OrElse colActiva < 0, brTxt, brTxtGris), x0 + (anchoCol - szT.Width) / 2, 6)
+                ' Línea de umbral (0.90) y referencia 1.0, de arriba abajo.
+                Dim xU As Single = CSng(x0 + 4 + (anchoCol - 30) * Funciones_00_Varias.UMBRAL_CD / ESCALA_MAX_CD)
+                Dim x1 As Single = x0 + 4 + (anchoCol - 30) * 1.0F / ESCALA_MAX_CD
+                g.DrawLine(penUno, x1, CSng(margenSup - 2), x1, margenSup + areaH + 2)
+                g.DrawLine(penUmbral, xU, CSng(margenSup - 2), xU, margenSup + areaH + 2)
+                Dim sU = Funciones_00_Varias.UMBRAL_CD.ToString("0.00")
+                Dim szU = g.MeasureString(sU, fontEje)
+                g.DrawString(sU, fontEje, brTxtGris, xU - szU.Width / 2, margenSup - 16)
             Next
 
-            ' Pie: etiqueta del chequeo activo.
-            Using fontPie As New Font("Segoe UI", 8, FontStyle.Italic)
-                Dim pie = $"Color = {NombreChequeo(tipo)}  (hover para detalle)"
-                Dim szPie = g.MeasureString(pie, fontPie)
-                g.DrawString(pie, fontPie, brTxtGris,
-                             (_canvasAlzado.Width - szPie.Width) / 2,
-                             _canvasAlzado.Height - szPie.Height - 6)
+            For i = 0 To secs.Count - 1
+                Dim sec = secs(i)
+                Dim yTop As Single = margenSup + (areaH - (z2s(i) - zMin) * escalaY)
+                Dim altoPx As Single = Math.Max((z2s(i) - z1s(i)) * escalaY, 4)
+                Dim yC = yTop + altoPx / 2
+                Dim filaRect As New RectangleF(0, yTop, _canvasAlzado.Width, altoPx)
+                _rectsAlzado.Add((filaRect, sec))
+
+                Dim factorAct = FactorCD(sec, tipo)
+                Dim atenuar = soloNo AndAlso (factorAct < 0 OrElse factorAct >= Funciones_00_Varias.UMBRAL_CD)
+                Dim alfa = If(atenuar, 60, 255)
+
+                ' Guía horizontal entre pisos.
+                g.DrawLine(penGuia, xSil, yTop, CSng(_canvasAlzado.Width - 4), yTop)
+
+                ' Nombre del piso.
+                If Not String.IsNullOrEmpty(sec.Piso) Then
+                    Dim sz = g.MeasureString(sec.Piso, fontPiso)
+                    g.DrawString(sec.Piso, fontPiso, If(atenuar, brTxtGris, brTxt), anchoPiso - sz.Width - 4, yC - sz.Height / 2)
+                End If
+
+                ' Silueta (ancho proporcional a Lw) con el color del chequeo activo.
+                Dim lwPx As Single = Math.Max(sec.Lw_Planos / lwMax * (anchoSil - 6), 8)
+                Dim silRect As New RectangleF(xSil + (anchoSil - lwPx) / 2, yTop, lwPx, altoPx)
+                Using b As New SolidBrush(Color.FromArgb(alfa, ColorDe(sec, tipo)))
+                    g.FillRectangle(b, silRect)
+                End Using
+                g.DrawRectangle(penBorde, silRect.X, silRect.Y, silRect.Width, silRect.Height)
+                If Not String.IsNullOrEmpty(pisoDePlanta) AndAlso sec.Piso = pisoDePlanta Then
+                    g.DrawRectangle(penDestacado, 2.0F, yTop + 1, CSng(_canvasAlzado.Width - 5), altoPx - 2)
+                End If
+
+                ' Barras de los tres índices.
+                Dim altoBarra As Single = Math.Max(Math.Min(altoPx - 4, 14), 3)
+                For c = 0 To 2
+                    Dim ix = indices(i)(c)
+                    Dim x0 = xBarras + c * anchoCol + 4
+                    Dim largoMax = anchoCol - 30
+                    If ix.NoRequiere Then
+                        g.DrawString("no req.", fontEje, brTxtGris, x0, yC - 6)
+                        Continue For
+                    End If
+                    If ix.Valor < 0 Then
+                        g.DrawString("—", fontCD, brTxtGris, x0, yC - 7)
+                        Continue For
+                    End If
+                    Dim largo = largoMax * Math.Min(ix.Valor, ESCALA_MAX_CD) / ESCALA_MAX_CD
+                    Dim rb As New RectangleF(x0, yC - altoBarra / 2, Math.Max(largo, 2), altoBarra)
+                    Using b As New SolidBrush(Color.FromArgb(alfa, ColorIndice(ix.Valor)))
+                        g.FillRectangle(b, rb)
+                    End Using
+                    If i = iMin(c) Then g.DrawRectangle(penMin, rb.X - 1, rb.Y - 1, rb.Width + 2, rb.Height + 2)
+                    ' Valor (con "›" si se sale de la escala).
+                    Dim txt = If(ix.Valor > ESCALA_MAX_CD, "›" & ESCALA_MAX_CD.ToString("0.0"), ix.Valor.ToString("0.00"))
+                    Dim xTxt = rb.Right + 3
+                    ' Salto respecto al piso de abajo.
+                    If i > 0 AndAlso altoPx >= 8 Then
+                        Dim sj = Salto(ix, indices(i - 1)(c))
+                        If sj <> 0 Then
+                            Dim tx = xTxt + 1, h = Math.Min(altoBarra, 9.0F)
+                            Dim pts = If(sj > 0,
+                                {New PointF(tx, yC + h / 2), New PointF(tx + h, yC + h / 2), New PointF(tx + h / 2, yC - h / 2)},
+                                {New PointF(tx, yC - h / 2), New PointF(tx + h, yC - h / 2), New PointF(tx + h / 2, yC + h / 2)})
+                            g.FillPolygon(If(sj > 0, brSube, brBaja), pts)
+                            xTxt += h + 3
+                        End If
+                    End If
+                    If altoPx >= 9 Then
+                        Dim szV = g.MeasureString(txt, fontCD)
+                        g.DrawString(txt, fontCD, If(atenuar, brTxtGris, brTxt), xTxt, yC - szV.Height / 2)
+                    End If
+                Next
+            Next
+
+            ' Pie: cómo leerlo.
+            Using fontPie As New Font("Segoe UI", 7.5F, FontStyle.Italic)
+                Dim pie1 = $"Silueta = {NombreChequeo(tipo)} · barras = C/D por piso (0–{ESCALA_MAX_CD:0.0}) · clic = ver el piso en planta"
+                Dim pie2 = $"- - {Funciones_00_Varias.UMBRAL_CD:0.00} umbral   ▲▼ salto ≥ {SALTO_RELATIVO * 100:0} % vs. piso de abajo   □ mínimo"
+                Dim y2 = _canvasAlzado.Height - 18
+                g.DrawString(pie1, fontPie, brTxtGris, 6, y2 - 16)
+                g.DrawString(pie2, fontPie, brTxtGris, 6, y2)
             End Using
         End Using
     End Sub

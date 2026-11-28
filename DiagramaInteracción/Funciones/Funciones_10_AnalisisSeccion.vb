@@ -926,7 +926,9 @@ Public Module Funciones_10_AnalisisSeccion
             Dim p_bar = bar.Coordenada_X * sinT + bar.Coordenada_Y * cosT
             Dim d_bar = projMax - p_bar
             Dim eps_s = If(c > 0.0001F, kappa * (c - d_bar), 0)
-            Dim f_steel = Math.Max(-fy, Math.Min(fy, Es * eps_s))
+            ' fy propio de la barra (malla 490 MPa); Fy = 0 → el fy general, como siempre.
+            Dim fyB = bar.FyEfectivo(fy)
+            Dim f_steel = Math.Max(-fyB, Math.Min(fyB, Es * eps_s))
             ' Descuento de concreto en zona de la barra (si está en compresión)
             Dim eps_c_bar = If(d_bar >= 0 AndAlso d_bar <= c AndAlso c > 0.0001F, kappa * (c - d_bar), 0)
             Dim sig_c_bar = SigNoCon(Math.Max(0, eps_c_bar), fc, 0.002F, 0.003F)

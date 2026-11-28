@@ -24,6 +24,10 @@ Public Class Muro
 
     Public Coor_X As Single
     Public Coor_Y As Single
+    ' AxisAngle de ETABS (°, eje local a lo largo del muro): ubica los extremos I/D en planta.
+    ' NaN = desconocido (proyecto anterior a 2026-11-28). El constructor de deserialización
+    ' corre este inicializador, así que los .esm viejos quedan en NaN.
+    Public AxisAngle As Double = Double.NaN
 
     Public LV_EB_I_Col_Esp As Single
     Public LV_EB_I_Col_NoEsp As Single

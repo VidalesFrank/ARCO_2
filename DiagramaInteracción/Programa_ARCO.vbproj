@@ -794,6 +794,12 @@
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Seccion.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Detallado.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Evaluador.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Proyecto.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Desplazamientos.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Reporte.vb" />
+    <Compile Include="Formularios\06_Muros\MurosAlturaService.vb" />
+    <Compile Include="Formularios\06_Muros\MurosEBPlantaService.vb" />
+    <Compile Include="Formularios\06_Muros\MurosResultadosExcelService.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Tema.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Diagramas.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Paneles.vb" />

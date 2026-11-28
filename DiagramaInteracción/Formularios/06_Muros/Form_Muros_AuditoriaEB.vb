@@ -233,14 +233,28 @@ Public Class Form_Muros_AuditoriaEB
             _cbMuro.Items.Add(m.Name)
         Next
 
-        Dim idx As Integer = -1
-        If Not String.IsNullOrEmpty(MuroPreseleccionado) Then
-            idx = _cbMuro.Items.IndexOf(MuroPreseleccionado)
-        End If
+        Dim idx As Integer = IndiceDe(MuroPreseleccionado)
         If idx < 0 Then idx = 0
         _cbMuro.SelectedIndex = idx
 
         ActualizarParams()
+    End Sub
+
+    ''' <summary>Índice en el combo del muro por Name o, si no, por Label (Resultados usa Label). −1 si no está.</summary>
+    Private Function IndiceDe(nombreOEtiqueta As String) As Integer
+        If String.IsNullOrEmpty(nombreOEtiqueta) Then Return -1
+        Dim idx = _cbMuro.Items.IndexOf(nombreOEtiqueta)
+        If idx >= 0 Then Return idx
+        Dim m = proyecto?.Elementos?.Muros?.Lista_Muros?.FirstOrDefault(Function(x) x IsNot Nothing AndAlso x.Label = nombreOEtiqueta)
+        Return If(m Is Nothing, -1, _cbMuro.Items.IndexOf(m.Name))
+    End Function
+
+    ''' <summary>Muestra otro muro sin cerrar la ventana (la auditoría es no modal y sigue a Resultados).</summary>
+    Public Sub MostrarMuro(nombreOEtiqueta As String)
+        MuroPreseleccionado = nombreOEtiqueta
+        If _cbMuro Is Nothing OrElse _cbMuro.Items.Count = 0 Then Return
+        Dim idx = IndiceDe(nombreOEtiqueta)
+        If idx >= 0 AndAlso idx <> _cbMuro.SelectedIndex Then _cbMuro.SelectedIndex = idx
     End Sub
 
     Private Sub ActualizarParams()

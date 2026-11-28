@@ -662,8 +662,8 @@ Namespace LaboratorioEB
             Dim m = Evaluacion.Muro, nv = m.Niveles(i), rn = Evaluacion.Metodo.Niveles(i), rA = Evaluacion.Normativo.Niveles(i)
             Dim filas As New List(Of Tuple(Of String, String, Color))
             Dim pd = Evaluacion.PhiDesplazamientos
-            filas.Add(Tuple.Create("Pu", $"{Evaluacion.Pu(i):F0} kN", Tema.TextoSec))
-            filas.Add(Tuple.Create("u", $"{nv.U * 1000:F1} mm", Tema.Desplaz))
+            filas.Add(Tuple.Create("Pu", DibujoLab.F(Evaluacion.Pu(i), 0) & " kN", Tema.TextoSec))
+            filas.Add(Tuple.Create("u", If(Double.IsNaN(nv.U), "sin dato", $"{nv.U * 1000:F1} mm"), Tema.Desplaz))
             If pd IsNot Nothing AndAlso Not Double.IsNaN(pd(i)) Then filas.Add(Tuple.Create("φ (D)", $"{pd(i) * 1000:F3} ×10⁻³/m", Tema.MetodoColor("D")))
             If rn.NombreMagnitud <> "" AndAlso Not Double.IsNaN(rn.Magnitud) Then filas.Add(Tuple.Create(rn.NombreMagnitud & " (" & Evaluacion.Metodo.Id & ")", Magnitud(rn), Tema.Curv))
             filas.Add(Tuple.Create("Cnom", $"{DibujoLab.F(nv.Cnom, 3)} m", Tema.CNom))

@@ -1,4 +1,4 @@
-''' <summary>
+﻿''' <summary>
 ''' Formulario de ayuda: muestra las tablas de Excel requeridas para importar desde ETABS
 ''' en cada módulo de la aplicación. Soporta ETABS E17 y E23.
 ''' Uso: Form_AyudaImportacion.MostrarModulo("Vigas")
@@ -48,7 +48,8 @@ Public Class Form_AyudaImportacion
             "Muros", New List(Of InfoTabla) From {
                 New InfoTabla("Diseño muros", "Resultados de diseño Pier/Muro", "Shear Wall Pier Summary", "Pier Dgn Sum"),
                 New InfoTabla("Propiedades sección", "Geometría de la sección del muro", "Pier Section Properties", "Pier Section Properties"),
-                New InfoTabla("Fuerzas Pier", "Fuerzas internas (P, V2, M3)", "Pier Forces", "Pier Forces")
+                New InfoTabla("Fuerzas Pier", "Fuerzas internas (P, V2, M3)", "Pier Forces", "Pier Forces"),
+                New InfoTabla("Desplazamientos de piso", "Para el laboratorio de elementos de borde: de ellos se calculan las derivas y curvaturas por muro. Se lee del mismo Excel de Pier Forces o desde el laboratorio", "Story Max/Avg Displacements", "Story Max Over Avg Displacements", False)
             }
         },
         {

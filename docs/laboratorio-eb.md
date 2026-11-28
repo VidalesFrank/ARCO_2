@@ -1,4 +1,4 @@
-# Laboratorio de elementos de borde — modo experimental
+﻿# Laboratorio de elementos de borde — modo experimental
 
 **Estado:** etapas 1–3 completas y etapa 4 en primera versión: **Muros → "Laboratorio EB (experimental)"**, con el muro de referencia.
 **Alcance:** herramienta de estudio. **No** alimenta el diseño de muros, **no** escribe en el
@@ -216,7 +216,18 @@ hipótesis, advertencias, parámetros y, por nivel: magnitud, Clim (∞ / NaN), 
 Sin C no hay índice (gris): nunca se inventa.
 
 Pendiente en el motor (etapa 5):
-- `MuroLabFactory` desde `Muro` + desplazamientos importados, con chequeo de continuidad.
+- ✔ `MuroLabFactory` (`LabEB_Proyecto.vb`) desde el `Muro`: nivel = sección por `Coor_Z_Bot` (z desde la base),
+  sección del DI de cada piso (`RefuerzoParaDI`, malla incluida), **Pu = Pu gobernante del c de ARCO**
+  (`CalcularC_SeccionPorDireccion`: el Cnom del laboratorio coincide con el c de ARCO), δu = `D_Techo_X/Y`,
+  pisos sin desplazamiento (NaN: D y E no evaluables, F solo con δu), Mu/Vu de la base para la extensión.
+  ✔ Desplazamientos por piso (`LabEB_Desplazamientos.vb`, `DesplazamientosLab`): Story Drifts (se integra con
+  las alturas del muro), Diaphragm Center Of Mass Displacements (UX/UY) o Story Max Over Avg (Maximum), E17/E23
+  por encabezado; traslado por **nombre de piso**, perfil **relativo a la base del muro**, sin inventar pisos
+  faltantes. Se pide la hoja de **desplazamientos** (las derivas se calculan de ella); se guarda en el proyecto
+  (`TablasEtabs.TablaDesplazPiso`): la toma la importación de Pier Forces si viene en el mismo Excel y, si falta,
+  el laboratorio la solicita al abrir. Story Drifts del proyecto queda como respaldo, solo en la sesión. Modos: solo δ en cubierta / forma de ETABS escalada a δ / valores de ETABS. Caso por defecto = el de
+  mayor u en la cubierta. Story Drifts = máximo del piso (envolvente superior), diafragma = sin torsión.
+  Falta: chequeo de continuidad (cambios de lw/tw/f'c).
 - Respeto de `RefuerzoSimple.Fy` en Cdemanda.
 - Evaluación por borde y por sentido (izquierdo / derecho × sismo + / −).
 - Combinación modal de curvaturas.
@@ -271,7 +282,7 @@ siempre con que B–F no reducen ni sustituyen el requisito normativo. Exporta P
 | 2 | Fundamentación + casos manuales | ✔ §3–4 |
 | 3 | Motor + pruebas (A–G, sección, detallado) | ✔ base (23 pruebas) |
 | 4 | Espacio de trabajo con el muro de referencia (`Form_LaboratorioEB`, `EvaluadorLabEB`) | ✔ v2: interfaz propia nítida (DPI por ventana), comparar métodos, sección con ε, lectura para decidir, KPI, tema claro/oscuro. Falta: reporte |
-| 5 | Importación de desplazamientos + `MuroLabFactory` desde el proyecto | |
+| 5 | Importación de desplazamientos + `MuroLabFactory` desde el proyecto | ✔ fábrica + selector de muro, lectura "ARCO hoy" frente al método A, desplazamientos por piso de ETABS (15 pruebas) |
 | 6 | Benchmark ETABS (C Depth, C Limit, r_ETABS = lw/(600·Clim)) | |
 | 7 | M-φ completo por nivel / OpenSeesPy | |
 

@@ -19,7 +19,15 @@ Public Class Form_LaboratorioEB
     Inherits Form
 
     Private ReadOnly _metodos As List(Of IMetodoEB) = CatalogoMetodosEB.Todos()
-    Private ReadOnly _evaluador As EvaluadorLabEB
+    Private _evaluador As EvaluadorLabEB
+    Private ReadOnly _proyecto As Proyecto
+    Private ReadOnly _candidatos As New List(Of Muro)
+    Private _mp As MuroProyectoLab                      ' Nothing = muro de referencia
+    Private _cmbMuro As ComboBox, _nota As Label
+    Private ReadOnly _tablas As New List(Of TablaDesplazLab)                 ' tablas ETABS por piso (en memoria, no van al .esm)
+    Private ReadOnly _opcCaso As New List(Of Tuple(Of TablaDesplazLab, String))
+    Private _cmbDesplaz As ComboBox, _cmbCaso As ComboBox, _btnImportar As Button
+    Private _perfilAvisos As New List(Of String), _uEtabsTop As Double = Double.NaN, _fuenteU As String = ""
     Private ReadOnly _esc As Single
     Private _tema As TemaLab = TemaLab.Oscuro()
     Private _ev As EvaluacionLabEB
@@ -35,7 +43,7 @@ Public Class Form_LaboratorioEB
     Private _cmbMetodo As ComboBox, _cmbBase As ComboBox, _cmbForma As ComboBox, _cmbModelo As ComboBox
     Private _numDelta As NumericUpDown, _numEps As NumericUpDown, _numLpLw As NumericUpDown
     Private _numFrac As NumericUpDown, _numDerMin As NumericUpDown, _numUmbral As NumericUpDown, _numPu As NumericUpDown
-    Private _chkComparar As CheckBox, _btnTema As Button, _btnImagen As Button, _btnRestaurar As Button
+    Private _chkComparar As CheckBox, _btnTema As Button, _btnImagen As Button, _btnRestaurar As Button, _btnReporte As Button
     Private _btnLectura As Button, _btnDetalle As Button
     Private _kpis As LabEBKpis
     Private _diag As LabEBDiagramas
@@ -46,18 +54,40 @@ Public Class Form_LaboratorioEB
     Private ReadOnly _colores As New List(Of Control)     ' controles WinForms que se repintan al cambiar de tema
 
     ''' <summary>Abre el laboratorio nítido en pantallas escaladas (per-monitor v2 solo para esta ventana).</summary>
-    Public Shared Sub Abrir(owner As IWin32Window)
+    Public Shared Sub Abrir(owner As IWin32Window, Optional proyecto As Proyecto = Nothing, Optional muroLabel As String = Nothing)
         Dim anterior = DpiLab.Activar()
         Try
-            Dim f As New Form_LaboratorioEB()
+            Dim f As New Form_LaboratorioEB(proyecto)
             f.Show(owner)
+            If Not String.IsNullOrWhiteSpace(muroLabel) Then f.SeleccionarMuro(muroLabel)
         Finally
             DpiLab.Restaurar(anterior)
         End Try
     End Sub
 
     Public Sub New()
+        Me.New(Nothing)
+    End Sub
+
+    ''' <summary>Elige un muro del proyecto por su etiqueta (si es candidato del laboratorio). False si no está.</summary>
+    Public Function SeleccionarMuro(label As String) As Boolean
+        If _candidatos Is Nothing OrElse _cmbMuro Is Nothing Then Return False
+        Dim idx = _candidatos.FindIndex(Function(m) String.Equals(m.Label, label, StringComparison.OrdinalIgnoreCase))
+        If idx < 0 Then Return False
+        _cmbMuro.SelectedIndex = idx + 1
+        Return True
+    End Function
+
+    ''' <param name="proyecto">Si viene, se pueden estudiar sus muros (solo lectura); si no, solo el de referencia.</param>
+    Public Sub New(proyecto As Proyecto)
         _esc = Math.Max(1.0F, DpiLab.EscalaActual())
+        _proyecto = proyecto
+        If proyecto IsNot Nothing AndAlso proyecto.Elementos IsNot Nothing Then _candidatos = MuroLabFactory.Candidatos(proyecto.Elementos.Muros)
+        Try
+            _tablas.AddRange(DesplazamientosLab.DesdeProyecto(proyecto))
+        Catch ex As Exception
+            Logger.Warning("Form_LaboratorioEB", "Tablas de piso del proyecto no legibles: " & ex.Message)
+        End Try
         _evaluador = New EvaluadorLabEB(ReferenciaLabEB.Muro(), ReferenciaLabEB.Seccion())
         AutoScaleMode = AutoScaleMode.None
         Text = "ARCO · Laboratorio de elementos de borde — EXPERIMENTAL"
@@ -80,6 +110,7 @@ Public Class Form_LaboratorioEB
         AddHandler Shown, Sub()
                               _split.SplitterDistance = CInt(_split.Height * 0.57)
                               Recalcular()
+                              BeginInvoke(New Action(AddressOf SolicitarDesplazamientos))
                           End Sub
     End Sub
 
@@ -98,7 +129,12 @@ Public Class Form_LaboratorioEB
         ' Encabezado
         _encabezado = New Panel With {.Dock = DockStyle.Top, .Height = S(58)}
         AddHandler _encabezado.Paint, AddressOf PintarEncabezado
-        _cmbMetodo = New ComboBox With {.DropDownStyle = ComboBoxStyle.DropDownList, .FlatStyle = FlatStyle.Flat, .Width = S(380), .Font = Fnt(10.0F)}
+        _cmbMuro = New ComboBox With {.DropDownStyle = ComboBoxStyle.DropDownList, .FlatStyle = FlatStyle.Flat, .Width = S(230), .Font = Fnt(10.0F), .MaxDropDownItems = 20}
+        _cmbMuro.Items.Add("Muro de referencia")
+        For Each m In _candidatos : _cmbMuro.Items.Add($"{m.Label}  ·  {m.Direccion}  ·  {m.Lista_Secciones.Count} pisos") : Next
+        _cmbMuro.SelectedIndex = 0
+        AddHandler _cmbMuro.SelectedIndexChanged, Sub() CambiarMuro()
+        _cmbMetodo = New ComboBox With {.DropDownStyle = ComboBoxStyle.DropDownList, .FlatStyle = FlatStyle.Flat, .Width = S(330), .Font = Fnt(10.0F)}
         For Each m In _metodos : _cmbMetodo.Items.Add($"{m.Id} — {m.Nombre}") : Next
         _cmbMetodo.SelectedIndex = 0
         AddHandler _cmbMetodo.SelectedIndexChanged, Sub() Recalcular(False)
@@ -117,10 +153,12 @@ Public Class Form_LaboratorioEB
                                    End Sub
         _btnImagen = BotonPlano("Exportar imagen", S(130))
         AddHandler _btnImagen.Click, Sub() ExportarImagen()
-        _encabezado.Controls.AddRange(New Control() {_cmbMetodo, _chkComparar, _btnTema, _btnImagen})
+        _btnReporte = BotonPlano("Exportar reporte", S(140))
+        AddHandler _btnReporte.Click, Sub() ExportarReporte()
+        _encabezado.Controls.AddRange(New Control() {_cmbMuro, _cmbMetodo, _chkComparar, _btnTema, _btnImagen, _btnReporte})
         AddHandler _encabezado.Resize, Sub() UbicarEncabezado()
 
-        _aviso = New Label With {.Dock = DockStyle.Top, .Height = S(24), .TextAlign = ContentAlignment.MiddleCenter, .Font = Fnt(8.5F, FontStyle.Bold),
+        _aviso = New Label With {.Dock = DockStyle.Fill, .AutoSize = False, .AutoEllipsis = True, .TextAlign = ContentAlignment.MiddleCenter, .Font = Fnt(8.5F, FontStyle.Bold),
             .Text = "MODO EXPERIMENTAL  ·  herramienta de estudio, solo lectura  ·  no modifica el proyecto ni el diseño de muros  ·  muro de referencia (docs/laboratorio-eb.md)"}
 
         _kpis = New LabEBKpis With {.Dock = DockStyle.Top, .Height = S(86), .Escala = _esc}
@@ -130,8 +168,7 @@ Public Class Form_LaboratorioEB
         _diag = New LabEBDiagramas With {.Dock = DockStyle.Fill, .Escala = _esc}
         AddHandler _diag.NivelClic, Sub(i) Seleccionar(i)
         AddHandler _diag.NivelHover, Sub(i)
-                                         _seccion.Nivel = If(i >= 0, i, _nivelSel)
-                                         _seccion.Invalidate()
+                                         MostrarSeccion(If(i >= 0, i, _nivelSel))
                                      End Sub
 
         _split = New SplitContainer With {.Dock = DockStyle.Fill, .Orientation = Orientation.Horizontal, .SplitterWidth = S(6), .FixedPanel = FixedPanel.None}
@@ -178,7 +215,10 @@ Public Class Form_LaboratorioEB
         Controls.Add(_split)
         Controls.Add(_panelPar)
         Controls.Add(_kpis)
-        Controls.Add(_aviso)
+        ' Alto fijo: un Label con Dock = Top se reajusta solo cada vez que cambia el texto.
+        Dim marcoAviso As New Panel With {.Dock = DockStyle.Top, .Height = S(24)}
+        marcoAviso.Controls.Add(_aviso)
+        Controls.Add(marcoAviso)
         Controls.Add(_encabezado)
         UbicarEncabezado()
     End Sub
@@ -193,10 +233,12 @@ Public Class Form_LaboratorioEB
     Private Sub UbicarEncabezado()
         If _encabezado Is Nothing Then Return
         Dim y = (_encabezado.Height - S(30)) \ 2
-        _cmbMetodo.Location = New Point(S(330), y + S(2))
+        _cmbMuro.Location = New Point(S(330), y + S(2))
+        _cmbMetodo.Location = New Point(_cmbMuro.Right + S(10), y + S(2))
         _chkComparar.Location = New Point(_cmbMetodo.Right + S(14), y)
         _btnImagen.Location = New Point(_encabezado.Width - _btnImagen.Width - S(14), y)
-        _btnTema.Location = New Point(_btnImagen.Left - _btnTema.Width - S(8), y)
+        _btnReporte.Location = New Point(_btnImagen.Left - _btnReporte.Width - S(8), y)
+        _btnTema.Location = New Point(_btnReporte.Left - _btnTema.Width - S(8), y)
     End Sub
 
     Private Sub PintarEncabezado(sender As Object, e As PaintEventArgs)
@@ -270,6 +312,14 @@ Public Class Form_LaboratorioEB
         Seccion("Demanda")
         _numDelta = Num("δ techo objetivo [m]", 0.285D, 0D, 2D, 4, 0.005D)
         _numPu = Num("Pu en la base [kN]", 3000D, 0D, 30000D, 0, 250D)
+        _cmbDesplaz = Cmb("Desplazamientos de piso", {"Solo δ en la cubierta", "ETABS: forma escalada a δ", "ETABS: valores directos"}, 0)
+        _cmbCaso = Cmb("Tabla y caso de ETABS", {"(sin tabla)"}, 0)
+        _btnImportar = BotonPlano("Cargar desplazamientos ETABS…", S(226))
+        _btnImportar.Location = New Point(S(14), y)
+        AddHandler _btnImportar.Click, Sub() ImportarTabla()
+        p.Controls.Add(_btnImportar)
+        y += S(40)
+        _cmbDesplaz.Enabled = False : _cmbCaso.Enabled = False : _btnImportar.Enabled = False
         Seccion("Criterios")
         _numEps = Num("εc,lim", 0.003D, 0.001D, 0.05D, 4, 0.0005D)
         _numDerMin = Num("δu/hw mínimo", 0.007D, 0D, 0.02D, 4, 0.0005D)
@@ -287,13 +337,215 @@ Public Class Form_LaboratorioEB
         AddHandler _btnRestaurar.Click, Sub() Restaurar()
         p.Controls.Add(_btnRestaurar)
         y += S(50)
-        Dim nota As New Label With {.Location = New Point(S(14), y), .Size = New Size(S(226), S(210)), .Font = Fnt(8.0F), .Tag = "tenue",
-            .Text = "Muro de referencia: 0.25 × 4.00 m, f'c 28 MPa, fy 420 MPa; bordes 3 pares #6, alma #4 @ 0.25 m en 2 cortinas. 10 pisos de 3 m." & vbCrLf & vbCrLf &
-                    "La forma deformada es la del caso B del documento; δ objetivo la escala." & vbCrLf & vbCrLf &
-                    "Pase el cursor por los diagramas: la sección de abajo muestra ese nivel. Clic para fijarlo."}
-        p.Controls.Add(nota) : _colores.Add(nota)
+        _nota = New Label With {.Location = New Point(S(14), y), .Size = New Size(S(226), S(300)), .Font = Fnt(8.0F), .Tag = "tenue", .Text = NotaReferencia}
+        p.Controls.Add(_nota) : _colores.Add(_nota)
         Return p
     End Function
+
+    Private Const NotaReferencia As String =
+        "Muro de referencia: 0.25 × 4.00 m, f'c 28 MPa, fy 420 MPa; bordes 3 pares #6, alma #4 @ 0.25 m en 2 cortinas. 10 pisos de 3 m." & vbCrLf & vbCrLf &
+        "La forma deformada es la del caso B del documento; δ objetivo la escala." & vbCrLf & vbCrLf &
+        "Pase el cursor por los diagramas: la sección de abajo muestra ese nivel. Clic para fijarlo."
+
+    ''' <summary>Cambia entre el muro de referencia y un muro del proyecto (que se lee, nunca se escribe).</summary>
+    Private Sub CambiarMuro()
+        Try
+            Cursor = Cursors.WaitCursor
+            _cargando = True
+            Dim k = _cmbMuro.SelectedIndex
+            If k <= 0 OrElse _proyecto Is Nothing Then
+                _mp = Nothing
+                _evaluador = New EvaluadorLabEB(ReferenciaLabEB.Muro(), ReferenciaLabEB.Seccion())
+                _numDelta.Value = 0.285D : _numDerMin.Value = 0.007D
+                _numPu.Enabled = True
+                _nota.Text = NotaReferencia
+                _cmbDesplaz.SelectedIndex = 0 : _cmbDesplaz.Enabled = False : _cmbCaso.Enabled = False : _btnImportar.Enabled = False
+                _numDelta.Enabled = True
+                _aviso.Text = "MODO EXPERIMENTAL  ·  herramienta de estudio, solo lectura  ·  no modifica el proyecto ni el diseño de muros  ·  muro de referencia (docs/laboratorio-eb.md)"
+            Else
+                _mp = MuroLabFactory.Crear(_candidatos(k - 1), _proyecto.Elementos.Muros, _proyecto.ParametrosSismicos.NDE)
+                _evaluador = MuroLabFactory.Evaluador(_mp)
+                If Not Double.IsNaN(_mp.DeltaU) Then _numDelta.Value = CDec(Math.Min(CDbl(_numDelta.Maximum), Math.Round(_mp.DeltaU, 4)))
+                _numDerMin.Value = CDec(_mp.DerivaMinima)
+                _numPu.Enabled = False
+                _btnImportar.Enabled = True
+                RefrescarCasos()
+                Dim s0 = _mp.Secciones(0)
+                _nota.Text = $"Muro {_mp.Etiqueta} ({_mp.Direccion}) del proyecto, leído sin modificarlo." & vbCrLf &
+                             $"Base: {s0.Tw:F2} × {s0.Lw:F2} m, f'c {s0.Fc:F0} MPa, {s0.Barras.Count} barras (DI, malla incluida)." & vbCrLf & vbCrLf &
+                             "Pu por piso = Pu gobernante del c de ARCO (sismo en la dirección del muro). δ objetivo = δu de Opciones" &
+                             If(_mp.DuAmplificado, " (marcado como ya amplificado)", " (ARCO lo usa tal como está escrito)") & "." & vbCrLf & vbCrLf &
+                             String.Join(vbCrLf, _mp.Avisos.Select(Function(a) "⚠ " & a))
+                _aviso.Text = $"MODO EXPERIMENTAL  ·  muro {_mp.Etiqueta} del proyecto  ·  solo lectura: no cambia el refuerzo, el .esm ni el diseño"
+            End If
+            _nivelSel = 0
+            _cargando = False
+            _todos = Nothing
+            Recalcular()
+        Catch ex As Exception
+            _cargando = False
+            Logger.Error(ex, "Form_LaboratorioEB.CambiarMuro")
+            MessageBox.Show(Me, "No se pudo preparar el muro: " & ex.Message, "Laboratorio EB", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        Finally
+            Cursor = Cursors.Default
+        End Try
+    End Sub
+
+    Private ReadOnly Property DirMuro As String
+        Get
+            Return If(_mp IsNot Nothing AndAlso _mp.Direccion = eNumeradores.eDireccion.Y, "Y", "X")
+        End Get
+    End Property
+
+    ''' <summary>Llena "Tabla y caso" con los casos de cada tabla en la dirección del muro; propone el que gobierna.</summary>
+    Private Sub RefrescarCasos()
+        Dim antes = _cargando
+        _cargando = True
+        Try
+            _opcCaso.Clear() : _cmbCaso.Items.Clear()
+            Dim sel = -1, uMax = Double.NegativeInfinity
+            If _mp IsNot Nothing Then
+                For Each t In _tablas
+                    For Each c In t.Casos(DirMuro)
+                        Dim u = DesplazamientosLab.Perfil(t, c, DirMuro, _mp.Pisos, _mp.Alturas)
+                        Dim top = u(u.Length - 1)
+                        _opcCaso.Add(Tuple.Create(t, c))
+                        _cmbCaso.Items.Add($"{t.Hoja} · {c}" & If(Double.IsNaN(top), "  (sin dato)", $"  ·  {top * 1000:F0} mm"))
+                        ' Se propone el caso que gobierna, en la tabla de desplazamientos si la hay (Story Drifts es respaldo).
+                        Dim puntaje = If(t.Magnitud = MagnitudTablaDesplaz.Desplazamiento, 1.0E+6, 0.0) + If(Double.IsNaN(top), Double.NegativeInfinity, top)
+                        If puntaje > uMax Then uMax = puntaje : sel = _opcCaso.Count - 1
+                    Next
+                Next
+            End If
+            If _opcCaso.Count = 0 Then
+                _cmbCaso.Items.Add(If(_tablas.Count = 0, "(sin tabla: cargue los desplazamientos)", $"(sin casos en {DirMuro})"))
+                _cmbCaso.SelectedIndex = 0
+                _cmbDesplaz.SelectedIndex = 0
+            Else
+                _cmbCaso.SelectedIndex = Math.Max(0, sel)
+                If _cmbDesplaz.SelectedIndex = 0 AndAlso sel >= 0 Then _cmbDesplaz.SelectedIndex = 1
+            End If
+            _cmbCaso.Enabled = _opcCaso.Count > 0
+            _cmbDesplaz.Enabled = _opcCaso.Count > 0
+        Finally
+            _cargando = antes
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' Si el proyecto tiene muros pero no la hoja de desplazamientos de piso, se pide una vez.
+    ''' Es la hoja que sirve: las derivas se calculan de ella dentro del laboratorio.
+    ''' </summary>
+    Private Sub SolicitarDesplazamientos()
+        If _proyecto Is Nothing OrElse _candidatos.Count = 0 OrElse DesplazamientosLab.ProyectoTieneDesplazamientos(_proyecto) Then Return
+        Dim r = MessageBox.Show(Me,
+            "Este proyecto no tiene los desplazamientos de piso de ETABS." & vbCrLf & vbCrLf &
+            "Con ellos el laboratorio calcula las derivas y las curvaturas de cada muro (métodos B a F)." & vbCrLf &
+            "Sin ellos solo se usa el δu de la cubierta que está en Opciones." & vbCrLf & vbCrLf &
+            "Hoja que se necesita (Excel exportado de ETABS):" & vbCrLf &
+            "   • Story Max Over Avg Displacements   (o bien Diaphragm Center Of Mass Displacements)" & vbCrLf & vbCrLf &
+            "Se guarda en el proyecto: no se vuelve a pedir después de guardar el .esm." & vbCrLf & vbCrLf &
+            "¿Cargarla ahora?",
+            "Laboratorio EB · desplazamientos de piso", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+        If r = DialogResult.Yes Then ImportarTabla()
+    End Sub
+
+    ''' <summary>
+    ''' Lee del Excel de ETABS las tablas por piso. La de desplazamientos se guarda en el proyecto
+    ''' (dato de entrada, como Pier Forces); Story Drifts solo se usa en esta sesión.
+    ''' </summary>
+    Private Sub ImportarTabla()
+        Using dlg As New OpenFileDialog With {.Title = "Excel de ETABS con Story Max Over Avg Displacements",
+                                               .Filter = "Archivos Excel (*.xls;*.xlsx)|*.xls;*.xlsx|Todos los archivos (*.*)|*.*"}
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            Try
+                Cursor = Cursors.WaitCursor
+                Dim nuevas = DesplazamientosLab.LeerExcel(dlg.FileName)
+                If nuevas.Count = 0 Then
+                    MessageBox.Show(Me, "El archivo no tiene una tabla reconocible. Exporte desde ETABS la hoja Story Max Over Avg Displacements " &
+                                    "(o Diaphragm Center Of Mass Displacements).", "Laboratorio EB", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                    Return
+                End If
+                Dim pref = DesplazamientosLab.Preferida(nuevas)
+                Dim guardada As String = Nothing
+                If pref IsNot Nothing AndAlso DesplazamientosLab.GuardarEnProyecto(_proyecto, pref, pref.Hoja) Then
+                    guardada = pref.Hoja
+                    _tablas.RemoveAll(Function(x) x.DelProyecto AndAlso x.Magnitud = MagnitudTablaDesplaz.Desplazamiento)
+                End If
+                Dim archivo = IO.Path.GetFileNameWithoutExtension(dlg.FileName)
+                For Each t In nuevas
+                    If t Is pref AndAlso guardada IsNot Nothing Then
+                        t.Hoja = $"{t.Hoja} (proyecto)" : t.DelProyecto = True
+                    Else
+                        t.Hoja = $"{t.Hoja} ({archivo})"
+                    End If
+                    Dim nombre = t.Hoja
+                    _tablas.RemoveAll(Function(x) x.Hoja = nombre)
+                    _tablas.Add(t)
+                Next
+                _cmbDesplaz.SelectedIndex = 0           ' que RefrescarCasos proponga la forma escalada
+                RefrescarCasos()
+                _todos = Nothing
+                Recalcular()
+                Cursor = Cursors.Default
+                If guardada IsNot Nothing Then
+                    MessageBox.Show(Me, $"Se cargó la hoja {guardada} en el proyecto." & vbCrLf & "Guarde el proyecto (.esm) para conservarla.",
+                                    "Laboratorio EB", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                ElseIf pref Is Nothing Then
+                    MessageBox.Show(Me, "El archivo solo trae Story Drifts: se usa en esta sesión, pero es la deriva máxima del piso, no la del muro." & vbCrLf &
+                                    "La hoja que sirve es Story Max Over Avg Displacements; las derivas se calculan de ella.",
+                                    "Laboratorio EB", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                End If
+            Catch ex As Exception
+                Logger.Error(ex, "Form_LaboratorioEB.ImportarTabla", dlg.FileName)
+                MessageBox.Show(Me, "No se pudo leer el archivo: " & ex.Message, "Laboratorio EB", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Finally
+                Cursor = Cursors.Default
+            End Try
+        End Using
+    End Sub
+
+    ''' <summary>
+    ''' Desplazamientos de un muro del proyecto según el modo elegido:
+    ''' 0 = solo δ en la cubierta (pisos sin dato); 1 = forma de ETABS escalada al δ objetivo;
+    ''' 2 = valores de ETABS tal como vienen (δ objetivo = el de ETABS en la cubierta).
+    ''' </summary>
+    Private Sub AplicarDesplazamientosProyecto()
+        Dim niv = _evaluador.Muro.Niveles
+        _perfilAvisos = New List(Of String) : _uEtabsTop = Double.NaN : _fuenteU = ""
+        For Each nv In niv : nv.U = Double.NaN : Next
+        Dim modo = _cmbDesplaz.SelectedIndex
+        Dim k = _cmbCaso.SelectedIndex
+        Dim u As Double() = Nothing
+        If modo > 0 AndAlso k >= 0 AndAlso k < _opcCaso.Count Then
+            Dim o = _opcCaso(k)
+            u = DesplazamientosLab.Perfil(o.Item1, o.Item2, DirMuro, _mp.Pisos, _mp.Alturas, _perfilAvisos)
+            _uEtabsTop = u(u.Length - 1)
+            _fuenteU = $"{o.Item1.Hoja}, caso {o.Item2} ({o.Item1.Descripcion})"
+            If Double.IsNaN(_uEtabsTop) OrElse _uEtabsTop <= 0 Then u = Nothing
+        End If
+        _numDelta.Enabled = (modo <> 2 OrElse u Is Nothing)
+        If u Is Nothing Then
+            niv.Last().U = If(_numDelta.Value > 0, CDbl(_numDelta.Value), Double.NaN)
+        ElseIf modo = 1 Then
+            Dim esc = CDbl(_numDelta.Value) / _uEtabsTop
+            For i = 0 To niv.Count - 1 : niv(i).U = u(i) * esc : Next
+        Else
+            For i = 0 To niv.Count - 1 : niv(i).U = u(i) : Next
+            _p.DeltaObjetivo = _uEtabsTop
+            Dim antes = _cargando
+            _cargando = True
+            _numDelta.Value = CDec(Math.Min(CDbl(_numDelta.Maximum), Math.Round(_uEtabsTop, 4)))
+            _cargando = antes
+        End If
+        If Double.IsNaN(niv.Last().U) OrElse niv.Last().U <= 0 Then _p.DeltaObjetivo = Double.NaN
+    End Sub
+
+    Private Sub MostrarSeccion(i As Integer)
+        _seccion.Nivel = i
+        _seccion.Seccion = _evaluador.SeccionDeNivel(Math.Max(0, i))
+        _seccion.Invalidate()
+    End Sub
 
     Private Sub Restaurar()
         _cargando = True
@@ -458,19 +710,24 @@ Public Class Form_LaboratorioEB
             Cursor = Cursors.WaitCursor
             If parametrosCambiaron OrElse _todos Is Nothing Then
                 _p = Parametros()
-                ' El δ objetivo escala los desplazamientos de referencia (misma forma deformada).
-                Dim esc = CDbl(_numDelta.Value) / ReferenciaLabEB.Desplazamientos.Last()
-                For i = 0 To _evaluador.Muro.Niveles.Count - 1
-                    _evaluador.Muro.Niveles(i).U = ReferenciaLabEB.Desplazamientos(i) * esc
-                Next
-                _evaluador.PuBase = CDbl(_numPu.Value)
+                If _mp Is Nothing Then
+                    ' El δ objetivo escala los desplazamientos de referencia (misma forma deformada).
+                    Dim esc = CDbl(_numDelta.Value) / ReferenciaLabEB.Desplazamientos.Last()
+                    For i = 0 To _evaluador.Muro.Niveles.Count - 1
+                        _evaluador.Muro.Niveles(i).U = ReferenciaLabEB.Desplazamientos(i) * esc
+                    Next
+                    _evaluador.PuBase = CDbl(_numPu.Value)
+                Else
+                    AplicarDesplazamientosProyecto()
+                End If
                 _evaluador.Modelo = If(_cmbModelo.SelectedIndex = 0, ModeloConcretoDemanda.PopovicsSinConfinar, ModeloConcretoDemanda.NoConfinadoParabolico)
                 _evaluador.FormaPlastica = If(_cmbForma.SelectedIndex = 0, FormaCurvaturaPlastica.Triangular, FormaCurvaturaPlastica.Uniforme)
                 _todos = _evaluador.EvaluarTodos(_p)
             End If
             _ev = _todos(_metodos(_cmbMetodo.SelectedIndex).Id)
             _diag.Evaluacion = _ev : _diag.Todos = _todos : _diag.Parametros = _p : _diag.NivelSeleccionado = _nivelSel
-            _seccion.Evaluacion = _ev : _seccion.Seccion = _evaluador.Seccion : _seccion.Nivel = _nivelSel : _seccion.EpsLim = _p.EpsLim
+            _seccion.Evaluacion = _ev : _seccion.EpsLim = _p.EpsLim
+            MostrarSeccion(_nivelSel)
             ActualizarKpis()
             LlenarTabla()
             LlenarTexto()
@@ -489,7 +746,7 @@ Public Class Form_LaboratorioEB
         If _ev Is Nothing OrElse i < 0 OrElse i >= _ev.Muro.Niveles.Count Then Return
         _nivelSel = i
         _diag.NivelSeleccionado = i : _diag.Invalidate()
-        _seccion.Nivel = i : _seccion.Invalidate()
+        MostrarSeccion(i)
         If moverTabla Then
             _cargando = True
             For Each row As DataGridViewRow In _grid.Rows
@@ -519,8 +776,9 @@ Public Class Form_LaboratorioEB
             .Detalle = If(Double.IsNaN(eps), "solo métodos de curvatura (D·E·F)", $"εlim = {_p.EpsLim * 1000:F1}‰ · IDε {eps / _p.EpsLim:F2}"),
             .Color = If(Double.IsNaN(eps), t.Gris, If(eps > _p.EpsLim, t.Rojo, t.CDem)), .Progreso = If(Double.IsNaN(eps), Double.NaN, eps / _p.EpsLim)})
         Dim dTop = m.Niveles.Last().U
-        _kpis.Items.Add(New KpiLab With {.Titulo = "DESPLAZAMIENTO DE TECHO", .Valor = $"{dTop * 1000:F0} mm",
-            .Detalle = $"δ/hw = {dTop / m.H * 100:F2} % · H = {m.H:F1} m · lw = {m.Niveles(0).Lw:F2} m", .Color = t.Desplaz})
+        _kpis.Items.Add(New KpiLab With {.Titulo = "DESPLAZAMIENTO DE TECHO", .Valor = If(Double.IsNaN(dTop), "sin δu", $"{dTop * 1000:F0} mm"),
+            .Detalle = If(Double.IsNaN(dTop), $"H = {m.H:F1} m · lw = {m.Niveles(0).Lw:F2} m", $"δ/hw = {dTop / m.H * 100:F2} % · H = {m.H:F1} m · lw = {m.Niveles(0).Lw:F2} m"),
+            .Color = If(Double.IsNaN(dTop), t.Gris, t.Desplaz)})
         _kpis.Items.Add(New KpiLab With {.Titulo = "DETALLADO NORMATIVO", .Valor = If(_ev.RequiereNormativo, $"{_ev.ExtensionVerticalNormativa:F2} m", "—"),
             .Detalle = If(_ev.RequiereNormativo, $"extensión vertical · LEB,h ≥ {_todos("A").LEBh(0):F2} m", "sin elemento de borde por desplazamientos"),
             .Color = If(_ev.RequiereNormativo, t.Rojo, t.Verde)})
@@ -577,6 +835,7 @@ Public Class Form_LaboratorioEB
     Private Sub LlenarLectura()
         Dim t = _tema
         _texto.Titulo = ""
+        If _mp IsNot Nothing Then LecturaDesplazamientos(t) : LecturaArco(t)
         Dim lineas = LecturaLabEB.Generar(_todos, _p)
         For k = 0 To lineas.Count - 1
             Dim l = lineas(k)
@@ -595,12 +854,71 @@ Public Class Form_LaboratorioEB
         For Each a In _ev.Metodo.Advertencias : _texto.Agregar("⚠ " & a, t.Ambar) : Next
     End Sub
 
+    ''' <summary>De dónde salen los desplazamientos por piso y qué tan comparables son con δu.</summary>
+    Private Sub LecturaDesplazamientos(t As TemaLab)
+        Dim modo = _cmbDesplaz.SelectedIndex
+        If modo = 0 OrElse Double.IsNaN(_uEtabsTop) OrElse _uEtabsTop <= 0 Then
+            _texto.Agregar("Desplazamientos por piso: sin dato. D y E no son evaluables y F usa solo δ en la cubierta. " &
+                           "Cargue la hoja Story Max Over Avg Displacements del Excel de ETABS: de ella se calculan las derivas de cada piso.", t.Gris, False, True)
+        Else
+            Dim du = _mp.DeltaU
+            Dim rel = If(Double.IsNaN(du), "", $" · δu de Opciones = {du * 1000:F0} mm (δu / ETABS = {du / _uEtabsTop:F2})")
+            Dim uso = If(modo = 1, $"se usa la FORMA de ETABS escalada a δ = {_numDelta.Value * 1000:F0} mm",
+                                   "se usan los VALORES de ETABS: verificar que sean los de NSR-10 A.6 (fuerzas sin dividir por R)")
+            _texto.Agregar($"Desplazamientos: {_fuenteU}. Cubierta del muro en ETABS = {_uEtabsTop * 1000:F0} mm{rel}; {uso}.", t.Desplaz, True, True)
+            Dim hoja = _opcCaso(_cmbCaso.SelectedIndex).Item1
+            If hoja.Magnitud = MagnitudTablaDesplaz.DerivaEntrepiso Then
+                _texto.Agregar("Story Drifts es la deriva MÁXIMA de cada piso (en cualquier punto, con la torsión), no la del muro: integrada da una envolvente superior del perfil. " &
+                               "Cargue Story Max Over Avg Displacements: las derivas se calculan de los desplazamientos.", t.Ambar, False, True)
+            ElseIf hoja.Hoja.IndexOf("Diaphragm", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                _texto.Agregar("Desplazamiento del centro de masa: no incluye la torsión; un muro de fachada se mueve más.", t.Ambar, False, True)
+            Else
+                _texto.Agregar("Desplazamiento máximo del piso (cualquier punto): envolvente superior del movimiento del muro.", t.Ambar, False, True)
+            End If
+        End If
+        For Each a In _perfilAvisos : _texto.Agregar("⚠ " & a, t.Ambar, False, True) : Next
+    End Sub
+
+    ''' <summary>
+    ''' Lo que hace ARCO hoy con este muro (C_Limite en CADA sección con δu/Hw del muro y c > Clim/factor)
+    ''' frente al método A del laboratorio (sección crítica en la base + extensión vertical).
+    ''' </summary>
+    Private Sub LecturaArco(t As TemaLab)
+        Dim n = _mp.Secciones.Count - 1                ' sin la cubierta
+        Dim req As New List(Of String)
+        For i = 0 To n - 1
+            Dim c = _mp.CArco(i), cl = _mp.ClimArco(i)
+            If Not Double.IsNaN(c) AndAlso Not Double.IsNaN(cl) AndAlso cl > 0 AndAlso c > cl / _mp.FactorCLim Then req.Add(_mp.Muro.Niveles(i).Nombre)
+        Next
+        Dim c0 = _mp.CArco(0), cl0 = _mp.ClimArco(0)
+        If Double.IsNaN(c0) OrElse Double.IsNaN(cl0) Then
+            _texto.Agregar($"ARCO hoy (muro {_mp.Etiqueta}): sin c o sin Clim en la base — revisar δu y combinaciones de sismo en {_mp.Direccion}.", t.Gris, True, True)
+        Else
+            _texto.Agregar($"ARCO hoy (muro {_mp.Etiqueta}): en la base c = {c0:F3} m, Clim = {cl0:F3} m → c/(Clim/{_mp.FactorCLim:F2}) = {c0 / (cl0 / _mp.FactorCLim):F2}. " &
+                           $"Aplica Clim en cada sección: pide EB por deformaciones en {req.Count} de {n} pisos" &
+                           If(req.Count > 0, " (" & String.Join(", ", req) & ").", "."), If(req.Count > 0, t.Rojo, t.Verde), True, True)
+        End If
+        Dim dif = Enumerable.Range(0, n).Where(Function(i) Not Double.IsNaN(_mp.CArco(i)) AndAlso Not Double.IsNaN(_ev.Muro.Niveles(i).Cnom) AndAlso
+                                                        Math.Abs(_mp.CArco(i) - _ev.Muro.Niveles(i).Cnom) > 0.005).ToList()
+        If dif.Count > 0 Then
+            _texto.Agregar($"⚠ El Cnom del laboratorio difiere del c guardado por ARCO en {dif.Count} piso(s): el .esm puede estar calculado con datos anteriores (recalcular en Información Muro).", t.Ambar, False, True)
+        End If
+        If _ev.RequiereNormativo AndAlso req.Count > 0 Then
+            Dim zMaxArco = req.Select(Function(nm) _mp.Muro.Niveles.First(Function(x) x.Nombre = nm).Z).Max()
+            Dim ext = _ev.ExtensionVerticalNormativa
+            If zMaxArco >= ext Then _texto.Agregar($"ARCO pide EB hasta z = {zMaxArco:F1} m; con el criterio de sección crítica bastaría hasta {ext:F2} m sobre la base. Diferencia de criterio, no un error: decidir con el ingeniero.", t.Ambar, False, True)
+        End If
+    End Sub
+
     Private Sub LlenarDetalle()
         Dim t = _tema
         Dim r = _ev.Metodo, i = _nivelSel
         Dim rn = r.Niveles(i), nv = _ev.Muro.Niveles(i)
         _texto.Titulo = $"Nivel {nv.Nombre} · z = {nv.Z:F2} m · método {r.Id}"
-        _texto.Agregar($"Pu = {_ev.Pu(i):F0} kN   u = {Fm(nv.U * 1000, "F2")} mm", t.TextoSec)
+        _texto.Agregar($"Pu = {Fm(_ev.Pu(i), "F0")} kN   u = {Fm(nv.U * 1000, "F2")} mm", t.TextoSec)
+        If _mp IsNot Nothing AndAlso i < _mp.CArco.Length Then
+            _texto.Agregar($"ARCO: c = {Fm(_mp.CArco(i), "F4")} m ({If(_mp.ComboC(i), "—")}) · Clim = {Fm(_mp.ClimArco(i), "F4")} m · umbral Clim/{_mp.FactorCLim:F2}", t.TextoSec, False, False, True)
+        End If
         If rn.Ecuacion <> "" Then _texto.Agregar(rn.Ecuacion, t.Texto, False, False, True)
         For Each kv In rn.Intermedios
             _texto.Agregar($"{kv.Key} = {Fm(kv.Value, If(Math.Abs(kv.Value) < 0.01 AndAlso kv.Value <> 0, "E4", "F4"))}", t.TextoSec, False, False, True)
@@ -635,6 +953,44 @@ Public Class Form_LaboratorioEB
     ' ─────────────────────────────────────────────────────────────────────
     '  Exportar
     ' ─────────────────────────────────────────────────────────────────────
+    ''' <summary>Excel con los resultados que están en pantalla (no recalcula): resumen, por nivel, perfil y diagramas.</summary>
+    Private Sub ExportarReporte()
+        If _todos Is Nothing OrElse _todos.Count = 0 Then
+            MessageBox.Show(Me, "Todavía no hay resultados para exportar.", "Laboratorio EB", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return
+        End If
+        Dim nombre = If(_mp Is Nothing, "Muro de referencia", If(_evaluador.Muro.Nombre, "Muro"))
+        Using dlg As New SaveFileDialog With {.Filter = "Excel|*.xlsx",
+                                              .FileName = $"LaboratorioEB_{String.Concat(nombre.Split(IO.Path.GetInvalidFileNameChars()))}_{Date.Now:yyyyMMdd_HHmm}.xlsx"}
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            Dim img As Bitmap = Nothing
+            Try
+                Cursor = Cursors.WaitCursor
+                img = _diag.Renderizar(1.0F)
+                Dim datos As New DatosReporteLabEB With {
+                    .Muro = nombre, .FuenteDesplazamientos = _fuenteU, .OrigenPu = _evaluador.OrigenPu,
+                    .ModeloConcreto = _cmbModelo.Text, .FormaPlastica = _cmbForma.Text, .MetodoActivo = _cmbMetodo.Text,
+                    .Parametros = _p, .Todos = _todos, .Lectura = LecturaLabEB.Generar(_todos, _p),
+                    .Avisos = New List(Of String)(_perfilAvisos), .Imagen = img}
+                Using wb = ReporteLabEB.Generar(datos)
+                    wb.SaveAs(dlg.FileName)
+                End Using
+                Cursor = Cursors.Default
+                Process.Start(dlg.FileName)
+            Catch ex As IO.IOException
+                Cursor = Cursors.Default
+                Logger.Error(ex, "Form_LaboratorioEB.ExportarReporte", dlg.FileName)
+                MessageBox.Show(Me, "No se pudo guardar el archivo. ¿Está abierto en Excel?" & vbCrLf & ex.Message, "Laboratorio EB", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Catch ex As Exception
+                Cursor = Cursors.Default
+                Logger.Error(ex, "Form_LaboratorioEB.ExportarReporte", dlg.FileName)
+                MessageBox.Show(Me, "No se pudo exportar el reporte: " & ex.Message, "Laboratorio EB", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Finally
+                img?.Dispose()
+            End Try
+        End Using
+    End Sub
+
     Private Sub ExportarImagen()
         Using dlg As New SaveFileDialog With {.Filter = "Imagen PNG|*.png", .FileName = $"LaboratorioEB_{If(_ev Is Nothing, "", _ev.Metodo.Id)}_{Date.Now:yyyyMMdd_HHmm}.png"}
             If dlg.ShowDialog(Me) <> DialogResult.OK Then Return

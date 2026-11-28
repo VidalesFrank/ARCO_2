@@ -20,12 +20,14 @@ Public Class Form_Graficos_Muros
         Borde
         Ficha       ' indicadores globales del edificio (MurosFichaService)
         Mapa        ' ALR vs v/raíz(f'c) por muro (MurosFichaService)
+        Altura      ' mapa de calor muro × piso (MurosAlturaService)
+        Derivas     ' derivas por piso desde los desplazamientos de ETABS
     End Enum
 
     Public Sub New()
         Me.Text = "ARCO · Gráficas Resumen — Muros"
         Me.Size = New Size(1480, 920)
-        Me.MinimumSize = New Size(1100, 680)
+        Me.MinimumSize = New Size(1240, 680)
         Me.StartPosition = FormStartPosition.CenterParent
         Me.Font = New Font("Segoe UI", 9.5F)
         Me.BackColor = _tema.Fondo
@@ -50,7 +52,7 @@ Public Class Form_Graficos_Muros
         Dim barraBotones = ArmarBarraBotones()
         Dim header = ScottDashboardHelpers.CrearEncabezado(
             "DASHBOARD DE MUROS",
-            "Ficha del edificio · Mapa ALR–cortante · Flexo-compresión · Cortante · ALR · Elementos de Borde",
+            "Ficha del edificio · Mapa ALR–cortante · Índices en altura · Derivas · Flexo-compresión · Cortante · ALR · Elementos de Borde",
             _tema)
 
         Me.Controls.Add(cuerpo)
@@ -80,6 +82,8 @@ Public Class Form_Graficos_Muros
             .Padding = New Padding(14, 8, 14, 4), .WrapContents = False}
         f.Controls.Add(BotonVista("Ficha del edificio", Vista.Ficha))
         f.Controls.Add(BotonVista("Mapa ALR–cortante", Vista.Mapa))
+        f.Controls.Add(BotonVista("Índices en altura", Vista.Altura))
+        f.Controls.Add(BotonVista("Derivas", Vista.Derivas))
         f.Controls.Add(BotonVista("Flexo-compresión", Vista.Flexo))
         f.Controls.Add(BotonVista("Cortante", Vista.Cortante))
         f.Controls.Add(BotonVista("ALR", Vista.ALR))
@@ -94,7 +98,7 @@ Public Class Form_Graficos_Muros
             .Font = New Font("Segoe UI Semibold", 9.0F),
             .ForeColor = If(activa, Color.White, _tema.Texto),
             .BackColor = If(activa, _tema.Acento, _tema.Panel),
-            .Size = New Size(150, 32), .Cursor = Cursors.Hand,
+            .Size = New Size(136, 32), .Cursor = Cursors.Hand,
             .Margin = New Padding(0, 2, 8, 0), .Tag = v}
         b.FlatAppearance.BorderColor = If(activa, _tema.Acento, _tema.Separador)
         b.FlatAppearance.BorderSize = 1
@@ -120,6 +124,10 @@ Public Class Form_Graficos_Muros
             ArmarVistaFicha(g)
         ElseIf _vista = Vista.Mapa Then
             ArmarVistaMapa(g)
+        ElseIf _vista = Vista.Altura Then
+            ArmarVistaAltura(g)
+        ElseIf _vista = Vista.Derivas Then
+            ArmarVistaDerivas(g)
         Else
             ArmarVistaNumerica(g)
         End If
@@ -409,6 +417,437 @@ Public Class Form_Graficos_Muros
         Return fp
     End Function
 
+
+    ' =====================================================================
+    '  Índices en altura: mapa de calor muro × piso (MurosAlturaService)
+    ' =====================================================================
+    Private _indiceAltura As MurosAlturaService.eIndice = MurosAlturaService.eIndice.Peor
+
+    Private Sub ArmarVistaAltura(g As TableLayoutPanel)
+        Dim mz As MurosAlturaService.MatrizAltura
+        Try
+            mz = MurosAlturaService.Matriz(If(Muros()?.Lista_Muros, New List(Of Muro)), _indiceAltura)
+        Catch ex As Exception
+            Logger.Error(ex, "Form_Graficos_Muros.ArmarVistaAltura")
+            mz = New MurosAlturaService.MatrizAltura With {.Indice = _indiceAltura}
+        End Try
+
+        Dim nNo = mz.Contar(Function(c) c.NoCumple)
+        Dim nVal = mz.Contar(Function(c) c.Valido)
+        Dim nBaja = mz.Contar(Function(c) c.Salto < 0)
+        Dim nMurosNo = 0
+        For i = 0 To mz.Muros.Count - 1
+            For j = 0 To mz.Pisos.Count - 1
+                If mz.Celdas(i, j).NoCumple Then nMurosNo += 1 : Exit For
+            Next
+        Next
+        Dim pisoCrit = "—", nCrit = 0
+        For j = 0 To mz.Pisos.Count - 1
+            Dim n = 0
+            For i = 0 To mz.Muros.Count - 1
+                If mz.Celdas(i, j).NoCumple Then n += 1
+            Next
+            If n > nCrit Then nCrit = n : pisoCrit = mz.Pisos(j).Nombre
+        Next
+
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("PISOS QUE NO CUMPLEN", nNo.ToString(), If(nNo > 0, _tema.Rojo, _tema.Verde),
+                                                        $"de {nVal} muro·piso con dato", _tema), 0, 0)
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("MUROS AFECTADOS", nMurosNo.ToString(), If(nMurosNo > 0, _tema.Rojo, _tema.Verde),
+                                                        $"de {mz.Muros.Count} con algún piso < {Funciones_00_Varias.UMBRAL_CD:0.00}", _tema), 1, 0)
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("PISO CRÍTICO", pisoCrit, If(nCrit > 0, _tema.Ambar, _tema.Verde),
+                                                        If(nCrit > 0, $"{nCrit} muro(s) no cumplen ahí", "ningún piso con fallas"), _tema), 2, 0)
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("CAÍDAS BRUSCAS ▼", nBaja.ToString(), If(nBaja > 0, _tema.Ambar, _tema.Verde),
+                                                        $"baja ≥ {MurosAlturaService.SALTO_RELATIVO * 100:0} % vs. el piso de abajo", _tema), 3, 0)
+
+        Dim cont As New Panel With {.Dock = DockStyle.Fill, .BackColor = _tema.Panel}
+        Dim barra As New FlowLayoutPanel With {.Dock = DockStyle.Top, .Height = 38, .BackColor = _tema.Panel,
+                                               .Padding = New Padding(8, 4, 8, 0), .WrapContents = False}
+        barra.Controls.Add(New Label With {.Text = "Índice:", .AutoSize = True, .ForeColor = _tema.TextoTenue,
+                                           .Margin = New Padding(0, 8, 6, 0), .Font = New Font("Segoe UI", 9.5F)})
+        For Each op In {(MurosAlturaService.eIndice.Peor, "Peor (flexo, cortante)"), (MurosAlturaService.eIndice.Flexo, "Flexo definitivo"),
+                        (MurosAlturaService.eIndice.Cortante, "Cortante"), (MurosAlturaService.eIndice.EB, "EB (Ash)")}
+            Dim activa = (op.Item1 = _indiceAltura)
+            Dim b As New Button With {.Text = op.Item2, .FlatStyle = FlatStyle.Flat, .AutoSize = True, .Height = 28,
+                                      .Font = New Font("Segoe UI Semibold", 9.0F), .Cursor = Cursors.Hand, .Tag = op.Item1,
+                                      .ForeColor = If(activa, Color.White, _tema.Texto),
+                                      .BackColor = If(activa, _tema.Acento, _tema.PanelAlt), .Margin = New Padding(0, 0, 6, 0)}
+            b.FlatAppearance.BorderColor = If(activa, _tema.Acento, _tema.Separador)
+            AddHandler b.Click, Sub(s, ev)
+                                    _indiceAltura = CType(CType(s, Button).Tag, MurosAlturaService.eIndice)
+                                    Reconstruir()
+                                End Sub
+            barra.Controls.Add(b)
+        Next
+        cont.Controls.Add(New MapaCalorAltura(mz, _tema) With {.Dock = DockStyle.Fill})
+        cont.Controls.Add(barra)
+
+        Dim panel = ScottDashboardHelpers.PanelConTitulo(
+            "Cada celda es un muro en un piso  ·  color = C/D  ·  ▲▼ cambio ≥ 30 % respecto al piso de abajo del mismo muro  ·  pase el mouse para ver el detalle",
+            cont, _tema)
+        g.Controls.Add(panel, 0, 1)
+        g.SetColumnSpan(panel, 4)
+        g.SetRowSpan(panel, 2)
+    End Sub
+
+    ''' <summary>Mapa de calor muro × piso dibujado en GDI+ (columnas = muros X y luego Y; filas = pisos, arriba el último).</summary>
+    Private Class MapaCalorAltura
+        Inherits Panel
+
+        Private ReadOnly _m As MurosAlturaService.MatrizAltura
+        Private ReadOnly _t As DashboardTheme
+        Private ReadOnly _tip As New ToolTip With {.InitialDelay = 150, .ReshowDelay = 50}
+        Private _hover As New Point(-1, -1)
+        Private _cw As Single = 40, _ch As Single = 22
+        Private Const IZQ As Integer = 78, SUP As Integer = 92, PIE As Integer = 40
+        Private Const MIN_W As Integer = 40, MAX_W As Integer = 96, MIN_H As Integer = 20, MAX_H As Integer = 42
+
+        Public Sub New(m As MurosAlturaService.MatrizAltura, t As DashboardTheme)
+            _m = m : _t = t
+            DoubleBuffered = True : ResizeRedraw = True : AutoScroll = True
+            BackColor = t.Panel
+        End Sub
+
+        Private ReadOnly Property NM As Integer
+            Get
+                Return _m.Muros.Count
+            End Get
+        End Property
+        Private ReadOnly Property NP As Integer
+            Get
+                Return _m.Pisos.Count
+            End Get
+        End Property
+
+        Protected Overrides Sub OnSizeChanged(e As EventArgs)
+            MyBase.OnSizeChanged(e)
+            If NM = 0 OrElse NP = 0 Then Return
+            _cw = CSng(Math.Max(MIN_W, Math.Min(MAX_W, (Width - IZQ - 30) / NM)))
+            _ch = CSng(Math.Max(MIN_H, Math.Min(MAX_H, (Height - SUP - PIE - 20) / NP)))
+            Dim minSz As New Size(CInt(IZQ + _cw * NM + 12), CInt(SUP + _ch * NP + PIE))
+            If minSz <> AutoScrollMinSize Then AutoScrollMinSize = minSz
+            Invalidate()
+        End Sub
+
+        Private Function ColorCelda(c As MurosAlturaService.Celda) As Color
+            If Math.Round(c.Valor, 2) < Funciones_00_Varias.UMBRAL_CD Then Return _t.Rojo
+            If c.Valor < 1.15 Then Return _t.Ambar
+            Return _t.Verde
+        End Function
+
+        Private Function RectCelda(i As Integer, j As Integer) As RectangleF
+            Return New RectangleF(IZQ + i * _cw, SUP + (NP - 1 - j) * _ch, _cw, _ch)
+        End Function
+
+        Protected Overrides Sub OnPaint(e As PaintEventArgs)
+            MyBase.OnPaint(e)
+            Dim gr = e.Graphics
+            gr.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            gr.TextRenderingHint = Drawing.Text.TextRenderingHint.ClearTypeGridFit
+            If NM = 0 OrElse NP = 0 Then
+                Using f As New Font("Segoe UI", 11, FontStyle.Italic), br As New SolidBrush(_t.TextoTenue)
+                    gr.DrawString("Sin muros con secciones calculadas.", f, br, 20, 20)
+                End Using
+                Return
+            End If
+            gr.TranslateTransform(AutoScrollPosition.X, AutoScrollPosition.Y)
+
+            Using fPiso As New Font("Segoe UI Semibold", 8.5F),
+                  fMuro As New Font("Segoe UI Semibold", 8.5F),
+                  fGrupo As New Font("Segoe UI", 8.5F, FontStyle.Bold),
+                  fVal As New Font("Segoe UI", If(_cw >= 52, 8.5F, 7.5F)),
+                  fPie As New Font("Segoe UI", 8.5F, FontStyle.Italic),
+                  brTxt As New SolidBrush(_t.Texto), brTenue As New SolidBrush(_t.TextoTenue),
+                  brBlanco As New SolidBrush(Color.White), brAlt As New SolidBrush(_t.PanelAlt),
+                  brMarca As New SolidBrush(Color.FromArgb(235, 255, 255, 255)),
+                  brMarcaBorde As New Pen(Color.FromArgb(160, 0, 0, 0), 1.0F),
+                  penCelda As New Pen(_t.Panel, 1.5F), penGrupo As New Pen(_t.TextoTenue, 2.0F),
+                  penHover As New Pen(_t.Texto, 2.0F)
+
+                ' Nombres de piso (izquierda).
+                For j = 0 To NP - 1
+                    Dim r = RectCelda(0, j)
+                    Dim sz = gr.MeasureString(_m.Pisos(j).Nombre, fPiso)
+                    gr.DrawString(_m.Pisos(j).Nombre, fPiso, brTxt, IZQ - sz.Width - 6, r.Y + (_ch - sz.Height) / 2)
+                Next
+
+                ' Encabezados de muro (rotados si no caben) y grupos por dirección.
+                Dim iniGrupo = 0
+                For i = 0 To NM
+                    Dim fin = (i = NM) OrElse (i > 0 AndAlso _m.Muros(i).Direccion <> _m.Muros(i - 1).Direccion)
+                    If fin AndAlso i > iniGrupo Then
+                        Dim x0 = IZQ + iniGrupo * _cw, x1 = IZQ + i * _cw
+                        Dim txt = "Dirección " & _m.Muros(iniGrupo).Direccion.ToString()
+                        gr.DrawLine(penGrupo, x0 + 2, 18.0F, x1 - 2, 18.0F)
+                        Dim sz = gr.MeasureString(txt, fGrupo)
+                        gr.DrawString(txt, fGrupo, brTenue, x0 + (x1 - x0 - sz.Width) / 2, 1)
+                        If iniGrupo > 0 Then gr.DrawLine(penGrupo, x0, 20.0F, x0, SUP + NP * _ch)
+                        iniGrupo = i
+                    End If
+                    If i = NM Then Exit For
+                    Dim lbl = If(_m.Muros(i).Label, _m.Muros(i).Name)
+                    Dim szL = gr.MeasureString(lbl, fMuro)
+                    Dim xc = IZQ + i * _cw + _cw / 2
+                    If szL.Width <= _cw - 4 Then
+                        gr.DrawString(lbl, fMuro, brTxt, xc - szL.Width / 2, SUP - szL.Height - 4)
+                    Else
+                        Dim st = gr.Save()
+                        gr.TranslateTransform(xc - szL.Height / 2, SUP - 4)
+                        gr.RotateTransform(-60)
+                        gr.DrawString(lbl, fMuro, brTxt, 0, 0)
+                        gr.Restore(st)
+                    End If
+                Next
+
+                ' Celdas.
+                For i = 0 To NM - 1
+                    For j = 0 To NP - 1
+                        Dim c = _m.Celdas(i, j)
+                        Dim r = RectCelda(i, j)
+                        If Not c.HaySeccion Then Continue For
+                        Dim txt As String, brT As Brush
+                        If c.Valido Then
+                            Using b As New SolidBrush(ColorCelda(c))
+                                gr.FillRectangle(b, r)
+                            End Using
+                            txt = If(c.Valor > MurosAlturaService.ESCALA_MAX_CD * 5, ">" & (MurosAlturaService.ESCALA_MAX_CD * 5).ToString("0"), c.Valor.ToString("0.00"))
+                            brT = brBlanco
+                        Else
+                            gr.FillRectangle(brAlt, r)
+                            txt = If(c.NoRequiere, "n.r.", "—")
+                            brT = brTenue
+                        End If
+                        gr.DrawRectangle(penCelda, r.X, r.Y, r.Width, r.Height)
+                        If _ch >= 16 Then
+                            Dim sz = gr.MeasureString(txt, fVal)
+                            If sz.Width <= _cw - 2 Then gr.DrawString(txt, fVal, brT, r.X + (_cw - sz.Width) / 2 - If(c.Salto <> 0, 4, 0), r.Y + (_ch - sz.Height) / 2)
+                        End If
+                        If c.Salto <> 0 Then
+                            Dim h = Math.Min(9.0F, _ch * 0.42F), tx = r.Right - h - 3, ty = r.Y + (_ch - h) / 2
+                            Dim pts = If(c.Salto > 0,
+                                {New PointF(tx, ty + h), New PointF(tx + h, ty + h), New PointF(tx + h / 2, ty)},
+                                {New PointF(tx, ty), New PointF(tx + h, ty), New PointF(tx + h / 2, ty + h)})
+                            gr.FillPolygon(brMarca, pts)
+                            gr.DrawPolygon(brMarcaBorde, pts)
+                        End If
+                    Next
+                Next
+                If _hover.X >= 0 Then
+                    Dim r = RectCelda(_hover.X, _hover.Y)
+                    gr.DrawRectangle(penHover, r.X, r.Y, r.Width, r.Height)
+                End If
+
+                ' Leyenda.
+                Dim yPie = SUP + NP * _ch + 12
+                Dim xL As Single = IZQ
+                For Each it In {(_t.Rojo, $"< {Funciones_00_Varias.UMBRAL_CD:0.00} no cumple"), (_t.Ambar, $"{Funciones_00_Varias.UMBRAL_CD:0.00}–1.15"),
+                                (_t.Verde, "≥ 1.15"), (_t.PanelAlt, "— sin dato · n.r. no requiere EB")}
+                    Using b As New SolidBrush(it.Item1)
+                        gr.FillRectangle(b, xL, yPie + 2, 14, 12)
+                    End Using
+                    gr.DrawString(it.Item2, fPie, brTenue, xL + 18, yPie)
+                    xL += 22 + gr.MeasureString(it.Item2, fPie).Width + 12
+                Next
+                gr.DrawString($"▲▼ cambio ≥ {MurosAlturaService.SALTO_RELATIVO * 100:0} % vs. piso de abajo", fPie, brTenue, xL, yPie)
+            End Using
+        End Sub
+
+        Protected Overrides Sub OnMouseMove(e As MouseEventArgs)
+            MyBase.OnMouseMove(e)
+            Dim x = e.X - AutoScrollPosition.X, y = e.Y - AutoScrollPosition.Y
+            Dim i = CInt(Math.Floor((x - IZQ) / _cw)), fila = CInt(Math.Floor((y - SUP) / _ch))
+            Dim j = NP - 1 - fila
+            Dim nuevo = If(i >= 0 AndAlso i < NM AndAlso fila >= 0 AndAlso fila < NP AndAlso _m.Celdas(i, j).HaySeccion, New Point(i, j), New Point(-1, -1))
+            If nuevo = _hover Then Return
+            _hover = nuevo
+            Invalidate()
+            If _hover.X < 0 Then _tip.SetToolTip(Me, "") : Return
+            Dim c = _m.Celdas(i, j)
+            Dim m = _m.Muros(i)
+            Dim t = $"{If(m.Label, m.Name)} · {_m.Pisos(j).Nombre}{vbCrLf}"
+            If c.NoRequiere Then
+                t &= "No requiere elemento de borde"
+            ElseIf Not c.Valido Then
+                t &= "Sin dato"
+            Else
+                t &= $"C/D = {c.Valor:0.00}  ({If(c.NoCumple, "no cumple", "cumple")})"
+                If j > 0 Then
+                    For k = j - 1 To 0 Step -1
+                        If _m.Celdas(i, k).Valido Then t &= $"{vbCrLf}piso de abajo ({_m.Pisos(k).Nombre}): {_m.Celdas(i, k).Valor:0.00}" : Exit For
+                    Next
+                End If
+                If c.Salto > 0 Then t &= vbCrLf & "▲ sube bruscamente"
+                If c.Salto < 0 Then t &= vbCrLf & "▼ cae bruscamente"
+            End If
+            _tip.SetToolTip(Me, t)
+        End Sub
+
+        Protected Overrides Sub OnMouseLeave(e As EventArgs)
+            MyBase.OnMouseLeave(e)
+            If _hover.X >= 0 Then _hover = New Point(-1, -1) : Invalidate()
+        End Sub
+
+        Protected Overrides Sub Dispose(disposing As Boolean)
+            If disposing Then _tip.Dispose()
+            MyBase.Dispose(disposing)
+        End Sub
+    End Class
+
+    ' =====================================================================
+    '  Derivas por piso calculadas de los desplazamientos de ETABS
+    ' =====================================================================
+    Private _casoDeriva As String = Nothing     ' Nothing = envolvente de todos los casos
+
+    Private Sub ArmarVistaDerivas(g As TableLayoutPanel)
+        Dim proy = Form_06_PagMuros.proyecto
+        Dim tabla As LaboratorioEB.TablaDesplazLab = Nothing
+        Dim pisos As New List(Of MurosAlturaService.PisoAltura)
+        Dim dx As New List(Of MurosAlturaService.DerivaPiso), dy As New List(Of MurosAlturaService.DerivaPiso)
+        Try
+            Dim tablas = LaboratorioEB.DesplazamientosLab.DesdeProyecto(proy)
+            tabla = If(LaboratorioEB.DesplazamientosLab.Preferida(tablas), tablas.FirstOrDefault())
+            pisos = MurosAlturaService.Pisos(Muros()?.Lista_Muros)
+            If tabla IsNot Nothing Then
+                If _casoDeriva IsNot Nothing AndAlso Not tabla.Casos("X").Concat(tabla.Casos("Y")).Contains(_casoDeriva) Then _casoDeriva = Nothing
+                dx = MurosAlturaService.Derivas(tabla, "X", pisos, _casoDeriva)
+                dy = MurosAlturaService.Derivas(tabla, "Y", pisos, _casoDeriva)
+            End If
+        Catch ex As Exception
+            Logger.Error(ex, "Form_Graficos_Muros.ArmarVistaDerivas")
+        End Try
+
+        Dim lim = MurosAlturaService.DERIVA_LIMITE
+        Dim mx = dx.OrderByDescending(Function(d) d.Deriva).FirstOrDefault()
+        Dim my = dy.OrderByDescending(Function(d) d.Deriva).FirstOrDefault()
+        Dim nSup = dx.Concat(dy).Where(Function(d) d.Deriva > lim).Select(Function(d) d.Piso).Distinct().Count()
+        Dim kpi = Function(d As MurosAlturaService.DerivaPiso) As String
+                      Return If(d Is Nothing, "—", (d.Deriva * 100).ToString("0.00") & " %")
+                  End Function
+        Dim hint = Function(d As MurosAlturaService.DerivaPiso) As String
+                       Return If(d Is Nothing, "sin dato", $"{d.Piso} · {d.Caso}")
+                   End Function
+        Dim colorD = Function(d As MurosAlturaService.DerivaPiso) As Color
+                         Return If(d Is Nothing, _tema.TextoTenue, If(d.Deriva > lim, _tema.Rojo, If(d.Deriva > 0.8 * lim, _tema.Ambar, _tema.Verde)))
+                     End Function
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("DERIVA MÁXIMA X", kpi(mx), colorD(mx), hint(mx), _tema), 0, 0)
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("DERIVA MÁXIMA Y", kpi(my), colorD(my), hint(my), _tema), 1, 0)
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi($"PISOS > {lim * 100:0.0} %", nSup.ToString(), If(nSup > 0, _tema.Rojo, _tema.Verde),
+                                                        "límite NSR-10 A.6.4.1 (concreto)", _tema), 2, 0)
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("FUENTE", If(tabla Is Nothing, "sin tabla",
+                                                        If(tabla.Magnitud = LaboratorioEB.MagnitudTablaDesplaz.Desplazamiento, "desplaz.", "Story Drifts")),
+                                                        If(tabla Is Nothing, _tema.Rojo, If(tabla.Magnitud = LaboratorioEB.MagnitudTablaDesplaz.Desplazamiento, _tema.Acento, _tema.Ambar)),
+                                                        If(tabla Is Nothing, "cargue la hoja de ETABS", tabla.Hoja), _tema), 3, 0)
+
+        Dim cont As New Panel With {.Dock = DockStyle.Fill, .BackColor = _tema.Panel}
+        Dim barra As New FlowLayoutPanel With {.Dock = DockStyle.Top, .Height = 38, .BackColor = _tema.Panel,
+                                               .Padding = New Padding(8, 5, 8, 0), .WrapContents = False}
+        If tabla IsNot Nothing Then
+            barra.Controls.Add(New Label With {.Text = "Caso:", .AutoSize = True, .ForeColor = _tema.TextoTenue,
+                                               .Margin = New Padding(0, 6, 6, 0), .Font = New Font("Segoe UI", 9.5F)})
+            Dim cmb As New ComboBox With {.DropDownStyle = ComboBoxStyle.DropDownList, .Width = 360, .FlatStyle = FlatStyle.Flat,
+                                          .BackColor = _tema.PanelAlt, .ForeColor = _tema.Texto, .Font = New Font("Segoe UI", 9.5F)}
+            cmb.Items.Add("Envolvente de todos los casos")
+            For Each c In tabla.Casos("X").Concat(tabla.Casos("Y")).Distinct(StringComparer.OrdinalIgnoreCase)
+                cmb.Items.Add(c)
+            Next
+            cmb.SelectedIndex = If(_casoDeriva Is Nothing, 0, Math.Max(0, cmb.Items.IndexOf(_casoDeriva)))
+            AddHandler cmb.SelectionChangeCommitted, Sub()
+                                                         _casoDeriva = If(cmb.SelectedIndex <= 0, Nothing, cmb.SelectedItem.ToString())
+                                                         Reconstruir()
+                                                     End Sub
+            barra.Controls.Add(cmb)
+        End If
+        Dim btn As New Button With {.Text = If(tabla Is Nothing OrElse tabla.Magnitud <> LaboratorioEB.MagnitudTablaDesplaz.Desplazamiento,
+                                               "Cargar desplazamientos ETABS…", "Reemplazar desplazamientos…"),
+                                    .FlatStyle = FlatStyle.Flat, .AutoSize = True, .Height = 28, .Cursor = Cursors.Hand,
+                                    .Font = New Font("Segoe UI Semibold", 9.0F), .ForeColor = _tema.Texto, .BackColor = _tema.PanelAlt,
+                                    .Margin = New Padding(12, 0, 0, 0)}
+        btn.FlatAppearance.BorderColor = _tema.Separador
+        AddHandler btn.Click, Sub() CargarDesplazamientos(proy)
+        barra.Controls.Add(btn)
+
+        cont.Controls.Add(PlotDerivas(tabla, dx, dy, pisos))
+        cont.Controls.Add(barra)
+        Dim panel = ScottDashboardHelpers.PanelConTitulo(
+            "Deriva de cada piso = Δ desplazamiento / altura del piso (cotas de los muros)  ·  valores de ETABS tal como se exportaron, sin amplificar",
+            cont, _tema)
+        g.Controls.Add(panel, 0, 1)
+        g.SetColumnSpan(panel, 4)
+        g.SetRowSpan(panel, 2)
+    End Sub
+
+    Private Sub CargarDesplazamientos(proy As Proyecto)
+        If proy Is Nothing Then Return
+        Using dlg As New OpenFileDialog With {.Title = "Excel de ETABS con Story Max Over Avg Displacements",
+                                              .Filter = "Excel|*.xlsx;*.xls;*.xlsm"}
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            Try
+                Cursor = Cursors.WaitCursor
+                Dim hoja = LaboratorioEB.DesplazamientosLab.CargarEnProyecto(dlg.FileName, proy)
+                Cursor = Cursors.Default
+                If hoja Is Nothing Then
+                    MessageBox.Show(Me, "El archivo no trae una hoja de desplazamientos de piso reconocible" & vbCrLf &
+                                    "(Story Max Over Avg Displacements o Diaphragm Center Of Mass Displacements).",
+                                    "Desplazamientos", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+                End If
+                Logger.Info("Form_Graficos_Muros", "Desplazamientos de piso cargados: " & hoja)
+                _casoDeriva = Nothing
+                Reconstruir()
+            Catch ex As Exception
+                Cursor = Cursors.Default
+                Logger.Error(ex, "Form_Graficos_Muros.CargarDesplazamientos", dlg.FileName)
+                MessageBox.Show(Me, "No se pudo leer el archivo: " & ex.Message, "Desplazamientos", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            End Try
+        End Using
+    End Sub
+
+    Private Function PlotDerivas(tabla As LaboratorioEB.TablaDesplazLab,
+                                 dx As List(Of MurosAlturaService.DerivaPiso), dy As List(Of MurosAlturaService.DerivaPiso),
+                                 pisos As List(Of MurosAlturaService.PisoAltura)) As ScottPlot.FormsPlot
+        Dim fp As New ScottPlot.FormsPlot With {.Dock = DockStyle.Fill}
+        ScottDashboardHelpers.EstilizarPlot(fp, _tema)
+        If tabla Is Nothing OrElse (dx.Count = 0 AndAlso dy.Count = 0) Then
+            fp.Plot.Title(If(tabla Is Nothing, "El proyecto no tiene desplazamientos de piso: use «Cargar desplazamientos ETABS…»",
+                                               "Los pisos de la tabla no coinciden con los de los muros"), color:=_tema.TextoTenue, size:=12)
+            fp.Refresh()
+            Return fp
+        End If
+
+        Dim lim = MurosAlturaService.DERIVA_LIMITE * 100
+        Dim lnLim = fp.Plot.AddVerticalLine(lim, _tema.Rojo, 2.0F, ScottPlot.LineStyle.Dash, $"límite {lim:0.0} %")
+        lnLim.PositionLabel = True : lnLim.PositionLabelBackground = _tema.Rojo : lnLim.PositionLabelFont.Color = Color.White
+        lnLim.PositionFormatter = Function(v) v.ToString("0.0") & " %"
+
+        ' Escalones: la deriva es constante en la altura del piso.
+        Dim zBase = If(pisos.Count > 0, pisos.Min(Function(p) p.ZBot), 0)
+        For Each serie In {(dx, _tema.Acento, "X"), (dy, Color.FromArgb(147, 112, 219), "Y")}
+            If serie.Item1.Count = 0 Then Continue For
+            Dim xs As New List(Of Double), ys As New List(Of Double)
+            For Each d In serie.Item1.OrderBy(Function(q) q.ZTop)
+                xs.Add(d.Deriva * 100) : ys.Add(d.ZTop - d.Altura - zBase)
+                xs.Add(d.Deriva * 100) : ys.Add(d.ZTop - zBase)
+            Next
+            Dim sc = fp.Plot.AddScatter(xs.ToArray(), ys.ToArray(), serie.Item2, 2.5F, 0, label:="Dirección " & serie.Item3)
+            Dim pmx = serie.Item1.OrderByDescending(Function(q) q.Deriva).First()
+            Dim t = fp.Plot.AddText($"{pmx.Deriva * 100:0.00} % · {pmx.Piso}", pmx.Deriva * 100, pmx.ZTop - pmx.Altura / 2 - zBase, size:=11, color:=serie.Item2)
+            t.Alignment = ScottPlot.Alignment.MiddleLeft : t.PixelOffsetX = 6
+        Next
+
+        ' Ticks del eje Y con los nombres de piso en su cota superior.
+        If pisos.Count > 0 AndAlso pisos.Count <= 40 Then
+            fp.Plot.YAxis.ManualTickPositions(pisos.Select(Function(p) p.ZTop - zBase).ToArray(), pisos.Select(Function(p) p.Nombre).ToArray())
+        End If
+        Dim dMax = dx.Concat(dy).Max(Function(d) d.Deriva) * 100
+        fp.Plot.SetAxisLimits(0, Math.Max(lim * 1.25, dMax * 1.2), 0, pisos.Max(Function(p) p.ZTop) - zBase + 0.5)
+        fp.Plot.XAxis.Label("Deriva de piso  [% de la altura del piso]", color:=_tema.TextoTenue, size:=15)
+        fp.Plot.YAxis.Label("Piso (en su cota superior)", color:=_tema.TextoTenue, size:=15)
+        fp.Plot.XAxis.TickLabelStyle(fontSize:=13.0F)
+        fp.Plot.YAxis.TickLabelStyle(fontSize:=12.0F)
+        Dim leg = fp.Plot.Legend(enable:=True, location:=ScottPlot.Alignment.LowerRight)
+        leg.FillColor = _tema.Panel : leg.FontColor = _tema.Texto : leg.OutlineColor = _tema.Separador
+        fp.Refresh()
+        Return fp
+    End Function
 
     Private Function TituloVista(v As Vista) As String
         Select Case v

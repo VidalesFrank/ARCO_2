@@ -48,21 +48,21 @@ Public Class Form_06_00_PagInfoMuros
                 If Seccion(i / 2).S_Patron = False Then
                     Tabla_Info_Seccion.Rows(i).Cells(5).Value = "None"
                     Tabla_Info_Seccion.Rows(i + 1).Cells(5).Value = "None"
-                    Tabla_Info_EBorde.Rows(i).Cells(5).Value = "None"
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(5).Value = "None"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Patron).Value = "None"
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.Patron).Value = "None"
                 Else
                     Tabla_Info_Seccion.Rows(i).Cells(5).Value = "Si"
                     Tabla_Info_Seccion.Rows(i + 1).Cells(5).Value = "Si"
-                    Tabla_Info_EBorde.Rows(i).Cells(5).Value = "Si"
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(5).Value = "Si"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Patron).Value = "Si"
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.Patron).Value = "Si"
                 End If
 
-                Tabla_Info_EBorde.Rows(i).Cells(0).Value = Seccion(i / 2).Piso
-                Tabla_Info_EBorde.Rows(i).Cells(1).Value = Seccion(i / 2).fc
-                Tabla_Info_EBorde.Rows(i).Cells(2).Value = Seccion(i / 2).tw_Planos
-                Tabla_Info_EBorde.Rows(i).Cells(3).Value = Seccion(i / 2).Lw_Planos
-                Tabla_Info_EBorde.Rows(i).Cells(4).Value = "Top"
-                Tabla_Info_EBorde.Rows(i + 1).Cells(4).Value = "Bottom"
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Piso).Value = Seccion(i / 2).Piso
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Fc).Value = Seccion(i / 2).fc
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Tw).Value = Seccion(i / 2).tw_Planos
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Lw).Value = Seccion(i / 2).Lw_Planos
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Estacion).Value = "Top"
+                Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.Estacion).Value = "Bottom"
 
                 If proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = Combo_Elementos.Text).Ref_Modificado_Muros = False Then
                     For j = 7 To 14
@@ -87,20 +87,20 @@ Public Class Form_06_00_PagInfoMuros
                     Tabla_Info_Seccion.Rows(i).Cells(17).Value = "None"
                     Tabla_Info_Seccion.Rows(i).Cells(19).Value = "0"
 
-                    Tabla_Info_EBorde.Rows(i).Cells(5).Value = "None"
-                    Tabla_Info_EBorde.Rows(i).Cells(6).Value = ""
-                    Tabla_Info_EBorde.Rows(i).Cells(7).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Patron).Value = "None"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Similar).Value = ""
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Lh).Value = 0
 
-                    Tabla_Info_EBorde.Rows(i).Cells(16).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(18).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(20).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(29).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(31).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Ramas).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_AsEq).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Tipo).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B10).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_BarraRamas).Value = 0
 
-                    Tabla_Info_EBorde.Rows(i).Cells(17).Value = "#2"
-                    Tabla_Info_EBorde.Rows(i).Cells(20).Value = "None"
-                    Tabla_Info_EBorde.Rows(i).Cells(31).Value = "#2"
-                    Tabla_Info_EBorde.Rows(i).Cells(34).Value = "None"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_BarraRamas).Value = "#2"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Tipo).Value = "None"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_BarraRamas).Value = "#2"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Tipo).Value = "None"
 
                 Else
 
@@ -128,64 +128,64 @@ Public Class Form_06_00_PagInfoMuros
                     Tabla_Info_Seccion.Rows(i).Cells(18).Value = Seccion(i / 2).RefH_W_Col.Separacion
                     Tabla_Info_Seccion.Rows(i).Cells(19).Value = Convert.ToString(Seccion(i / 2).RefH_W_Col.Capas)
 
-                    Tabla_Info_EBorde.Rows(i).Cells(7).Value = Seccion(i / 2).EB_I_Top.L_EB
-                    Tabla_Info_EBorde.Rows(i).Cells(8).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_2
-                    Tabla_Info_EBorde.Rows(i).Cells(9).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_3
-                    Tabla_Info_EBorde.Rows(i).Cells(10).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_4
-                    Tabla_Info_EBorde.Rows(i).Cells(11).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_5
-                    Tabla_Info_EBorde.Rows(i).Cells(12).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_6
-                    Tabla_Info_EBorde.Rows(i).Cells(13).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_7
-                    Tabla_Info_EBorde.Rows(i).Cells(14).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_8
-                    Tabla_Info_EBorde.Rows(i).Cells(15).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_10
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Lh).Value = Seccion(i / 2).EB_I_Top.L_EB
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B2).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_2
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B3).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_3
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B4).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_4
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B5).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_5
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B6).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_6
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B7).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_7
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B8).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_8
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B10).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_10
 
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(8).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_2
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(9).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_3
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(10).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_4
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(11).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_5
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(12).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_6
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(13).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_7
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(14).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_8
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(15).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_10
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B2).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_2
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B3).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_3
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B4).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_4
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B5).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_5
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B6).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_6
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B7).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_7
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B8).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_8
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B10).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_10
 
-                    Tabla_Info_EBorde.Rows(i).Cells(16).Value = Convert.ToString(Seccion(i / 2).EB_I_Top.RefH.Capas)
-                    Tabla_Info_EBorde.Rows(i).Cells(17).Value = Seccion(i / 2).EB_I_Top.RefH.Acero
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Ramas).Value = Convert.ToString(Seccion(i / 2).EB_I_Top.RefH.Capas)
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_BarraRamas).Value = Seccion(i / 2).EB_I_Top.RefH.Acero
                     If Seccion(i / 2).EB_I_Top.RefH.Acero = "User" Then
-                        Tabla_Info_EBorde.Rows(i).Cells(18).Value = Seccion(i / 2).EB_I_Top.RefH.Acero_T / Seccion(i / 2).EB_I_Top.RefH.Capas
+                        Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_AsEq).Value = Seccion(i / 2).EB_I_Top.RefH.Acero_T / Seccion(i / 2).EB_I_Top.RefH.Capas
                     End If
 
-                    Tabla_Info_EBorde.Rows(i).Cells(19).Value = Seccion(i / 2).EB_I_Top.RefH.Separacion
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Sep).Value = Seccion(i / 2).EB_I_Top.RefH.Separacion
 
-                    Tabla_Info_EBorde.Rows(i).Cells(21).Value = Seccion(i / 2).EB_D_Top.L_EB
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Lh).Value = Seccion(i / 2).EB_D_Top.L_EB
 
-                    Tabla_Info_EBorde.Rows(i).Cells(22).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_2
-                    Tabla_Info_EBorde.Rows(i).Cells(23).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_3
-                    Tabla_Info_EBorde.Rows(i).Cells(24).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_4
-                    Tabla_Info_EBorde.Rows(i).Cells(25).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_5
-                    Tabla_Info_EBorde.Rows(i).Cells(26).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_6
-                    Tabla_Info_EBorde.Rows(i).Cells(27).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_7
-                    Tabla_Info_EBorde.Rows(i).Cells(28).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_8
-                    Tabla_Info_EBorde.Rows(i).Cells(29).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_10
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B2).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_2
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B3).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_3
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B4).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_4
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B5).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_5
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B6).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_6
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B7).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_7
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B8).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_8
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B10).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_10
 
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(22).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_2
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(23).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_3
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(24).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_4
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(25).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_5
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(26).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_6
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(27).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_7
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(28).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_8
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(29).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_10
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B2).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_2
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B3).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_3
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B4).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_4
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B5).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_5
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B6).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_6
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B7).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_7
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B8).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_8
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B10).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_10
 
-                    Tabla_Info_EBorde.Rows(i).Cells(30).Value = Convert.ToString(Seccion(i / 2).EB_D_Top.RefH.Capas)
-                    Tabla_Info_EBorde.Rows(i).Cells(31).Value = Seccion(i / 2).EB_D_Top.RefH.Acero
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Ramas).Value = Convert.ToString(Seccion(i / 2).EB_D_Top.RefH.Capas)
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_BarraRamas).Value = Seccion(i / 2).EB_D_Top.RefH.Acero
                     If Seccion(i / 2).EB_D_Top.RefH.Acero = "User" Then
-                        Tabla_Info_EBorde.Rows(i).Cells(32).Value = Seccion(i / 2).EB_D_Top.RefH.Acero_T / Seccion(i / 2).EB_D_Top.RefH.Capas
+                        Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_AsEq).Value = Seccion(i / 2).EB_D_Top.RefH.Acero_T / Seccion(i / 2).EB_D_Top.RefH.Capas
                     End If
-                    Tabla_Info_EBorde.Rows(i).Cells(33).Value = Seccion(i / 2).EB_D_Top.RefH.Separacion
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Sep).Value = Seccion(i / 2).EB_D_Top.RefH.Separacion
 
                     ' Mostrar "Similar A" guardada
                     Dim simVal As String = If(String.IsNullOrEmpty(Seccion(i / 2).S_Similar), "", Seccion(i / 2).S_Similar)
                     Tabla_Info_Seccion.Rows(i).Cells(6).Value = simVal
-                    Tabla_Info_EBorde.Rows(i).Cells(6).Value = simVal
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Similar).Value = simVal
 
                 End If
             Next
@@ -210,18 +210,83 @@ Public Class Form_06_00_PagInfoMuros
     End Sub
     Private Sub Tabla_Info_Eb_CellContentClick(sender As Object, e As DataGridViewCellEventArgs) Handles Tabla_Info_EBorde.CellValueChanged
         For i = 0 To Tabla_Info_EBorde.Rows.Count - 1
-            For j = 8 To 15
+            For j = ColEB.I_B2 To ColEB.I_B10
                 If Tabla_Info_EBorde.Rows(i).Cells(j).Value <> 0 Then
                     Color_Celda(Tabla_Info_EBorde, i, j)
                 End If
             Next
-            For j = 21 To 28
+            For j = ColEB.D_B2 To ColEB.D_B10
                 If Tabla_Info_EBorde.Rows(i).Cells(j).Value <> 0 Then
                     Color_Celda(Tabla_Info_EBorde, i, j)
                 End If
             Next
         Next
     End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Columnas de Tabla_Info_EBorde. UNA definición para guardar (Button4_Click) y
+    '  mostrar (SelectedIndexChanged): antes eran números sueltos (7–19 / 21–33) y el
+    '  bucle que pinta las barras de D recorría 21–28 (Long. EBD sí, #10 no).
+    '  VerificarColumnasEB compara con los encabezados del Designer al abrir.
+    ' ─────────────────────────────────────────────────────────────────────
+    Public NotInheritable Class ColEB
+        Private Sub New()
+        End Sub
+        Public Const Piso As Integer = 0
+        Public Const Fc As Integer = 1
+        Public Const Tw As Integer = 2
+        Public Const Lw As Integer = 3
+        Public Const Estacion As Integer = 4
+        Public Const Patron As Integer = 5
+        Public Const Similar As Integer = 6
+        Public Const I_Lh As Integer = 7
+        Public Const I_B2 As Integer = 8
+        Public Const I_B3 As Integer = 9
+        Public Const I_B4 As Integer = 10
+        Public Const I_B5 As Integer = 11
+        Public Const I_B6 As Integer = 12
+        Public Const I_B7 As Integer = 13
+        Public Const I_B8 As Integer = 14
+        Public Const I_B10 As Integer = 15
+        Public Const I_Ramas As Integer = 16
+        Public Const I_BarraRamas As Integer = 17
+        Public Const I_AsEq As Integer = 18
+        Public Const I_Sep As Integer = 19
+        Public Const I_Tipo As Integer = 20
+        Public Const D_Lh As Integer = 21
+        Public Const D_B2 As Integer = 22
+        Public Const D_B3 As Integer = 23
+        Public Const D_B4 As Integer = 24
+        Public Const D_B5 As Integer = 25
+        Public Const D_B6 As Integer = 26
+        Public Const D_B7 As Integer = 27
+        Public Const D_B8 As Integer = 28
+        Public Const D_B10 As Integer = 29
+        Public Const D_Ramas As Integer = 30
+        Public Const D_BarraRamas As Integer = 31
+        Public Const D_AsEq As Integer = 32
+        Public Const D_Sep As Integer = 33
+        Public Const D_Tipo As Integer = 34
+        Public Const Total As Integer = 35
+    End Class
+
+    ''' <summary>Nothing si la grilla coincide con ColEB; si no, la descripción de la primera diferencia.</summary>
+    Public Shared Function VerificarColumnasEB(dgv As DataGridView) As String
+        If dgv Is Nothing Then Return "sin grilla"
+        If dgv.Columns.Count <> ColEB.Total Then Return $"la grilla tiene {dgv.Columns.Count} columnas; se esperaban {ColEB.Total}"
+        Dim esperado As New Dictionary(Of Integer, String) From {
+            {ColEB.Piso, "Piso"}, {ColEB.I_Lh, "Long. EBI"}, {ColEB.D_Lh, "Long. EBD"},
+            {ColEB.I_B2, "#2"}, {ColEB.I_B10, "#10"}, {ColEB.D_B2, "#2"}, {ColEB.D_B10, "#10"},
+            {ColEB.I_Ramas, "Ramas"}, {ColEB.D_Ramas, "Ramas"}, {ColEB.I_AsEq, "As Equi"}, {ColEB.D_AsEq, "As Equi"},
+            {ColEB.I_Sep, "Sep."}, {ColEB.D_Sep, "Sep."}, {ColEB.I_Tipo, "Tipo Elemento"}, {ColEB.D_Tipo, "Tipo Elemento"}}
+        For Each kv In esperado
+            Dim h = If(dgv.Columns(kv.Key).HeaderText, "")
+            If h.IndexOf(kv.Value, StringComparison.OrdinalIgnoreCase) < 0 Then
+                Return $"columna {kv.Key}: encabezado '{h}', se esperaba '{kv.Value}'"
+            End If
+        Next
+        Return Nothing
+    End Function
 
     Sub Color_Celda(ByVal Tabla As DataGridView, ByVal Fila As Integer, ByVal Columna As Integer)
         Tabla.Rows(Fila).Cells(Columna).Style.BackColor = Color.FromArgb(198, 224, 180)
@@ -230,6 +295,8 @@ Public Class Form_06_00_PagInfoMuros
 
 
     Private Sub Form_06_00_PagInfoMuros_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+        Dim dif = VerificarColumnasEB(Tabla_Info_EBorde)
+        If dif IsNot Nothing Then Logger.Warning("Form_06_00_PagInfoMuros", "Tabla_Info_EBorde no coincide con ColEB: " & dif)
         ' Ajusta la ventana al monitor y habilita scroll vertical: la maqueta
         ' de este formulario tiene Y y altos fijos y no cabe en pantallas bajas.
         PilaVerticalAdaptable.AjustarAPantallaConScroll(Me)
@@ -324,8 +391,8 @@ Public Class Form_06_00_PagInfoMuros
 
         Try
             For Each row As DataGridViewRow In Tabla_Info_EBorde.Rows
-                For j As Integer = 7 To 19
-                    row.Cells(j + 14).Value = row.Cells(j).Value
+                For j As Integer = ColEB.I_Lh To ColEB.I_Sep
+                    row.Cells(j + (ColEB.D_Lh - ColEB.I_Lh)).Value = row.Cells(j).Value
                 Next
             Next
             ' Mantener la convención visual: celdas > 0 pintadas con Color_Celda.
@@ -543,26 +610,26 @@ Public Class Form_06_00_PagInfoMuros
 
             ' ------------- Tabla Elementos de Borde ----------------------
             '--------- INFORMACION DE EB IZQUIERDO ---------------
-            Seccion(i / 2).EB_I_Top.L_EB = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(7).Value)
+            Seccion(i / 2).EB_I_Top.L_EB = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Lh).Value)
             Seccion(i / 2).EB_I_Bot.L_EB = Seccion(i / 2).EB_I_Top.L_EB
 
-            Seccion(i / 2).EB_I_Top.Barras_L.Barras_2 = Tabla_Info_EBorde.Rows(i).Cells(8).Value
-            Seccion(i / 2).EB_I_Top.Barras_L.Barras_3 = Tabla_Info_EBorde.Rows(i).Cells(9).Value
-            Seccion(i / 2).EB_I_Top.Barras_L.Barras_4 = Tabla_Info_EBorde.Rows(i).Cells(10).Value
-            Seccion(i / 2).EB_I_Top.Barras_L.Barras_5 = Tabla_Info_EBorde.Rows(i).Cells(11).Value
-            Seccion(i / 2).EB_I_Top.Barras_L.Barras_6 = Tabla_Info_EBorde.Rows(i).Cells(12).Value
-            Seccion(i / 2).EB_I_Top.Barras_L.Barras_7 = Tabla_Info_EBorde.Rows(i).Cells(13).Value
-            Seccion(i / 2).EB_I_Top.Barras_L.Barras_8 = Tabla_Info_EBorde.Rows(i).Cells(14).Value
-            Seccion(i / 2).EB_I_Top.Barras_L.Barras_10 = Tabla_Info_EBorde.Rows(i).Cells(15).Value
+            Seccion(i / 2).EB_I_Top.Barras_L.Barras_2 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B2).Value
+            Seccion(i / 2).EB_I_Top.Barras_L.Barras_3 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B3).Value
+            Seccion(i / 2).EB_I_Top.Barras_L.Barras_4 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B4).Value
+            Seccion(i / 2).EB_I_Top.Barras_L.Barras_5 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B5).Value
+            Seccion(i / 2).EB_I_Top.Barras_L.Barras_6 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B6).Value
+            Seccion(i / 2).EB_I_Top.Barras_L.Barras_7 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B7).Value
+            Seccion(i / 2).EB_I_Top.Barras_L.Barras_8 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B8).Value
+            Seccion(i / 2).EB_I_Top.Barras_L.Barras_10 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B10).Value
 
-            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_2 = Tabla_Info_EBorde.Rows(i + 1).Cells(8).Value
-            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_3 = Tabla_Info_EBorde.Rows(i + 1).Cells(9).Value
-            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_4 = Tabla_Info_EBorde.Rows(i + 1).Cells(10).Value
-            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_5 = Tabla_Info_EBorde.Rows(i + 1).Cells(11).Value
-            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_6 = Tabla_Info_EBorde.Rows(i + 1).Cells(12).Value
-            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_7 = Tabla_Info_EBorde.Rows(i + 1).Cells(13).Value
-            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_8 = Tabla_Info_EBorde.Rows(i + 1).Cells(14).Value
-            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_10 = Tabla_Info_EBorde.Rows(i + 1).Cells(15).Value
+            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_2 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B2).Value
+            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_3 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B3).Value
+            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_4 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B4).Value
+            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_5 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B5).Value
+            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_6 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B6).Value
+            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_7 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B7).Value
+            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_8 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B8).Value
+            Seccion(i / 2).EB_I_Bot.Barras_L.Barras_10 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B10).Value
 
             AsT_Top = 0
             AsT_Bot = 0
@@ -589,19 +656,19 @@ Public Class Form_06_00_PagInfoMuros
 
             Seccion(i / 2).EB_I_Top.Cuantia_L = (AsT_Top / (Seccion(i / 2).EB_I_Top.L_EB * Seccion(i / 2).tw_Planos * 1000000)) * 100
 
-            Seccion(i / 2).EB_I_Top.RefH.Capas = Convert.ToInt16(Tabla_Info_EBorde.Rows(i).Cells(16).Value)
-            Seccion(i / 2).EB_I_Top.RefH.Acero = Tabla_Info_EBorde.Rows(i).Cells(17).Value
+            Seccion(i / 2).EB_I_Top.RefH.Capas = Convert.ToInt16(Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Ramas).Value)
+            Seccion(i / 2).EB_I_Top.RefH.Acero = Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_BarraRamas).Value
 
             Dim area_ref_var As Single = 0
             If Seccion(i / 2).EB_I_Top.RefH.Acero = "User" Then
-                area_ref_var = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(18).Value)
+                area_ref_var = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_AsEq).Value)
             Else
                 area_ref_var = AreaRefuerzo(Seccion(i / 2).EB_I_Top.RefH.Acero)
             End If
 
             Seccion(i / 2).EB_I_Top.RefH.Acero_T = area_ref_var * Seccion(i / 2).EB_I_Top.RefH.Capas
 
-            Seccion(i / 2).EB_I_Top.RefH.Separacion = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(19).Value)
+            Seccion(i / 2).EB_I_Top.RefH.Separacion = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Sep).Value)
 
             If Seccion(i / 2).EB_I_Top.Cuantia_L > (2.8 / 420) Then
                 Seccion(i / 2).EB_I_Top.Tipo_EB_Req = "No especial"
@@ -623,26 +690,26 @@ Public Class Form_06_00_PagInfoMuros
             End If
 
             '--------- INFORMACION DE EB DERECHO ---------------
-            Seccion(i / 2).EB_D_Top.L_EB = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(21).Value)
+            Seccion(i / 2).EB_D_Top.L_EB = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Lh).Value)
             Seccion(i / 2).EB_D_Bot.L_EB = Seccion(i / 2).EB_D_Top.L_EB
 
-            Seccion(i / 2).EB_D_Top.Barras_L.Barras_2 = Tabla_Info_EBorde.Rows(i).Cells(22).Value
-            Seccion(i / 2).EB_D_Top.Barras_L.Barras_3 = Tabla_Info_EBorde.Rows(i).Cells(23).Value
-            Seccion(i / 2).EB_D_Top.Barras_L.Barras_4 = Tabla_Info_EBorde.Rows(i).Cells(24).Value
-            Seccion(i / 2).EB_D_Top.Barras_L.Barras_5 = Tabla_Info_EBorde.Rows(i).Cells(25).Value
-            Seccion(i / 2).EB_D_Top.Barras_L.Barras_6 = Tabla_Info_EBorde.Rows(i).Cells(26).Value
-            Seccion(i / 2).EB_D_Top.Barras_L.Barras_7 = Tabla_Info_EBorde.Rows(i).Cells(27).Value
-            Seccion(i / 2).EB_D_Top.Barras_L.Barras_8 = Tabla_Info_EBorde.Rows(i).Cells(28).Value
-            Seccion(i / 2).EB_D_Top.Barras_L.Barras_10 = Tabla_Info_EBorde.Rows(i).Cells(29).Value
+            Seccion(i / 2).EB_D_Top.Barras_L.Barras_2 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B2).Value
+            Seccion(i / 2).EB_D_Top.Barras_L.Barras_3 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B3).Value
+            Seccion(i / 2).EB_D_Top.Barras_L.Barras_4 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B4).Value
+            Seccion(i / 2).EB_D_Top.Barras_L.Barras_5 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B5).Value
+            Seccion(i / 2).EB_D_Top.Barras_L.Barras_6 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B6).Value
+            Seccion(i / 2).EB_D_Top.Barras_L.Barras_7 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B7).Value
+            Seccion(i / 2).EB_D_Top.Barras_L.Barras_8 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B8).Value
+            Seccion(i / 2).EB_D_Top.Barras_L.Barras_10 = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B10).Value
 
-            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_2 = Tabla_Info_EBorde.Rows(i + 1).Cells(22).Value
-            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_3 = Tabla_Info_EBorde.Rows(i + +1).Cells(23).Value
-            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_4 = Tabla_Info_EBorde.Rows(i + +1).Cells(24).Value
-            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_5 = Tabla_Info_EBorde.Rows(i + +1).Cells(25).Value
-            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_6 = Tabla_Info_EBorde.Rows(i + +1).Cells(26).Value
-            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_7 = Tabla_Info_EBorde.Rows(i + +1).Cells(27).Value
-            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_8 = Tabla_Info_EBorde.Rows(i + +1).Cells(28).Value
-            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_10 = Tabla_Info_EBorde.Rows(i + 1).Cells(29).Value
+            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_2 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B2).Value
+            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_3 = Tabla_Info_EBorde.Rows(i + +1).Cells(ColEB.D_B3).Value
+            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_4 = Tabla_Info_EBorde.Rows(i + +1).Cells(ColEB.D_B4).Value
+            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_5 = Tabla_Info_EBorde.Rows(i + +1).Cells(ColEB.D_B5).Value
+            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_6 = Tabla_Info_EBorde.Rows(i + +1).Cells(ColEB.D_B6).Value
+            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_7 = Tabla_Info_EBorde.Rows(i + +1).Cells(ColEB.D_B7).Value
+            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_8 = Tabla_Info_EBorde.Rows(i + +1).Cells(ColEB.D_B8).Value
+            Seccion(i / 2).EB_D_Bot.Barras_L.Barras_10 = Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B10).Value
 
             AsT_Top = 0
             AsT_Bot = 0
@@ -667,18 +734,18 @@ Public Class Form_06_00_PagInfoMuros
                 End If
             Next
 
-            Seccion(i / 2).EB_D_Top.RefH.Capas = Convert.ToInt16(Tabla_Info_EBorde.Rows(i).Cells(30).Value)
-            Seccion(i / 2).EB_D_Top.RefH.Acero = Tabla_Info_EBorde.Rows(i).Cells(31).Value
+            Seccion(i / 2).EB_D_Top.RefH.Capas = Convert.ToInt16(Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Ramas).Value)
+            Seccion(i / 2).EB_D_Top.RefH.Acero = Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_BarraRamas).Value
 
 
             If Seccion(i / 2).EB_D_Top.RefH.Acero = "User" Then
-                area_ref_var = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(32).Value)
+                area_ref_var = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_AsEq).Value)
             Else
                 area_ref_var = AreaRefuerzo(Seccion(i / 2).EB_D_Top.RefH.Acero)
             End If
 
             Seccion(i / 2).EB_D_Top.RefH.Acero_T = area_ref_var * Seccion(i / 2).EB_D_Top.RefH.Capas
-            Seccion(i / 2).EB_D_Top.RefH.Separacion = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(33).Value)
+            Seccion(i / 2).EB_D_Top.RefH.Separacion = Convert.ToSingle(Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Sep).Value)
 
             Seccion(i / 2).EB_D_Top.Cuantia_L = (AsT_Top / (Seccion(i / 2).EB_D_Top.L_EB * Seccion(i / 2).tw_Planos * 1000000)) * 100
 
@@ -1381,21 +1448,21 @@ Public Class Form_06_00_PagInfoMuros
                 If Seccion(i / 2).S_Patron = False Then
                     Tabla_Info_Seccion.Rows(i).Cells(5).Value = "None"
                     Tabla_Info_Seccion.Rows(i + 1).Cells(5).Value = "None"
-                    Tabla_Info_EBorde.Rows(i).Cells(5).Value = "None"
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(5).Value = "None"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Patron).Value = "None"
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.Patron).Value = "None"
                 Else
                     Tabla_Info_Seccion.Rows(i).Cells(5).Value = "Si"
                     Tabla_Info_Seccion.Rows(i + 1).Cells(5).Value = "Si"
-                    Tabla_Info_EBorde.Rows(i).Cells(5).Value = "Si"
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(5).Value = "Si"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Patron).Value = "Si"
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.Patron).Value = "Si"
                 End If
 
-                Tabla_Info_EBorde.Rows(i).Cells(0).Value = Seccion(i / 2).Piso
-                Tabla_Info_EBorde.Rows(i).Cells(1).Value = Seccion(i / 2).fc
-                Tabla_Info_EBorde.Rows(i).Cells(2).Value = Seccion(i / 2).tw_Planos
-                Tabla_Info_EBorde.Rows(i).Cells(3).Value = Seccion(i / 2).Lw_Planos
-                Tabla_Info_EBorde.Rows(i).Cells(4).Value = "Top"
-                Tabla_Info_EBorde.Rows(i + 1).Cells(4).Value = "Bottom"
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Piso).Value = Seccion(i / 2).Piso
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Fc).Value = Seccion(i / 2).fc
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Tw).Value = Seccion(i / 2).tw_Planos
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Lw).Value = Seccion(i / 2).Lw_Planos
+                Tabla_Info_EBorde.Rows(i).Cells(ColEB.Estacion).Value = "Top"
+                Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.Estacion).Value = "Bottom"
 
                 If proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Label = C_Lista_Secciones_Principales.Text).Ref_Modificado_Muros = False Then
 
@@ -1421,20 +1488,20 @@ Public Class Form_06_00_PagInfoMuros
                     Tabla_Info_Seccion.Rows(i).Cells(17).Value = "None"
                     Tabla_Info_Seccion.Rows(i).Cells(19).Value = "0"
 
-                    Tabla_Info_EBorde.Rows(i).Cells(5).Value = "None"
-                    Tabla_Info_EBorde.Rows(i).Cells(6).Value = ""
-                    Tabla_Info_EBorde.Rows(i).Cells(7).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(16).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(18).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(21).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(29).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(30).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(32).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(33).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Patron).Value = "None"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.Similar).Value = ""
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Lh).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Ramas).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_AsEq).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Lh).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B10).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Ramas).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_AsEq).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Sep).Value = 0
 
-                    Tabla_Info_EBorde.Rows(i).Cells(17).Value = "#2"
-                    Tabla_Info_EBorde.Rows(i).Cells(19).Value = 0
-                    Tabla_Info_EBorde.Rows(i).Cells(31).Value = "#2"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_BarraRamas).Value = "#2"
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Sep).Value = 0
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_BarraRamas).Value = "#2"
 
                 Else
 
@@ -1462,52 +1529,52 @@ Public Class Form_06_00_PagInfoMuros
                     Tabla_Info_Seccion.Rows(i).Cells(18).Value = Seccion(i / 2).RefH_W_Col.Separacion
                     Tabla_Info_Seccion.Rows(i).Cells(19).Value = Convert.ToString(Seccion(i / 2).RefH_W_Col.Capas)
 
-                    Tabla_Info_EBorde.Rows(i).Cells(7).Value = Seccion(i / 2).EB_I_Top.L_EB
-                    Tabla_Info_EBorde.Rows(i).Cells(8).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_2
-                    Tabla_Info_EBorde.Rows(i).Cells(9).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_3
-                    Tabla_Info_EBorde.Rows(i).Cells(10).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_4
-                    Tabla_Info_EBorde.Rows(i).Cells(11).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_5
-                    Tabla_Info_EBorde.Rows(i).Cells(12).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_6
-                    Tabla_Info_EBorde.Rows(i).Cells(13).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_7
-                    Tabla_Info_EBorde.Rows(i).Cells(14).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_8
-                    Tabla_Info_EBorde.Rows(i).Cells(15).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_10
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Lh).Value = Seccion(i / 2).EB_I_Top.L_EB
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B2).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_2
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B3).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_3
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B4).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_4
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B5).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_5
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B6).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_6
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B7).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_7
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B8).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_8
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_B10).Value = Seccion(i / 2).EB_I_Top.Barras_L.Barras_10
 
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(8).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_2
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(9).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_3
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(10).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_4
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(11).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_5
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(12).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_6
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(13).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_7
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(14).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_8
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(15).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_10
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B2).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_2
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B3).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_3
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B4).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_4
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B5).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_5
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B6).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_6
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B7).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_7
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B8).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_8
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.I_B10).Value = Seccion(i / 2).EB_I_Bot.Barras_L.Barras_10
 
-                    Tabla_Info_EBorde.Rows(i).Cells(16).Value = Convert.ToString(Seccion(i / 2).EB_I_Top.RefH.Capas)
-                    Tabla_Info_EBorde.Rows(i).Cells(17).Value = Seccion(i / 2).EB_I_Top.RefH.Acero
-                    Tabla_Info_EBorde.Rows(i).Cells(19).Value = Seccion(i / 2).EB_I_Top.RefH.Separacion
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Ramas).Value = Convert.ToString(Seccion(i / 2).EB_I_Top.RefH.Capas)
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_BarraRamas).Value = Seccion(i / 2).EB_I_Top.RefH.Acero
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.I_Sep).Value = Seccion(i / 2).EB_I_Top.RefH.Separacion
 
-                    Tabla_Info_EBorde.Rows(i).Cells(21).Value = Seccion(i / 2).EB_D_Top.L_EB
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Lh).Value = Seccion(i / 2).EB_D_Top.L_EB
 
-                    Tabla_Info_EBorde.Rows(i).Cells(22).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_2
-                    Tabla_Info_EBorde.Rows(i).Cells(23).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_3
-                    Tabla_Info_EBorde.Rows(i).Cells(24).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_4
-                    Tabla_Info_EBorde.Rows(i).Cells(25).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_5
-                    Tabla_Info_EBorde.Rows(i).Cells(26).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_6
-                    Tabla_Info_EBorde.Rows(i).Cells(27).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_7
-                    Tabla_Info_EBorde.Rows(i).Cells(28).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_8
-                    Tabla_Info_EBorde.Rows(i).Cells(29).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_10
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B2).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_2
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B3).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_3
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B4).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_4
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B5).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_5
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B6).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_6
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B7).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_7
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B8).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_8
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_B10).Value = Seccion(i / 2).EB_D_Top.Barras_L.Barras_10
 
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(22).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_2
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(23).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_3
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(24).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_4
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(25).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_5
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(26).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_6
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(27).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_7
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(28).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_8
-                    Tabla_Info_EBorde.Rows(i + 1).Cells(29).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_10
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B2).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_2
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B3).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_3
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B4).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_4
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B5).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_5
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B6).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_6
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B7).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_7
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B8).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_8
+                    Tabla_Info_EBorde.Rows(i + 1).Cells(ColEB.D_B10).Value = Seccion(i / 2).EB_D_Bot.Barras_L.Barras_10
 
-                    Tabla_Info_EBorde.Rows(i).Cells(30).Value = Convert.ToString(Seccion(i / 2).EB_D_Top.RefH.Capas)
-                    Tabla_Info_EBorde.Rows(i).Cells(31).Value = Seccion(i / 2).EB_D_Top.RefH.Acero
-                    Tabla_Info_EBorde.Rows(i).Cells(33).Value = Seccion(i / 2).EB_D_Top.RefH.Separacion
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Ramas).Value = Convert.ToString(Seccion(i / 2).EB_D_Top.RefH.Capas)
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_BarraRamas).Value = Seccion(i / 2).EB_D_Top.RefH.Acero
+                    Tabla_Info_EBorde.Rows(i).Cells(ColEB.D_Sep).Value = Seccion(i / 2).EB_D_Top.RefH.Separacion
 
                 End If
             Next

@@ -51,7 +51,23 @@
         Public Property Modelo As ModeloConcretoDemanda = ModeloConcretoDemanda.PopovicsSinConfinar
         Public Property FormaPlastica As FormaCurvaturaPlastica = FormaCurvaturaPlastica.Triangular
 
-        Private ReadOnly _cacheNom As New Dictionary(Of Long, ResultadoSeccionLab)
+        ' ── Muro real del proyecto (MuroLabFactory). Nothing → muro de referencia. ──
+        ''' <summary>Sección de cada nivel (la de la base del piso de arriba); Nothing donde no hay.</summary>
+        Public Property SeccionesNivel As List(Of SeccionMuroLab)
+        ''' <summary>Pu por nivel (compresión +); NaN = sin dato. Nothing → PuBase·(1 − z/H).</summary>
+        Public Property PuNiveles As Double()
+        Public Property OrigenPu As String = ""
+        ''' <summary>Mu y Vu en la base para lw ≥ Mu/4Vu de la extensión vertical (NaN = sin dato).</summary>
+        Public Property MuBase As Double = Double.NaN
+        Public Property VuBase As Double = Double.NaN
+
+        Private ReadOnly _cacheNom As New Dictionary(Of Tuple(Of SeccionMuroLab, Long), ResultadoSeccionLab)
+
+        Public Function SeccionDeNivel(i As Integer) As SeccionMuroLab
+            If SeccionesNivel Is Nothing Then Return Seccion
+            If i < 0 OrElse i >= SeccionesNivel.Count Then Return Nothing
+            Return SeccionesNivel(i)
+        End Function
 
         Public Sub New(muro As MuroLab, seccion As SeccionMuroLab)
             Me.Muro = muro : Me.Seccion = seccion
@@ -59,15 +75,19 @@
 
         ''' <summary>Pu(z) = Pu,base·(1 − z/H): hipótesis del caso de referencia.</summary>
         Public Function PuNivel(i As Integer) As Double
+            If PuNiveles IsNot Nothing Then Return If(i < PuNiveles.Length, PuNiveles(i), Double.NaN)
             Dim H = Muro.H
             Return PuBase * (1.0 - (Muro.Niveles(i).Z - Muro.Niveles(0).Z) / H)
         End Function
 
-        Private Function CnomCache(P As Double) As ResultadoSeccionLab
-            Dim k = CLng(Math.Round(P * 100))
+        Private Function CnomCache(i As Integer, P As Double) As ResultadoSeccionLab
+            Dim sec = SeccionDeNivel(i)
+            If sec Is Nothing Then Return New ResultadoSeccionLab With {.Mensaje = "Sin sección en este nivel."}
+            If Double.IsNaN(P) Then Return New ResultadoSeccionLab With {.Mensaje = "Sin Pu en este nivel (sin combinaciones de sismo en la dirección del muro)."}
+            Dim k = Tuple.Create(sec, CLng(Math.Round(P * 100)))
             Dim r As ResultadoSeccionLab = Nothing
             If Not _cacheNom.TryGetValue(k, r) Then
-                r = Seccion.Cnom(P, True)
+                r = sec.Cnom(P, True)
                 _cacheNom(k) = r
             End If
             Return r
@@ -88,11 +108,15 @@
             Dim n = m.Niveles.Count
             ev.Muro = m
             ReDim ev.Pu(n - 1) : ReDim ev.SeccionNom(n - 1) : ReDim ev.SeccionDem(n - 1) : ReDim ev.LEBh(n - 1)
-            ev.Hipotesis.Add($"Pu(z) = {PuBase:F0}·(1 − z/H) kN (compresión).")
+            If PuNiveles Is Nothing Then
+                ev.Hipotesis.Add($"Pu(z) = {PuBase:F0}·(1 − z/H) kN (compresión).")
+            Else
+                ev.Hipotesis.Add(If(OrigenPu <> "", OrigenPu, "Pu por nivel dado."))
+            End If
             ev.Hipotesis.Add($"Cdemanda con concreto '{If(Modelo = ModeloConcretoDemanda.PopovicsSinConfinar, "Popovics sin confinar", "no confinado parabólico")}'.")
             For i = 0 To n - 1
                 ev.Pu(i) = PuNivel(i)
-                ev.SeccionNom(i) = CnomCache(ev.Pu(i))
+                ev.SeccionNom(i) = CnomCache(i, ev.Pu(i))
                 If ev.SeccionNom(i).Convergio Then m.Niveles(i).Cnom = ev.SeccionNom(i).C
                 ev.LEBh(i) = Double.NaN
             Next
@@ -110,7 +134,9 @@
                 For i = 0 To n - 1
                     Dim phi = res.Niveles(i).Magnitud
                     If Double.IsNaN(phi) OrElse Math.Abs(phi) < p.CurvaturaCero Then Continue For
-                    Dim d = Seccion.Cdemanda(ev.Pu(i), phi, phi > 0, Modelo)
+                    Dim secN = SeccionDeNivel(i)
+                    If secN Is Nothing OrElse Double.IsNaN(ev.Pu(i)) Then Continue For
+                    Dim d = secN.Cdemanda(ev.Pu(i), phi, phi > 0, Modelo)
                     ev.SeccionDem(i) = d
                     If d.Convergio Then
                         m.Niveles(i).Cdemanda = d.C
@@ -151,7 +177,7 @@
             Dim crit = ev.Normativo.Niveles(0)
             ev.RequiereNormativo = (crit.Estado = EstadoEval.Excede)
             If ev.RequiereNormativo Then
-                ev.ExtensionVerticalNormativa = DetalladoEBLab.ExtensionVertical(m.Niveles(0).Lw, Double.NaN, Double.NaN, ev.AvisoExtension)
+                ev.ExtensionVerticalNormativa = DetalladoEBLab.ExtensionVertical(m.Niveles(0).Lw, MuBase, VuBase, ev.AvisoExtension)
             End If
             For i = 0 To n - 1
                 Dim rn = res.Niveles(i)

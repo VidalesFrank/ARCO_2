@@ -206,7 +206,9 @@ Public Class Form_06_PagMuros
                     ' Cells(2) = AxisAngle (eje local 1, a lo largo del muro). Antes:
                     ' "> 10 → Y", que marcaba como Y un muro a 180°. La dirección
                     ' decide qué combinaciones entran a c (C.21.9.6.2).
-                    Dim dirMuro = MuroCombinacionesCService.DireccionPorAngulo(Convert.ToDouble(Tabla.Rows(rowIndex).Cells(2).Value))
+                    Dim anguloMuro = Convert.ToDouble(Tabla.Rows(rowIndex).Cells(2).Value)
+                    Dim dirMuro = MuroCombinacionesCService.DireccionPorAngulo(anguloMuro)
+                    proyecto.Elementos.Muros.Lista_Muros(i).AxisAngle = anguloMuro
                     proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Direccion_Muro = dirMuro
                     proyecto.Elementos.Muros.Lista_Muros(i).Direccion = dirMuro
 
@@ -439,6 +441,14 @@ Public Class Form_06_PagMuros
             .Multiselect = False
             If .ShowDialog = Windows.Forms.DialogResult.OK Then
                 Form_02_PagColumnas.Importar_Datos_de_Excel(.FileName, Tabla_Fuerzas, "Fuerzas", "Pier")
+                ' Si el mismo Excel trae los desplazamientos de piso (Story Max Over Avg Displacements),
+                ' quedan en el proyecto para el laboratorio de EB, que si no los encuentra los pide.
+                Try
+                    Dim hoja = LaboratorioEB.DesplazamientosLab.CargarEnProyecto(.FileName, proyecto)
+                    If hoja IsNot Nothing Then Logger.Info("Form_06_PagMuros.LlenarTabla_Fuerzas", $"Desplazamientos de piso cargados: {hoja}")
+                Catch ex As Exception
+                    Logger.Warning("Form_06_PagMuros.LlenarTabla_Fuerzas", "Desplazamientos de piso no legibles: " & ex.Message)
+                End Try
                 Return True
             End If
         End With
@@ -1181,14 +1191,7 @@ Public Class Form_06_PagMuros
                                          End Sub
         Menu_Muros.Items.Add(itemParametros)
 
-        ' Laboratorio de EB (experimental, solo lectura; ver docs/laboratorio-eb.md)
-        Dim itemLabEB As New ToolStripMenuItem("Laboratorio EB (experimental)")
-        itemLabEB.ForeColor = Color.FromArgb(255, 213, 79)
-        itemLabEB.BackColor = Color.FromArgb(87, 87, 87)
-        AddHandler itemLabEB.Click, Sub(s2, ev2)
-                                        Form_LaboratorioEB.Abrir(Me)
-                                    End Sub
-        Menu_Muros.Items.Add(itemLabEB)
+        ' El laboratorio de EB vive en Resultados de muros → Herramientas.
 
         ' Sub-item "Fuerzas (Pier Forces)" en "Actualizar Información".
         ' Permite recargar la envolvente sin tocar refuerzo manual ni secciones ya ingresadas.
