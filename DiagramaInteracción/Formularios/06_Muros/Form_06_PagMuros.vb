@@ -1181,6 +1181,15 @@ Public Class Form_06_PagMuros
                                          End Sub
         Menu_Muros.Items.Add(itemParametros)
 
+        ' Laboratorio de EB (experimental, solo lectura; ver docs/laboratorio-eb.md)
+        Dim itemLabEB As New ToolStripMenuItem("Laboratorio EB (experimental)")
+        itemLabEB.ForeColor = Color.FromArgb(255, 213, 79)
+        itemLabEB.BackColor = Color.FromArgb(87, 87, 87)
+        AddHandler itemLabEB.Click, Sub(s2, ev2)
+                                        Form_LaboratorioEB.Abrir(Me)
+                                    End Sub
+        Menu_Muros.Items.Add(itemLabEB)
+
         ' Sub-item "Fuerzas (Pier Forces)" en "Actualizar Información".
         ' Permite recargar la envolvente sin tocar refuerzo manual ni secciones ya ingresadas.
         Dim itemFuerzas As New ToolStripMenuItem("Fuerzas (Pier Forces)")

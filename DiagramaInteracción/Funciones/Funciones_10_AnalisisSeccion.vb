@@ -802,6 +802,55 @@ Public Module Funciones_10_AnalisisSeccion
     ' P [kN], M [kN·m] respecto al centroide geométrico.
     ' ems_max = deformación máxima en tracción del acero (positivo = tracción).
     ' ecc_max = deformación máxima en compresión del concreto.
+    ''' <summary>
+    ''' Eje neutro c que equilibra P_axial bajo una curvatura κ IMPUESTA (no barrida),
+    ''' con el mismo evaluador de fibras del momento-curvatura (θ = 0, rectangular).
+    ''' Agregado para el Laboratorio de EB (2026-11-28); no cambia EvalFibras.
+    ''' Convergio = False si ningún c en el rango equilibra P (p. ej. el concreto
+    ''' no confinado ya se descargó a ε &gt; 0.003).
+    ''' </summary>
+    Public Function EjeNeutroBajoCurvatura10(B As Single, H As Single, rec As Single,
+                                             barras As List(Of RefuerzoSimple),
+                                             fc As Single, fy As Single, Es As Single,
+                                             fcc As Single, eps_cc As Single, eps_cu_conf As Single,
+                                             P_axial As Single, kappa As Single,
+                                             ByRef M As Single, ByRef ecc_max As Single,
+                                             ByRef ems_max As Single, ByRef Convergio As Boolean) As Single
+        Dim projMax = ProyeccionMaxima10(TipoSeccion10.Rectangular, B, H, 0.0F)
+        Dim P As Single
+        ' P(c) NO es monótona: con concreto que se descarga (ε > εcu) más c puede
+        ' bajar P. Barrido geométrico hasta el PRIMER cruce y bisección dentro.
+        Const NBARRIDO As Integer = 400
+        Dim cMin = 0.0001F, cMax = projMax * 40.0F
+        Dim c_lo = cMin, c_hi = cMax
+        Dim hayCruce As Boolean = False
+        Dim cAnt = cMin
+        For k = 1 To NBARRIDO
+            Dim cK = CSng(cMin * Math.Pow(cMax / cMin, k / CDbl(NBARRIDO)))
+            EvalFibras(B, H, TipoSeccion10.Rectangular, rec, barras, fc, fy, Es, fcc, eps_cc, eps_cu_conf,
+                       kappa, cK, P, M, ems_max, ecc_max)
+            If P > P_axial Then c_lo = cAnt : c_hi = cK : hayCruce = True : Exit For
+            cAnt = cK
+        Next
+        If Not hayCruce Then
+            Convergio = False
+            Return Single.NaN
+        End If
+        For iter = 0 To 100
+            Dim c_try = (c_lo + c_hi) / 2.0F
+            EvalFibras(B, H, TipoSeccion10.Rectangular, rec, barras, fc, fy, Es, fcc, eps_cc, eps_cu_conf,
+                       kappa, c_try, P, M, ems_max, ecc_max)
+            If P > P_axial Then c_hi = c_try Else c_lo = c_try
+            If Math.Abs(c_hi - c_lo) < 0.00001F Then Exit For
+        Next
+        Dim c = (c_lo + c_hi) / 2.0F
+        EvalFibras(B, H, TipoSeccion10.Rectangular, rec, barras, fc, fy, Es, fcc, eps_cc, eps_cu_conf,
+                   kappa, c, P, M, ems_max, ecc_max)
+        Dim tol = Math.Max(1.0F, 0.005F * Math.Abs(P_axial))
+        Convergio = Math.Abs(P - P_axial) <= tol
+        Return c
+    End Function
+
     Private Sub EvalFibras(B As Single, H As Single,
                             tipoSec As TipoSeccion10, rec As Single,
                             barras As List(Of RefuerzoSimple),

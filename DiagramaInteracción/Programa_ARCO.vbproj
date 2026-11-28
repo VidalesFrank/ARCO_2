@@ -788,6 +788,18 @@
     </Compile>
     <Compile Include="Formularios\06_Muros\MuroService.vb" />
     <Compile Include="Formularios\06_Muros\MuroService.Charts.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Modelos.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Cinematica.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Metodos.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Seccion.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Detallado.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_Evaluador.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Tema.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Diagramas.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Paneles.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\Form_LaboratorioEB.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Formularios\06_Muros\MuroCService.vb" />
     <Compile Include="Formularios\06_Muros\MuroCombinacionesCService.vb" />
     <Compile Include="Formularios\06_Muros\MurosMacroService.vb" />

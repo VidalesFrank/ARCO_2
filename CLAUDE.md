@@ -1,4 +1,4 @@
-# ARCO_2 — Contexto de desarrollo para Claude
+﻿# ARCO_2 — Contexto de desarrollo para Claude
 
 ## Qué es este proyecto
 
@@ -237,6 +237,24 @@ que "Ver Diagrama P-M" y "Ver Sección Muro" mostraran diagramas distintos.
   aceptación de la empresa, no de la norma: se conserva.
 - Dirección del muro: `DireccionPorAngulo(AxisAngle)` por |sen| vs |cos| (antes
   "ángulo > 10 → Y", que marcaba como Y un muro a 180°).
+
+### Laboratorio de elementos de borde — EXPERIMENTAL (desde 2026-11-28)
+`Formularios/06_Muros/LaboratorioEB/` (`ARCO.LaboratorioEB`), documento `docs/laboratorio-eb.md`.
+Herramienta de estudio, **solo lectura**: no alimenta el diseño ni escribe en el `.esm`.
+Métodos A (NSR-10, normativo), B (altura restante, comparativo), C–F (investigación) y G (fibras),
+cada resultado con su clase y su **TipoC** (Nominal ≠ Demanda); sin C no hay índice.
+Cnom = `CalcularEjeNeutroDadoP`; Cdemanda = `EjeNeutroBajoCurvatura10` (envoltorio de `EvalFibras`).
+**Trampa:** con concreto que se descarga, P(c) no es monótona: se barre hasta el primer cruce, y
+con el modelo no confinado, εc > 0.003 = estado no admisible. Hoy δu es `D_Techo_X/Y` (lo escribe
+el usuario): ARCO no importa desplazamientos de ETABS. Interfaz: Muros → "Laboratorio EB (experimental)"
+(`Form_LaboratorioEB`, solo el muro de referencia; el cálculo lo orquesta `EvaluadorLabEB`, y
+`EvaluarTodos` + `LecturaLabEB` dan el modo comparar y la lectura para decidir).
+**UI propia, no MS Chart** (`LabEB_UI_*`: diagramas GDI+ con cursor y tarjeta, sección con ε, KPI,
+tema oscuro/claro). **DPI:** ARCO es *DPI unaware* a propósito (app.manifest); el laboratorio se abre
+con `Form_LaboratorioEB.Abrir(owner)`, que crea **solo esa ventana** en per-monitor v2
+(`DpiLab`) y escala todo con `_esc`. Fuentes en **píxeles** ya escalados (`DibujoLab.Fuente`): en
+modo mixto no confiar en los puntos. VB no distingue mayúsculas: un helper `E()` choca con el
+parámetro `e` de `OnPaint`, y `Byte − Byte` desborda (mezclar colores en `Integer`).
 
 ### Macroparámetros (`MurosMacroService`)
 - **Pisos:** `MurosMacroService.NumeroPisos` (pisos distintos con muros).
