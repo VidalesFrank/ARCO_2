@@ -1206,4 +1206,189 @@ Public NotInheritable Class ZapataService
 
     End Function
 
+    ' =====================================================================
+    ' Cálculo de una zapata (antes dentro de Form_07_Pag_Zapatas.Button1_Click)
+    ' =====================================================================
+
+    ''' <summary>
+    ''' Refuerzo inferior de la zapata a partir de lo que hay en la tabla, y la
+    ''' cuantía colocada en cada dirección (ActualizarCuantiasColocadas).
+    ''' L2: barras repartidas a lo ancho de L_b · L1: repartidas a lo ancho de L_h.
+    ''' </summary>
+    Public Shared Sub ArmarRefuerzoInferior(z As cZapata,
+                                            barraL2 As String, asL2 As Double, cantL2 As Double,
+                                            barraL1 As String, asL1 As Double, cantL1 As Double)
+        z.Refuerzos.Clear()
+        z.Refuerzos.Add(New cRefuerzo With {
+            .Direccion = eDireccionRefuerzo.L2, .Tipo = eTipoRefuerzo.Inferior,
+            .Diametro = barraL2, .Diametro_mm = 15.9, .AreaBarra = asL2, .Cantidad = cantL2,
+            .Espaciamiento = (z.L_b - 2 * z.rec) / cantL2})
+        z.Refuerzos.Add(New cRefuerzo With {
+            .Direccion = eDireccionRefuerzo.L1, .Tipo = eTipoRefuerzo.Inferior,
+            .Diametro = barraL1, .Diametro_mm = 15.9, .AreaBarra = asL1, .Cantidad = cantL1,
+            .Espaciamiento = (z.L_h - 2 * z.rec) / cantL1})
+        ActualizarCuantiasColocadas(z)
+    End Sub
+
+    ''' <summary>
+    ''' Cuantía colocada por dirección, con el ancho sobre el que se REPARTEN las
+    ''' barras (el mismo ancho del Mu que resisten en EvaluarZapata):
+    '''   ρ_L1 = As(barras L1, repartidas en L_h) / (L_h·d)  ↔  Mu_1 con ancho L2 = L_h
+    '''   ρ_L2 = As(barras L2, repartidas en L_b) / (L_b·d)  ↔  Mu_2 con ancho L1 = L_b
+    ''' Hasta 2026-11-28: (1) solo se calculaba al GENERAR los elementos, con los
+    ''' valores generales, así que el refuerzo editado en la tabla no llegaba a la
+    ''' flexión; y (2) los anchos estaban cruzados (ρ_L1 dividía por L_b), lo que
+    ''' solo daba igual en zapatas cuadradas.
+    ''' </summary>
+    Public Shared Sub ActualizarCuantiasColocadas(z As cZapata)
+        Dim rL1 = z.Refuerzos.FirstOrDefault(Function(r) r.Direccion = eDireccionRefuerzo.L1)
+        Dim rL2 = z.Refuerzos.FirstOrDefault(Function(r) r.Direccion = eDireccionRefuerzo.L2)
+        z.Rho_L1 = If(rL1 IsNot Nothing AndAlso z.L_h * z.d > 0, rL1.AsTotal / (z.L_h * z.d * 1000000), 0)
+        z.Rho_L2 = If(rL2 IsNot Nothing AndAlso z.L_b * z.d > 0, rL2.AsTotal / (z.L_b * z.d * 1000000), 0)
+    End Sub
+
+    ''' <summary>Una combinación evaluada: la reacción de ETABS y su resultado.</summary>
+    Public Class FilaCalculoZapata
+        Public Property Reaccion As cCombinacionPila
+        Public Property Resultado As ResultadoZapata
+        Public Property EsDinamica As Boolean
+    End Class
+
+    ''' <summary>
+    ''' Resumen de la tabla de reporte del módulo (una fila por zapata). Se
+    ''' acumula combinación por combinación EXACTAMENTE como lo hacía el
+    ''' formulario: suelo estático y dinámico por separado; punzonamiento,
+    ''' cortante y flexión compartidos entre las dos listas (primero estáticas,
+    ''' luego dinámicas). Cubierto por ZapataCalculoTests contra el código original.
+    ''' </summary>
+    Public Class ResumenCalculoZapata
+        Public g_Esf_max As Double = Double.MinValue
+        Public g_adm As Double
+        Public F_Esf As Double = Double.MaxValue
+
+        Public g_Esf_max_Din As Double = Double.MinValue
+        Public g_adm_Din As Double
+        Public F_Esf_Din As Double = Double.MaxValue
+
+        Public Vu_Punzonamiento_max As Double = Double.MinValue
+        Public Vc_Punzonamiento As Double = Double.MaxValue
+        Public check_Punzonamiento As Boolean
+        Public F_Punzonamiento As Double = Double.MaxValue
+
+        Public Vu_Cortante_max As Double = Double.MinValue
+        Public Vc_Cortante As Double
+        Public Check_Cortante As Boolean
+        Public F_Cortante As Double = Double.MaxValue
+
+        Public M_Max As Double = Double.MinValue
+        Public Rho_Req As Double
+        Public Rho_Col As Double
+        Public F_Momento As Double = Double.MaxValue
+
+        Public ReadOnly Property CumpleSueloEst As Boolean
+            Get
+                Return g_Esf_max * 0.9 < g_adm
+            End Get
+        End Property
+        Public ReadOnly Property CumpleSueloDin As Boolean
+            Get
+                Return g_Esf_max_Din * 0.9 < g_adm_Din
+            End Get
+        End Property
+        Public ReadOnly Property CumpleFlexion As Boolean
+            Get
+                Return F_Momento > 0.9
+            End Get
+        End Property
+
+        Public Sub Acumular(res As ResultadoZapata, z As cZapata, esDinamica As Boolean)
+            If esDinamica Then
+                g_Esf_max_Din = Math.Max(g_Esf_max_Din, res.qMax)
+                If (z.qAdm_Din / g_Esf_max_Din) < F_Esf_Din Then
+                    g_adm_Din = z.qAdm_Din
+                    F_Esf_Din = z.qAdm_Din / g_Esf_max_Din
+                End If
+            Else
+                g_Esf_max = Math.Max(g_Esf_max, res.qMax)
+                If (z.qAdm_Est / g_Esf_max) < F_Esf Then
+                    g_adm = z.qAdm_Est
+                    F_Esf = z.qAdm_Est / g_Esf_max
+                End If
+            End If
+
+            Dim vuAbs As Double = Math.Abs(res.Vu_p)
+            If vuAbs > 0 AndAlso (res.Vc_p / vuAbs) < F_Punzonamiento Then
+                Vu_Punzonamiento_max = Math.Max(Vu_Punzonamiento_max, vuAbs)
+                Vc_Punzonamiento = Math.Min(Vc_Punzonamiento, res.Vc_p)
+                check_Punzonamiento = res.CumplePunzonamiento
+                F_Punzonamiento = res.Vc_p / vuAbs
+            End If
+
+            ' Guardas contra Infinity/NaN — si no hay demanda de cortante o
+            ' cuantía requerida (combinación sin fuerza), la división
+            ' cortaría la exportación con "Value can't be NaN or infinity".
+            Dim Vu_C_max As Double = Math.Max(res.Vu1_C, res.Vu3_C)
+            If Vu_C_max > 0 AndAlso (res.Vc2_C / Vu_C_max) < F_Cortante Then
+                Vu_Cortante_max = Vu_C_max
+                Vc_Cortante = res.Vc2_C
+                Check_Cortante = res.CumpleCortante_1 And res.CumpleCortante_3
+                F_Cortante = res.Vc2_C / Vu_C_max
+            End If
+
+            Vu_C_max = Math.Max(res.Vu2_C, res.Vu4_C)
+            If Vu_C_max > 0 AndAlso (res.Vc1_C / Vu_C_max) < F_Cortante Then
+                Vu_Cortante_max = Vu_C_max
+                Vc_Cortante = res.Vc1_C
+                Check_Cortante = res.CumpleCortante_2 And res.CumpleCortante_4
+                F_Cortante = res.Vc1_C / Vu_C_max
+            End If
+
+            Dim F1_M As Double = If(res.Rho_1 > 0, z.Rho_L1 / res.Rho_1, Double.MaxValue)
+            Dim F2_M As Double = If(res.Rho_2 > 0, z.Rho_L2 / res.Rho_2, Double.MaxValue)
+
+            If F_Momento > Math.Min(F1_M, F2_M) Then
+                F_Momento = Math.Min(F1_M, F2_M)
+                If F1_M < F2_M Then
+                    M_Max = res.Mu_1
+                    Rho_Req = res.Rho_1
+                    Rho_Col = z.Rho_L1
+                Else
+                    M_Max = res.Mu_2
+                    Rho_Req = res.Rho_2
+                    Rho_Col = z.Rho_L2
+                End If
+            End If
+        End Sub
+    End Class
+
+    Public Class CalculoZapata
+        Public Property Filas As New List(Of FilaCalculoZapata)
+        Public Property Resumen As New ResumenCalculoZapata
+    End Class
+
+    ''' <summary>
+    ''' Evalúa la zapata con sus combinaciones estáticas y dinámicas (filtradas de
+    ''' las reacciones por joint), guarda cada resultado en z.Resultados y arma el
+    ''' resumen. Las estáticas van primero: el orden importa en el resumen.
+    ''' </summary>
+    Public Shared Function CalcularZapata(z As cZapata, reacciones As IEnumerable(Of cCombinacionPila),
+                                          combsEst As HashSet(Of String), combsDin As HashSet(Of String),
+                                          usarPeso As Boolean, limDinN As Double) As CalculoZapata
+        Dim calc As New CalculoZapata()
+        z.Lista_Combinaciones_Estaticas = reacciones.Where(Function(r) combsEst.Contains(r.LoadCase) AndAlso r.JointLabel = z.Label_joint).ToList()
+        z.Lista_Combinaciones_Dinamicas = reacciones.Where(Function(r) combsDin.Contains(r.LoadCase) AndAlso r.JointLabel = z.Label_joint).ToList()
+        z.Resultados.Clear()
+
+        For Each grupo In {(z.Lista_Combinaciones_Estaticas, False), (z.Lista_Combinaciones_Dinamicas, True)}
+            For Each comb In grupo.Item1
+                Dim res As ResultadoZapata = Funciones_Zapatas.EvaluarZapata(z, comb.FZ, comb.MX, comb.MY,
+                                                                             If(grupo.Item2, "DIN", "EST"), usarPeso, limDinN)
+                z.Resultados(comb.LoadCase) = res
+                calc.Filas.Add(New FilaCalculoZapata With {.Reaccion = comb, .Resultado = res, .EsDinamica = grupo.Item2})
+                calc.Resumen.Acumular(res, z, grupo.Item2)
+            Next
+        Next
+        Return calc
+    End Function
+
 End Class

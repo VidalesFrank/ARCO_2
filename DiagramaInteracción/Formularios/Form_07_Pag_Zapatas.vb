@@ -888,8 +888,7 @@ Public Class Form_07_Pag_Zapatas
             Seccion.Refuerzos.Add(r1)
             Seccion.Refuerzos.Add(r2)
 
-            Seccion.Rho_L1 = r2.AsTotal / (Seccion.L_b * Seccion.d * 1000000)
-            Seccion.Rho_L2 = r1.AsTotal / (Seccion.L_h * Seccion.d * 1000000)
+            ZapataService.ActualizarCuantiasColocadas(Seccion)   ' ancho del reparto de cada dirección
 
             'Materiales
             Seccion.fc = Convert.ToDouble(T_fc.Text)
@@ -1079,7 +1078,10 @@ Public Class Form_07_Pag_Zapatas
             Elemento.b = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(2).Value)
             Elemento.h = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(3).Value)
             Elemento.e = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(4).Value)
-            Elemento.d = Elemento.e - 0.075
+            ' d = e − recubrimiento, igual que al generar. Hasta 2026-11-28 aquí iba
+            ' 0.075 fijo. Un .esm sin recubrimiento (0) conserva el 0.075 de antes.
+            If Elemento.rec <= 0 Then Elemento.rec = 0.075
+            Elemento.d = Elemento.e - Elemento.rec
             Elemento.L_b = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(5).Value)
             Elemento.L_h = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(6).Value)
             Elemento.fc = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(13).Value)
@@ -1110,324 +1112,49 @@ Public Class Form_07_Pag_Zapatas
                 Elemento.EsPatron = CBool(If(Tabla_Elementos.Rows(i).Cells(COL_PATRON).Value, False))
             End If
 
-            Elemento.Refuerzos.Clear()
+            ' Refuerzo y cuantía colocada desde la tabla (ZapataService). Hasta
+            ' 2026-11-28 la cuantía ρ_L1/ρ_L2 no se recalculaba aquí.
+            ZapataService.ArmarRefuerzoInferior(Elemento,
+                Tabla_Elementos.Rows(i).Cells(7).Value, Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(8).Value), Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(9).Value),
+                Tabla_Elementos.Rows(i).Cells(10).Value, Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(11).Value), Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(12).Value))
 
-            Dim Num_Barra_L2 As String = Tabla_Elementos.Rows(i).Cells(7).Value
-            Dim As_L2 As Double = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(8).Value)
-            Dim Cant_Ref_L2 As Double = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(9).Value)
-            Dim Sep_Ref_L2 As Double = (Elemento.L_b - 2 * Elemento.rec) / Cant_Ref_L2
+            Dim calc = ZapataService.CalcularZapata(Elemento, Proyecto.Elementos.Zapatas.Reactions, combsEst, combsDin,
+                                                    Proyecto.Elementos.Zapatas.UsarPesoEstabilizante,
+                                                    Proyecto.Elementos.Zapatas.LimiteExcentricidadDinamicaN)
 
-            Dim r1 As New cRefuerzo With {
-                .Direccion = eDireccionRefuerzo.L2,
-                .Tipo = eTipoRefuerzo.Inferior,
-                .Diametro = Num_Barra_L2,
-                .Diametro_mm = 15.9,
-                .AreaBarra = As_L2,
-                .Cantidad = Cant_Ref_L2,
-                .Espaciamiento = Sep_Ref_L2
-            }
-
-            Dim Num_Barra_L1 As String = Tabla_Elementos.Rows(i).Cells(10).Value
-            Dim As_L1 As Double = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(11).Value)
-            Dim Cant_Ref_L1 As Double = Convert.ToDouble(Tabla_Elementos.Rows(i).Cells(12).Value)
-            Dim Sep_Ref_L1 As Double = (Elemento.L_h - 2 * Elemento.rec) / Cant_Ref_L1
-
-            Dim r2 As New cRefuerzo With {
-                            .Direccion = eDireccionRefuerzo.L1,
-                            .Tipo = eTipoRefuerzo.Inferior,
-                            .Diametro = Num_Barra_L1,
-                            .Diametro_mm = 15.9,
-                            .AreaBarra = As_L1,
-                            .Cantidad = Cant_Ref_L1,
-                            .Espaciamiento = Sep_Ref_L1
-                        }
-
-            Elemento.Refuerzos.Add(r1)
-            Elemento.Refuerzos.Add(r2)
-
-            Dim combosValidos_Estatica = Proyecto.Elementos.Zapatas.Reactions.
-    Where(Function(r) combsEst.Contains(r.LoadCase) _
-                   AndAlso r.JointLabel = Label_Element).ToList()
-
-            Dim combosValidos_Dinamica = Proyecto.Elementos.Zapatas.Reactions.
-    Where(Function(r) combsDin.Contains(r.LoadCase) _
-                   AndAlso r.JointLabel = Label_Element).ToList()
-
-
-            Elemento.Lista_Combinaciones_Estaticas = combosValidos_Estatica
-            Elemento.Lista_Combinaciones_Dinamicas = combosValidos_Dinamica
-
-            Elemento.Resultados.Clear()
-
-            Dim g_Esf_max As Double = Double.MinValue
-            Dim g_adm As Double
-            Dim F_Esf As Double = Double.MaxValue
-            Dim Check As Boolean = True
-
-            Dim g_Esf_max_Din As Double = Double.MinValue
-            Dim g_adm_Din As Double
-            Dim F_Esf_Din As Double = Double.MaxValue
-            Dim Check_Din As Boolean = True
-
-            Dim Vu_Punzonamiento_max As Double = Double.MinValue
-            Dim Vc_Punzonamiento As Double = Double.MaxValue
-            Dim check_Punzonamiento As Boolean
-            Dim F_Punzonamiento As Double = Double.MaxValue
-
-            Dim Vu_Cortante_max As Double = Double.MinValue
-            Dim Vc_Cortante As Double
-            Dim Check_Cortante As Boolean
-            Dim F_Cortante As Double = Double.MaxValue
-
-
-            Dim M_Max As Double = Double.MinValue
-            Dim Rho_Req As Double
-            Dim Rho_Col As Double
-            Dim F_Momento As Double = Double.MaxValue
-            Dim Check_Momento As Boolean = True
-
-            Dim usarPeso As Boolean = Proyecto.Elementos.Zapatas.UsarPesoEstabilizante
-            Dim limDinN As Double = Proyecto.Elementos.Zapatas.LimiteExcentricidadDinamicaN
-
-            For Each comb In combosValidos_Estatica
-
-                Dim P As Double = comb.FZ
-                Dim Mx As Double = comb.MX
-                Dim My As Double = comb.MY
-                Dim Op_Comb As String = "EST"
-
-                Dim res As ResultadoZapata = Funciones_Zapatas.EvaluarZapata(Elemento, P, Mx, My, Op_Comb, usarPeso, limDinN)
-
-                Elemento.Resultados(comb.LoadCase) = res
-
+            For Each filaC In calc.Filas
+                Dim comb = filaC.Reaccion
+                Dim res = filaC.Resultado
                 Dim Cumple_cortante As Boolean = res.CumpleCortante_1 And res.CumpleCortante_2 And res.CumpleCortante_3 And res.CumpleCortante_4
                 Dim Cumple_Flexion As Boolean = res.Cumple_L1 And res.Cumple_L2
 
-                TablaResultados.Rows.Add(Elemento.Nombre,
-                                            Elemento.L_b,
-                                            Elemento.L_h,
-                                            comb.LoadCase, comb.FZ, comb.MX, comb.MY,
-                                                Math.Round(res.g1, 2),
-                                                Math.Round(res.g2, 2),
-                                                Math.Round(res.g3, 2),
-                                                Math.Round(res.g4, 2),
-                                                Math.Round(res.g5, 2),
-                                                Math.Round(res.g6, 2),
-                                                Math.Round(res.g7, 2),
-                                                Math.Round(res.g8, 2),
-                                                If(res.CumpleCapacidad, "Cumple", "No cumple"),
-                                                If(res.CumplePunzonamiento, "Cumple", "No cumple"),
-                                                If(Cumple_cortante, "Cumple", "No cumple"),
-                                                If(Cumple_Flexion, "Cumple", "No cumple"))
-
-                Dim fila_res As DataGridViewRow = TablaResultados.Rows(TablaResultados.Rows.Count - 2)
-
-                Dim columnasCumple_report() As Integer = {15, 16, 17, 18}
-
-                For Each col As Integer In columnasCumple_report
-
-                    Dim valor As String = fila_res.Cells(col).Value.ToString()
-
-                    If valor = "Cumple" Then
-                        fila_res.Cells(col).Style.BackColor = Color.FromArgb(198, 239, 206)
-                        fila_res.Cells(col).Style.ForeColor = Color.FromArgb(0, 97, 0)
-                    Else
-                        fila_res.Cells(col).Style.BackColor = Color.FromArgb(255, 199, 206)
-                        fila_res.Cells(col).Style.ForeColor = Color.FromArgb(156, 0, 6)
-                    End If
-
-                    fila_res.Cells(col).Style.Alignment = DataGridViewContentAlignment.MiddleCenter
-                    fila_res.Cells(col).Style.Font = fontBold
-                Next
-
-                g_Esf_max = Math.Max(g_Esf_max, res.qMax)
-                If (Elemento.qAdm_Est / g_Esf_max) < F_Esf Then
-                    g_adm = Elemento.qAdm_Est
-                    F_Esf = Elemento.qAdm_Est / g_Esf_max
-                End If
-
-                Dim vuAbs As Double = Math.Abs(res.Vu_p)
-                If vuAbs > 0 AndAlso (res.Vc_p / vuAbs) < F_Punzonamiento Then
-                    Vu_Punzonamiento_max = Math.Max(Vu_Punzonamiento_max, vuAbs)
-                    Vc_Punzonamiento = Math.Min(Vc_Punzonamiento, res.Vc_p)
-                    check_Punzonamiento = res.CumplePunzonamiento
-                    F_Punzonamiento = res.Vc_p / vuAbs
-                End If
-
-                ' Guardas contra Infinity/NaN — si no hay demanda de cortante o
-                ' cuantía requerida (combinación sin fuerza), la división
-                ' cortaría la exportación con "Value can't be NaN or infinity".
-                Dim Vu_C_max As Double = Math.Max(res.Vu1_C, res.Vu3_C)
-                If Vu_C_max > 0 AndAlso (res.Vc2_C / Vu_C_max) < F_Cortante Then
-                    Vu_Cortante_max = Vu_C_max
-                    Vc_Cortante = res.Vc2_C
-                    Check_Cortante = res.CumpleCortante_1 And res.CumpleCortante_3
-                    F_Cortante = res.Vc2_C / Vu_C_max
-                End If
-
-                Vu_C_max = Math.Max(res.Vu2_C, res.Vu4_C)
-                If Vu_C_max > 0 AndAlso (res.Vc1_C / Vu_C_max) < F_Cortante Then
-                    Vu_Cortante_max = Vu_C_max
-                    Vc_Cortante = res.Vc1_C
-                    Check_Cortante = res.CumpleCortante_2 And res.CumpleCortante_4
-                    F_Cortante = res.Vc1_C / Vu_C_max
-                End If
-
-                Dim F1_M As Double = If(res.Rho_1 > 0, Elemento.Rho_L1 / res.Rho_1, Double.MaxValue)
-                Dim F2_M As Double = If(res.Rho_2 > 0, Elemento.Rho_L2 / res.Rho_2, Double.MaxValue)
-
-                If F_Momento > Math.Min(F1_M, F2_M) Then
-                    F_Momento = Math.Min(F1_M, F2_M)
-                    If F1_M < F2_M Then
-                        M_Max = res.Mu_1
-                        Rho_Req = res.Rho_1
-                        Rho_Col = Elemento.Rho_L1
-                    Else
-                        M_Max = res.Mu_2
-                        Rho_Req = res.Rho_2
-                        Rho_Col = Elemento.Rho_L2
-                    End If
-                End If
-
+                TablaResultados.Rows.Add(Elemento.Nombre, Elemento.L_b, Elemento.L_h,
+                                         comb.LoadCase, comb.FZ, comb.MX, comb.MY,
+                                         Math.Round(res.g1, 2), Math.Round(res.g2, 2), Math.Round(res.g3, 2), Math.Round(res.g4, 2),
+                                         Math.Round(res.g5, 2), Math.Round(res.g6, 2), Math.Round(res.g7, 2), Math.Round(res.g8, 2),
+                                         If(res.CumpleCapacidad, "Cumple", "No cumple"),
+                                         If(res.CumplePunzonamiento, "Cumple", "No cumple"),
+                                         If(Cumple_cortante, "Cumple", "No cumple"),
+                                         If(Cumple_Flexion, "Cumple", "No cumple"))
+                PintarCumple(TablaResultados.Rows(TablaResultados.Rows.Count - 2), {15, 16, 17, 18}, fontBold)
             Next
 
-            For Each comb In combosValidos_Dinamica
-
-                Dim P As Double = comb.FZ
-                Dim Mx As Double = comb.MX
-                Dim My As Double = comb.MY
-                Dim Op_Comb As String = "DIN"
-
-                Dim res As ResultadoZapata = Funciones_Zapatas.EvaluarZapata(Elemento, P, Mx, My, Op_Comb, usarPeso, limDinN)
-
-                Elemento.Resultados(comb.LoadCase) = res
-
-                Dim Cumple_cortante As Boolean = res.CumpleCortante_1 And res.CumpleCortante_2 And res.CumpleCortante_3 And res.CumpleCortante_4
-                Dim Cumple_Flexion As Boolean = res.Cumple_L1 And res.Cumple_L2
-
-                TablaResultados.Rows.Add(Elemento.Nombre,
-                            Elemento.L_b,
-                            Elemento.L_h,
-                            comb.LoadCase, comb.FZ, comb.MX, comb.MY,
-                                                Math.Round(res.g1, 2),
-                                                Math.Round(res.g2, 2),
-                                                Math.Round(res.g3, 2),
-                                                Math.Round(res.g4, 2),
-                                                Math.Round(res.g5, 2),
-                                                Math.Round(res.g6, 2),
-                                                Math.Round(res.g7, 2),
-                                                Math.Round(res.g8, 2),
-                                                If(res.CumpleCapacidad, "Cumple", "No cumple"),
-                                                If(res.CumplePunzonamiento, "Cumple", "No cumple"),
-                                                If(Cumple_cortante, "Cumple", "No cumple"),
-                                                If(Cumple_Flexion, "Cumple", "No cumple"))
-
-                Dim fila_res As DataGridViewRow = TablaResultados.Rows(TablaResultados.Rows.Count - 2)
-
-                Dim columnasCumple_report() As Integer = {15, 16, 17, 18}
-
-                For Each col As Integer In columnasCumple_report
-
-                    Dim valor As String = fila_res.Cells(col).Value.ToString()
-
-                    If valor = "Cumple" Then
-                        fila_res.Cells(col).Style.BackColor = Color.FromArgb(198, 239, 206)
-                        fila_res.Cells(col).Style.ForeColor = Color.FromArgb(0, 97, 0)
-                    Else
-                        fila_res.Cells(col).Style.BackColor = Color.FromArgb(255, 199, 206)
-                        fila_res.Cells(col).Style.ForeColor = Color.FromArgb(156, 0, 6)
-                    End If
-
-                    fila_res.Cells(col).Style.Alignment = DataGridViewContentAlignment.MiddleCenter
-                    fila_res.Cells(col).Style.Font = fontBold
-                Next
-
-                g_Esf_max_Din = Math.Max(g_Esf_max_Din, res.qMax)
-                If (Elemento.qAdm_Din / g_Esf_max_Din) < F_Esf_Din Then
-                    g_adm_Din = Elemento.qAdm_Din
-                    F_Esf_Din = Elemento.qAdm_Din / g_Esf_max_Din
-                End If
-
-                Dim vuAbs_D As Double = Math.Abs(res.Vu_p)
-                If vuAbs_D > 0 AndAlso (res.Vc_p / vuAbs_D) < F_Punzonamiento Then
-                    Vu_Punzonamiento_max = Math.Max(Vu_Punzonamiento_max, vuAbs_D)
-                    Vc_Punzonamiento = Math.Min(Vc_Punzonamiento, res.Vc_p)
-                    check_Punzonamiento = res.CumplePunzonamiento
-                    F_Punzonamiento = res.Vc_p / vuAbs_D
-                End If
-
-                ' Mismas guardas que en el bloque de combos estáticos (arriba).
-                Dim Vu_C_max As Double = Math.Max(res.Vu1_C, res.Vu3_C)
-                If Vu_C_max > 0 AndAlso (res.Vc2_C / Vu_C_max) < F_Cortante Then
-                    Vu_Cortante_max = Vu_C_max
-                    Vc_Cortante = res.Vc2_C
-                    Check_Cortante = res.CumpleCortante_1 And res.CumpleCortante_3
-                    F_Cortante = res.Vc2_C / Vu_C_max
-                End If
-
-                Vu_C_max = Math.Max(res.Vu2_C, res.Vu4_C)
-                If Vu_C_max > 0 AndAlso (res.Vc1_C / Vu_C_max) < F_Cortante Then
-                    Vu_Cortante_max = Vu_C_max
-                    Vc_Cortante = res.Vc1_C
-                    Check_Cortante = res.CumpleCortante_2 And res.CumpleCortante_4
-                    F_Cortante = res.Vc1_C / Vu_C_max
-                End If
-
-                Dim F1_M As Double = If(res.Rho_1 > 0, Elemento.Rho_L1 / res.Rho_1, Double.MaxValue)
-                Dim F2_M As Double = If(res.Rho_2 > 0, Elemento.Rho_L2 / res.Rho_2, Double.MaxValue)
-
-                If F_Momento > Math.Min(F1_M, F2_M) Then
-                    F_Momento = Math.Min(F1_M, F2_M)
-                    If F1_M < F2_M Then
-                        M_Max = res.Mu_1
-                        Rho_Req = res.Rho_1
-                        Rho_Col = Elemento.Rho_L1
-                    Else
-                        M_Max = res.Mu_2
-                        Rho_Req = res.Rho_2
-                        Rho_Col = Elemento.Rho_L2
-                    End If
-                End If
-
-            Next
-
-            Tabla_Reporte.Rows.Add(Elemento.Nombre,
-            Elemento.L_b,
-            Elemento.L_h,
-            Elemento.e,
-            Math.Round(g_Esf_max, 2),
-            If((g_Esf_max * 0.9 < g_adm), "Cumple", "No cumple"),
-            Math.Round(g_Esf_max_Din, 2),
-            If((g_Esf_max_Din * 0.9 < g_adm_Din), "Cumple", "No cumple"),
-            Math.Round(Vu_Punzonamiento_max, 2),
-            Math.Round(Vc_Punzonamiento, 2),
-            If(check_Punzonamiento, "Cumple", "No cumple"),
-            Math.Round(Vc_Cortante, 2),
-            Math.Round(Vu_Cortante_max, 2),
-            If(Check_Cortante, "Cumple", "No cumple"),
-            Math.Round(Rho_Req, 5),
-            Math.Round(Rho_Col, 5),
-            If((F_Momento > 0.9), "Cumple", "No cumple"))
-
-            Dim fila As DataGridViewRow = Tabla_Reporte.Rows(Tabla_Reporte.Rows.Count - 2)
-
-            Dim columnasCumple() As Integer = {5, 7, 10, 13, 16}
-
-            For Each col As Integer In columnasCumple
-
-                Dim valor As String = fila.Cells(col).Value.ToString()
-
-                If valor = "Cumple" Then
-                    fila.Cells(col).Style.BackColor = Color.FromArgb(198, 239, 206)
-                    fila.Cells(col).Style.ForeColor = Color.FromArgb(0, 97, 0)
-                Else
-                    fila.Cells(col).Style.BackColor = Color.FromArgb(255, 199, 206)
-                    fila.Cells(col).Style.ForeColor = Color.FromArgb(156, 0, 6)
-                End If
-
-                fila.Cells(col).Style.Alignment = DataGridViewContentAlignment.MiddleCenter
-                fila.Cells(col).Style.Font = fontBold
-            Next
+            Dim rz = calc.Resumen
+            Tabla_Reporte.Rows.Add(Elemento.Nombre, Elemento.L_b, Elemento.L_h, Elemento.e,
+                                   Math.Round(rz.g_Esf_max, 2),
+                                   If(rz.CumpleSueloEst, "Cumple", "No cumple"),
+                                   Math.Round(rz.g_Esf_max_Din, 2),
+                                   If(rz.CumpleSueloDin, "Cumple", "No cumple"),
+                                   Math.Round(rz.Vu_Punzonamiento_max, 2),
+                                   Math.Round(rz.Vc_Punzonamiento, 2),
+                                   If(rz.check_Punzonamiento, "Cumple", "No cumple"),
+                                   Math.Round(rz.Vc_Cortante, 2),
+                                   Math.Round(rz.Vu_Cortante_max, 2),
+                                   If(rz.Check_Cortante, "Cumple", "No cumple"),
+                                   Math.Round(rz.Rho_Req, 5),
+                                   Math.Round(rz.Rho_Col, 5),
+                                   If(rz.CumpleFlexion, "Cumple", "No cumple"))
+            PintarCumple(Tabla_Reporte.Rows(Tabla_Reporte.Rows.Count - 2), {5, 7, 10, 13, 16}, fontBold)
 
         Next
 
@@ -1436,6 +1163,17 @@ Public Class Form_07_Pag_Zapatas
         fontBold.Dispose()
 
 
+    End Sub
+
+    ''' <summary>Semáforo Cumple / No cumple en las columnas indicadas de una fila.</summary>
+    Private Shared Sub PintarCumple(fila As DataGridViewRow, columnas As Integer(), fuente As Font)
+        For Each col As Integer In columnas
+            Dim ok As Boolean = Convert.ToString(fila.Cells(col).Value) = "Cumple"
+            fila.Cells(col).Style.BackColor = If(ok, Color.FromArgb(198, 239, 206), Color.FromArgb(255, 199, 206))
+            fila.Cells(col).Style.ForeColor = If(ok, Color.FromArgb(0, 97, 0), Color.FromArgb(156, 0, 6))
+            fila.Cells(col).Style.Alignment = DataGridViewContentAlignment.MiddleCenter
+            fila.Cells(col).Style.Font = fuente
+        Next
     End Sub
 
     ' ── Carga Tabla_Elementos desde los datos ya guardados en el proyecto ──────

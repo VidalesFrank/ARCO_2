@@ -341,6 +341,17 @@ Toda la lógica que no es UI vive aquí y está cubierta por pruebas:
 - `ClasificarApoyos(zapatas, [malla], ...)` — propone el tipo por posición en planta
 - `UbicarZapatas(zapatas, joints)` / `DetectarSuperpuestas(...)` — X,Y de cada apoyo
 - `FactoresPorCombinacion(z)` / `Resumir(z)` — las relaciones C/D y cuál gobierna
+- `ArmarRefuerzoInferior` / `ActualizarCuantiasColocadas` / `CalcularZapata` / `ResumenCalculoZapata` —
+  el cálculo del botón Calcular (antes 321 líneas en `Form_07_Pag_Zapatas.Button1_Click`, hoy 112 de UI).
+  `ResumenCalculoZapata.Acumular` es copia del original y está cruzada contra él (`ZapataCalculoTests`).
+
+### Cuantía colocada ρ_L1 / ρ_L2 (desde 2026-11-28)
+Se recalcula en **Calcular** con lo que hay en la tabla, con el **ancho del reparto**:
+ρ_L1 = As(barras L1, repartidas en L_h)/(L_h·d), ρ_L2 = As(barras L2)/(L_b·d), igual que el
+ancho del Mu que resisten. Antes solo se fijaba al generar (el refuerzo editado no llegaba a
+la flexión) y con los anchos cruzados (solo daba igual en cuadradas).
+**No tocar:** la ρ requerida usa `hd = h − 0.075` con h = lado del pedestal. El ingeniero lo
+confirmó como intencional (2026-11-28).
 
 ### Tipo de apoyo — NO es opcional
 `eTipoApoyoZapata` (Central / Medianera / Esquinera) gobierna **alfa_s** y el
