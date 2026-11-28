@@ -304,19 +304,25 @@ Public Module Funciones_10_AnalisisSeccion
         Dim ey As Single = fy / Es
         Dim beta1 As Single = CSng(Math.Max(0.65, Math.Min(0.85, 0.85 - 0.05 * (fc - 28.0) / 7.0)))
 
+        ' P₀ teórico y tope de compresión con estribos (NSR-10 C.10.3.6):
+        ' Pn,max = 0.80·P₀, φPn,max = 0.65·0.80·P₀. Iguales en las dos rutas.
+        Dim P0 As Single = (0.85F * fc * (Ag - Ast_m2) + fy * Ast_m2) * 1000.0F
+        Dim Pn_max As Single = 0.8F * P0
+        Dim Pmax_phi As Single = 0.65F * Pn_max
+
         If Math.Abs(thetaRad) < 0.0001F Then
-            ' ── Ruta actual: motor compartido con columnas (Ángulo=0), intacta ──
+            ' ── Ruta θ = 0: motor compartido con columnas y muros ──
             Dim raw = Funcion_Diagrama_Interaccion(B, H, barras, fc, fy, Es, 0)
             res.PhiMn = raw.Item1 : res.PhiPn = raw.Item2
             res.Mn = raw.Item3 : res.Pn = raw.Item4
         Else
-            ' ── Nueva ruta: bloque de Whitney rotado sobre grilla 2D. Estribos
-            '    cerrados (tied) → φ=0.65·0.8·P0, misma convención que el motor
-            '    compartido usa para rectangulares. El DI ignora confinamiento
-            '    a propósito (convención NSR-10/ACI: no se acredita en el
-            '    diagrama nominal, solo en el M-κ) ─────────────────────────────
-            Dim P0 As Single = (0.85F * fc * (Ag - Ast_m2) + fy * Ast_m2) * 1000.0F
-            Dim Pmax_phi As Single = 0.65F * 0.8F * P0
+            ' ── Ruta θ ≠ 0: bloque de Whitney rotado sobre grilla 2D. Mismas
+            '    hipótesis que el motor compartido: meseta HORIZONTAL en 0.8·P₀
+            '    (el barrido sigue para c > 2·proyección hasta cortarla) y φ con
+            '    εt con signo (PhiFlexoCompresion). Hasta 2026-11-27 arrancaba en
+            '    (0, P₀) — pico en la curva nominal — y la meseta φ podía quedar
+            '    diagonal. El DI ignora el confinamiento a propósito (NSR-10/ACI:
+            '    se acredita en el M-κ, no en el diagrama nominal) ─────────────
             Dim Pmin As Single = -fy * Ast_m2 * 1000.0F
             Dim Pmin_phi As Single = 0.9F * Pmin
 
@@ -326,56 +332,57 @@ Public Module Funciones_10_AnalisisSeccion
             Dim p_barra_min = barras.Min(Function(bb) bb.Coordenada_X * sinT + bb.Coordenada_Y * cosT)
             Dim d_util = projMax - p_barra_min
 
-            res.Pn.Add(P0) : res.PhiPn.Add(Pmax_phi)
+            ' Pn sin recortar, Mn y φ para un eje neutro c (válido para c > 2·projMax).
+            Dim Evaluar = Function(c As Single) As (Pn As Single, Mn As Single, Phi As Single)
+                              Dim a = CSng(Math.Min(beta1 * c, 2.0F * projMax))
+                              Dim pLimite = projMax - a   ' celdas con proyección > pLimite están en el bloque
+                              Dim Cc As Single = 0, Mcc As Single = 0
+                              For Each celda In grilla
+                                  Dim p = celda.X * sinT + celda.Y * cosT
+                                  If p > pLimite Then
+                                      Dim Fi = 0.85F * fc * celda.Area * 1000.0F
+                                      Cc += Fi : Mcc += Fi * p
+                                  End If
+                              Next
+                              Dim Fst As Single = 0, Mst As Single = 0
+                              For Each bar As RefuerzoSimple In barras
+                                  Dim p_bar = bar.Coordenada_X * sinT + bar.Coordenada_Y * cosT
+                                  Dim di = projMax - p_bar
+                                  Dim esi = If(c > 0.001F, (c - di) * 0.003F / c, 0)
+                                  Dim fsi = Math.Max(-fy, Math.Min(fy, Es * esi))
+                                  Dim Fs = If(di < c, (fsi - 0.85F * fc), fsi) * bar.Asb / 1000.0F
+                                  Fst += Fs : Mst += Fs * p_bar
+                              Next
+                              Dim es_t = If(c > 0.001F, (d_util - c) * 0.003F / c, 0.01F)
+                              Return (Cc + Fst, CSng(Math.Abs(Mcc + Mst)), PhiFlexoCompresion(es_t, ey))
+                          End Function
+            Dim Agregar = Sub(Pn As Single, Mn As Single, phi As Single)
+                              Dim PnC = Math.Min(Pn, Pn_max)
+                              res.Pn.Add(PnC) : res.PhiPn.Add(CSng(Math.Min(phi * PnC, Pmax_phi)))
+                              res.Mn.Add(Mn) : res.PhiMn.Add(phi * Mn)
+                          End Sub
+
+            res.Pn.Add(Pn_max) : res.PhiPn.Add(Pmax_phi)
             res.Mn.Add(0) : res.PhiMn.Add(0)
 
-            Const NP As Integer = 50
             Dim c_ini = 2.0F * projMax, c_fin = 0.04F
+            AgregarTramoMeseta(Evaluar, Agregar, c_ini, Pn_max)
+
+            Const NP As Integer = 50
             Dim dPaso = (c_ini - c_fin) / NP
-
             For k = 0 To NP
-                Dim c = c_ini - k * dPaso
-                Dim a = CSng(Math.Min(beta1 * c, 2.0F * projMax))
-                Dim pLimite = projMax - a   ' celdas con proyección > pLimite están en el bloque
-
-                Dim Cc As Single = 0, Mcc As Single = 0
-                For Each celda In grilla
-                    Dim p = celda.X * sinT + celda.Y * cosT
-                    If p > pLimite Then
-                        Dim Fi = 0.85F * fc * celda.Area * 1000.0F
-                        Cc += Fi : Mcc += Fi * p
-                    End If
-                Next
-
-                Dim Fst As Single = 0, Mst As Single = 0
-                For Each bar As RefuerzoSimple In barras
-                    Dim p_bar = bar.Coordenada_X * sinT + bar.Coordenada_Y * cosT
-                    Dim di = projMax - p_bar
-                    Dim esi = If(c > 0.001F, (c - di) * 0.003F / c, 0)
-                    Dim fsi = Math.Max(-fy, Math.Min(fy, Es * esi))
-                    Dim Fs = If(di < c, (fsi - 0.85F * fc), fsi) * bar.Asb / 1000.0F
-                    Fst += Fs : Mst += Fs * p_bar
-                Next
-
-                Dim Pn = Cc + Fst
-                Dim Mn = CSng(Math.Abs(Mcc + Mst))
-                Dim es_t = If(c > 0.001F, (d_util - c) * 0.003F / c, 0.01F)
-                Dim phi = If(Math.Abs(es_t) <= ey, 0.65F,
-                             If(Math.Abs(es_t) <= 2.5F * ey,
-                                0.65F + (Math.Abs(es_t) - ey) / (1.5F * ey) * 0.25F, 0.9F))
-                Dim phi_Pn = CSng(Math.Min(phi * Pn, Pmax_phi))
-                Dim phi_Mn = phi * Mn
-
-                res.Pn.Add(Pn) : res.PhiPn.Add(phi_Pn)
-                res.Mn.Add(Mn) : res.PhiMn.Add(phi_Mn)
+                Dim e = Evaluar(c_ini - k * dPaso)
+                Agregar(e.Pn, e.Mn, e.Phi)
             Next
 
             res.Pn.Add(Pmin) : res.PhiPn.Add(Pmin_phi)
             res.Mn.Add(0) : res.PhiMn.Add(0)
         End If
 
-        res.P0 = If(res.Pn.Count > 0, res.Pn(0), 0)
-        res.PhiP0 = If(res.PhiPn.Count > 0, res.PhiPn(0), 0)
+        ' P₀ = teórico (antes, en θ = 0, se mostraba el primer punto = 0.8·P₀
+        ' rotulado "P₀ nominal"); φP₀ = φPn,max, el tope de diseño.
+        res.P0 = P0
+        res.PhiP0 = Pmax_phi
         res.Pmin = If(res.Pn.Count > 0, res.Pn.Last(), 0)
         res.PhiPmin = If(res.PhiPn.Count > 0, res.PhiPn.Last(), 0)
 
@@ -387,6 +394,33 @@ Public Module Funciones_10_AnalisisSeccion
                         res.P_bal, res.M_bal, res.PhiP_bal, res.PhiM_bal, thetaRad)
         Return res
     End Function
+
+    ''' <summary>
+    ''' Tramo de la meseta de compresión (NSR-10 C.10.3.6) entre el tope
+    ''' (0, Pn,max), que ya agregó quien llama, y el inicio del barrido normal
+    ''' cIni. Si Pn(cIni) &lt; Pn,max, busca por bisección el c* &gt; cIni donde la
+    ''' curva real corta Pn,max, agrega el extremo de la meseta (Mn(c*), Pn,max)
+    ''' y 9 puntos de c* a cIni. Mismo criterio que Funcion_Diagrama_Interaccion.
+    ''' </summary>
+    Private Sub AgregarTramoMeseta(evaluar As Func(Of Single, (Pn As Single, Mn As Single, Phi As Single)),
+                                   agregar As Action(Of Single, Single, Single),
+                                   cIni As Single, pnMax As Single)
+        If evaluar(cIni).Pn >= pnMax Then Return
+        Dim lo As Single = cIni, hi As Single = 50.0F * cIni
+        For it = 0 To 60
+            Dim mid = (lo + hi) / 2.0F
+            If evaluar(mid).Pn >= pnMax Then hi = mid Else lo = mid
+            If hi - lo < 0.00001F * cIni Then Exit For
+        Next
+        Dim cStar As Single = hi
+        Dim enCStar = evaluar(cStar)
+        agregar(pnMax, enCStar.Mn, enCStar.Phi)
+        Const N_TRAMO As Integer = 10
+        For k As Integer = 1 To N_TRAMO - 1
+            Dim e = evaluar(cStar - k * (cStar - cIni) / N_TRAMO)
+            agregar(e.Pn, e.Mn, e.Phi)
+        Next
+    End Sub
 
     Private Sub CalcBalanceRect(B As Single, H As Single,
                                  barras As List(Of RefuerzoSimple),
@@ -432,9 +466,7 @@ Public Module Funciones_10_AnalisisSeccion
         Mb = Math.Abs(Mcc + Mst)
         Dim d_util = projMax - p_barra_min
         Dim es_t = If(c_bal > 0, (d_util - c_bal) * 0.003F / c_bal, 0)
-        Dim phi = If(Math.Abs(es_t) <= ey, 0.65F,
-                     If(Math.Abs(es_t) <= 2.5F * ey,
-                        0.65F + (Math.Abs(es_t) - ey) / (1.5F * ey) * 0.25F, 0.9F))
+        Dim phi = PhiFlexoCompresion(es_t, ey)
         PhiPb = phi * Pb : PhiMb = phi * Mb
     End Sub
 
@@ -462,53 +494,70 @@ Public Module Funciones_10_AnalisisSeccion
 
         Dim ey = fy / Es
         Dim P0 = (0.85F * fc * (Ag - Ast_m2) + fy * Ast_m2) * 1000.0F
-        ' φ=0.65 para espiral en NSR-10; límite 0.85·P₀
-        Dim Pmax_phi = 0.65F * 0.85F * P0
+        ' Tope 0.85·P₀ (espiral, NSR-10 C.10.3.6.1) con φ = 0.65 como hasta hoy.
+        ' PENDIENTE de confirmar: con espiral C.9.3.2.2 da φ = 0.75.
+        Dim Pn_max = 0.85F * P0
+        Dim Pmax_phi = 0.65F * Pn_max
         Dim Pmin = -fy * Ast_m2 * 1000.0F
         Dim Pmin_phi = 0.9F * Pmin
 
         res.P0 = P0 : res.PhiP0 = Pmax_phi
         res.Pmin = Pmin : res.PhiPmin = Pmin_phi
 
-        ' Punto inicial: compresión pura
-        res.Pn.Add(P0) : res.PhiPn.Add(Pmax_phi)
-        res.Mn.Add(0) : res.PhiMn.Add(0)
-
         Dim Y_top = R
         Dim p_barra_min = barras.Min(Function(b) b.Coordenada_X * sinT + b.Coordenada_Y * cosT)
         Dim d_util = Y_top - p_barra_min
 
+        ' Pn sin recortar, Mn, φ y εt para un eje neutro c (válido para c > D).
+        Dim Evaluar4 = Function(c As Single) As (Pn As Single, Mn As Single, Phi As Single, Es_t As Single)
+                           Dim a = CSng(Math.Min(beta1 * c, D))
+                           Dim y0 = R - a
+                           Dim Ac As Single, Yc As Single
+                           SegCircular(R, y0, Ac, Yc)
+                           Dim Cc = 0.85F * fc * Ac * 1000.0F
+                           Dim Fst As Single = 0, Mst As Single = 0
+                           For Each bar As RefuerzoSimple In barras
+                               Dim p_bar = bar.Coordenada_X * sinT + bar.Coordenada_Y * cosT
+                               Dim di = Y_top - p_bar
+                               Dim esi = If(c > 0.001F, (c - di) * 0.003F / c, 0)
+                               Dim fsi = Math.Max(-fy, Math.Min(fy, Es * esi))
+                               Dim Fs = If(di < c, (fsi - 0.85F * fc), fsi) * bar.Asb / 1000.0F
+                               Fst += Fs : Mst += Fs * p_bar
+                           Next
+                           Dim es_t = If(c > 0.001F AndAlso d_util > 0, (d_util - c) * 0.003F / c, 0.01F)
+                           Return (Cc + Fst, CSng(Math.Abs(Cc * Yc + Mst)), PhiFlexoCompresion(es_t, ey), es_t)
+                       End Function
+        Dim Evaluar = Function(c As Single) As (Pn As Single, Mn As Single, Phi As Single)
+                          Dim e = Evaluar4(c)
+                          Return (e.Pn, e.Mn, e.Phi)
+                      End Function
+        Dim Agregar = Sub(Pn As Single, Mn As Single, phi As Single)
+                          Dim PnC = Math.Min(Pn, Pn_max)
+                          res.Pn.Add(PnC) : res.PhiPn.Add(CSng(Math.Min(phi * PnC, Pmax_phi)))
+                          res.Mn.Add(Mn) : res.PhiMn.Add(phi * Mn)
+                      End Sub
+
+        ' Tope de la meseta (0, 0.85·P₀) y su tramo horizontal. Hasta 2026-11-27
+        ' arrancaba en (0, P₀) y el barrido en c = D: pico nominal y meseta φ
+        ' que podía quedar diagonal.
+        res.Pn.Add(Pn_max) : res.PhiPn.Add(Pmax_phi)
+        res.Mn.Add(0) : res.PhiMn.Add(0)
+
         ' Barrido de eje neutro de c=D hasta c~0
         Const NP As Integer = 60
         Dim c_ini = D, c_fin = 0.02F
+        AgregarTramoMeseta(Evaluar, Agregar, c_ini, Pn_max)
         Dim dPaso = (c_ini - c_fin) / NP
         Dim balSet As Boolean = False
         Dim es_t_prev As Single = 0
 
         For k = 0 To NP
             Dim c = c_ini - k * dPaso
-            Dim a = CSng(Math.Min(beta1 * c, D))
-            Dim y0 = R - a
-            Dim Ac As Single, Yc As Single
-            SegCircular(R, y0, Ac, Yc)
-            Dim Cc = 0.85F * fc * Ac * 1000.0F
-
-            Dim Fst As Single = 0, Mst As Single = 0
-            For Each bar As RefuerzoSimple In barras
-                Dim p_bar = bar.Coordenada_X * sinT + bar.Coordenada_Y * cosT
-                Dim di = Y_top - p_bar
-                Dim esi = If(c > 0.001F, (c - di) * 0.003F / c, 0)
-                Dim fsi = Math.Max(-fy, Math.Min(fy, Es * esi))
-                Dim Fs = If(di < c, (fsi - 0.85F * fc), fsi) * bar.Asb / 1000.0F
-                Fst += Fs : Mst += Fs * p_bar
-            Next
-
-            Dim Pn = Cc + Fst
-            Dim Mn = CSng(Math.Abs(Cc * Yc + Mst))
-            Dim es_t = If(c > 0.001F AndAlso d_util > 0, (d_util - c) * 0.003F / c, 0.01F)
-            Dim phi = If(Math.Abs(es_t) <= ey, 0.65F,
-                         If(Math.Abs(es_t) <= 2.5F * ey,
-                            0.65F + (Math.Abs(es_t) - ey) / (1.5F * ey) * 0.25F, 0.9F))
+            Dim ev = Evaluar4(c)
+            Dim Pn = Math.Min(ev.Pn, Pn_max)
+            Dim Mn = ev.Mn
+            Dim es_t = ev.Es_t
+            Dim phi = ev.Phi
             Dim phi_Pn = CSng(Math.Min(phi * Pn, Pmax_phi))
             Dim phi_Mn = phi * Mn
 

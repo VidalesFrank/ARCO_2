@@ -287,6 +287,25 @@
     ' Usa el bloque rectangular de Whitney directamente sobre la sección rectangular
     ' sin depender de Area_Comprimida (que tiene limitaciones para polígonos).
     ' Retorna: (φMn, φPn, Mn, Pn) — mismo orden que el resto del código.
+    ''' <summary>
+    ''' φ de flexo-compresión con estribos (NSR-10 C.9.3.2.2, C.10.3.3 y C.10.3.4),
+    ''' ÚNICA definición del programa (motor rectangular, módulo 10 rotado y
+    ''' circular, pilas).
+    '''   εt ≤ εy (incluye compresión, εt &lt; 0) → 0.65
+    '''   εt ≥ 0.005                          → 0.90
+    '''   entre ambos                         → 0.65 + 0.25·(εt − εy)/(0.005 − εy)
+    ''' εt = deformación de la barra más traccionada, CON SIGNO (+ tracción).
+    ''' Hasta 2026-11-27 cada motor tenía la suya: con Math.Abs(εt) una barra
+    ''' comprimida subía φ, y el motor rectangular cerraba la transición en
+    ''' 2.5·εy = 0.00525 en vez de 0.005, con lo que φ llegaba a 0.92.
+    ''' </summary>
+    Public Function PhiFlexoCompresion(es_t As Double, ey As Double) As Single
+        Const ET_TRACCION As Double = 0.005
+        If es_t <= ey Then Return 0.65F
+        If es_t >= ET_TRACCION OrElse ey >= ET_TRACCION Then Return 0.9F
+        Return CSng(0.65 + 0.25 * (es_t - ey) / (ET_TRACCION - ey))
+    End Function
+
     Public Function Funcion_Diagrama_Interaccion(ByVal B As Single, ByVal H As Single,
                                                  ByVal Lista_Refuerzo As List(Of RefuerzoSimple),
                                                  ByVal fc As Single, ByVal fy As Single,
@@ -363,16 +382,7 @@
                           Next
                           ' φ (NSR-10 C.9.3.2.2) por la deformación de la barra más traccionada
                           Dim es_t As Single = (d_util - c) * 0.003F / c
-                          Dim ey As Single = fy / Es
-                          Dim phi As Single
-                          If es_t <= ey Then
-                              phi = 0.65F
-                          ElseIf es_t <= 2.5F * ey Then
-                              phi = 0.65F + (es_t - 0.002F) * (250.0F / 3.0F)
-                          Else
-                              phi = 0.9F
-                          End If
-                          Return (Cc + Fst, Math.Abs(Cc * Yc + Mst), phi)
+                          Return (Cc + Fst, Math.Abs(Cc * Yc + Mst), PhiFlexoCompresion(es_t, fy / Es))
                       End Function
 
         Dim Agregar = Sub(Pn As Single, Mn As Single, phi As Single)

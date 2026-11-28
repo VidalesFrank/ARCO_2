@@ -274,13 +274,8 @@ Public Class PilaService
                 Mst = Fs * (D / 2 - di) + Mst
             Next
             es1 = (MinY - c) * 0.003 / c
-            If Math.Abs(es1) <= esy Then
-                Phi = 0.65
-            ElseIf Math.Abs(es1) > esy And Math.Abs(es1) <= (2.5 * esy) Then
-                Phi = 0.65 + (Math.Abs(es1) - 0.002) * (250 / 3)
-            Else
-                Phi = 0.9
-            End If
+            ' φ único del programa (εt con signo: barra comprimida → 0.65).
+            Phi = PhiFlexoCompresion(es1, esy)
             If Math.Abs(es1) > 0.015 Then
                 Exit For
             End If

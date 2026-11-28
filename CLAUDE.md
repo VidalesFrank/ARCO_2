@@ -175,8 +175,19 @@ recorre también **c > H** y busca por bisección el c\* donde la curva real cor
 0.8·P₀ (NSR-10 C.10.3.6). La meseta va de (0, 0.8·P₀) a (Mn(c\*), 0.8·P₀). Hasta
 2026-11-27 el barrido empezaba en c = H: en un muro Pn(H) ≈ 0.65·P₀, el recorte
 nunca actuaba y el tope se unía con una **diagonal** (le quitaba más de la mitad
-de φMn a P = 0.75·P₀). φ usa εt **con signo**: con c > d la barra extrema está
-comprimida y φ = 0.65 (antes `Math.Abs` subía φ).
+de φMn a P = 0.75·P₀).
+
+**φ único:** `PhiFlexoCompresion(εt, εy)` en `Diagrama_Interaccion_Rectangular.vb`
+(εt ≤ εy → 0.65; εt ≥ 0.005 → 0.90; lineal entre ambos; εt **con signo**). La usan
+el motor rectangular, el módulo 10 (rotado, circular, punto balanceado) y pilas.
+Hasta 2026-11-27 cada motor tenía la suya: `Math.Abs(εt)` subía φ con la barra
+comprimida, y el motor rectangular cerraba en 2.5·εy = 0.00525, así que φ llegaba a 0.92.
+
+**Módulo 10** (`DI_Rectangular10` con θ ≠ 0, `DI_Circular10`): misma meseta horizontal
+(0.80·P₀ con estribos, 0.85·P₀ en circular) vía `AgregarTramoMeseta`. `DatosDI10.P0` =
+P₀ **teórico** y `PhiP0` = φPn,max. Antes, con θ = 0, "P₀ nominal" mostraba 0.8·P₀.
+Pendientes: el motor circular propio de pilas (`PilaService.DiagramaInteraccionCircular`:
+10 puntos, arranca en P₀) y φ = 0.65 en circular, cuando con espiral C.9.3.2.2 da 0.75.
 
 En muros el diagrama + C/D de una sección se arma **solo** en
 `MuroService.ActualizarDiagramaYFactor` (Información Muro, las dos pasadas, y
