@@ -1347,8 +1347,11 @@ Public Class Form_06_PagMuros
                 For Np = 0 To proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones.Count - 1
                     For j = 2 To Tabla.Rows.Count - 1
                         If Tabla.Rows(j).Cells(Col_Name).Value <> String.Empty And Tabla.Rows(j).Cells(Col_Name).Value = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Seccion And Tabla.Rows(j).Cells(Col_Piso).Value = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Piso Then
-                            proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Model = Math.Min(Convert.ToSingle(Tabla.Rows(j).Cells(Col_B).Value), Convert.ToSingle(Tabla.Rows(j).Cells(Col_H).Value)) / 1000
-                            proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Model = Math.Max(Convert.ToSingle(Tabla.Rows(j).Cells(Col_B).Value), Convert.ToSingle(Tabla.Rows(j).Cells(Col_H).Value)) / 1000
+                            ' En metros, igual que la importación inicial (la empresa exporta
+                            ' siempre en m). Hasta 2026-11-27 aquí se dividía por 1000 y este
+                            ' menú dejaba espesores de 0.0003 m.
+                            proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Model = Math.Min(Convert.ToSingle(Tabla.Rows(j).Cells(Col_B).Value), Convert.ToSingle(Tabla.Rows(j).Cells(Col_H).Value))
+                            proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Model = Math.Max(Convert.ToSingle(Tabla.Rows(j).Cells(Col_B).Value), Convert.ToSingle(Tabla.Rows(j).Cells(Col_H).Value))
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Planos = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).tw_Model
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Planos = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).Lw_Model
                             proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones(Np).fc = Convert.ToSingle(Mid(Tabla.Rows(j).Cells(Col_Material).Value, 1, 2))

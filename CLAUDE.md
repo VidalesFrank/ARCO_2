@@ -236,8 +236,8 @@ cada muro (menor `Coor_Z_Bot`).
   `Obtencion_Macroparametros`, que corrige los .esm viejos. Hasta 2026-11-27 Hw era la
   **cota** superior absoluta, y como Hw entra en δu/hw de c_lim (`EB_C`) y en el LV
   mínimo, con la base en cota positiva c_lim salía no conservador.
-- Pendiente: el menú "Secciones de muros" (`SeccionesDeMurosToolStripMenuItem_Click`)
-  divide tw y Lw por 1000 y la importación inicial no; leen la misma hoja.
+- Las tablas de ETABS se exportan **siempre en metros** (confirmado 2026-11-27). Hasta
+  esa fecha el menú "Secciones de muros" dividía tw y Lw por 1000.
 
 ### Vu en muros
 Se calcula en `Obtencion_Macroparametros()` usando `ListA_Combinaciones_Design`:
