@@ -367,6 +367,7 @@
     <Compile Include="Formularios\04_Escaleras\Form_04_Escaleras.Designer.vb">
       <DependentUpon>Form_04_Escaleras.vb</DependentUpon>
     </Compile>
+    <Compile Include="Formularios\04_Escaleras\EscaleraService.vb" />
     <Compile Include="Formularios\04_Escaleras\Form_04_Escaleras.vb">
       <SubType>Form</SubType>
     </Compile>
@@ -379,6 +380,7 @@
     <Compile Include="Formularios\05_MurosNoEstructurales\Form_05_MurosNoEstructurales.Designer.vb">
       <DependentUpon>Form_05_MurosNoEstructurales.vb</DependentUpon>
     </Compile>
+    <Compile Include="Formularios\05_MurosNoEstructurales\MNEService.vb" />
     <Compile Include="Formularios\05_MurosNoEstructurales\Form_05_MurosNoEstructurales.vb">
       <SubType>Form</SubType>
     </Compile>
@@ -486,6 +488,7 @@
     <Compile Include="Formularios\Form_07_Pag_Zapatas.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Formularios\08_VigasFundacion\VigaFundacionService.vb" />
     <Compile Include="Formularios\08_VigasFundacion\Form_08_VigasFundacion.vb">
       <SubType>Form</SubType>
     </Compile>

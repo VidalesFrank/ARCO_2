@@ -267,22 +267,6 @@ Public Class Form_04_Escaleras
             Dim Recubrimiento As Single = Convert.ToSingle(T_Recubrimiento.Text)
             Dim h As Single = Convert.ToSingle(T_H.Text)
 
-            ' ── Cargas ───────────────────────────────────────────────────────
-            Dim L_Inclinada As Single = Math.Sqrt(L_Peldaños ^ 2 + (N_Peldanos * Contrahuella) ^ 2)
-            Dim Peso_Losa As Single = h * Peso_ConcretoReforzado * A_Estudio
-            Dim Peso_Peldanos As Single = (Huella * Contrahuella / 2) * N_Peldanos * Peso_Concreto * A_Estudio
-            Dim Peso_Impuesta As Single = C_Impuesta * A_Estudio
-            Dim Peso_Viva As Single = C_Viva * A_Estudio
-            Dim Peso_ImpuestaPeldanos As Single = C_Impuesta * A_Estudio * (Huella + Contrahuella) / Huella
-
-            Dim Wpp_Inclinada As Single = (Peso_Losa / (Math.Cos(Math.Atan(Contrahuella / Huella)))) + Peso_ImpuestaPeldanos
-            Dim Wu_Inclinada As Single = 1.2 * Wpp_Inclinada + 1.6 * Peso_Viva
-            Dim Wu_Descanso As Single = 1.2 * Peso_Losa + 1.2 * Peso_Impuesta + 1.6 * Peso_Viva
-
-            ' Cargas de servicio para deflexión (sin factores de amplificación)
-            Dim Wserv_Inclinada As Single = Wpp_Inclinada + Peso_Viva
-            Dim Wserv_Descanso As Single = Peso_Losa + Peso_Impuesta + Peso_Viva
-
             ' ── Guardar datos base ───────────────────────────────────────────
             Proyecto.fc = fc : Proyecto.fy = fy
             Proyecto.C_Imp = C_Impuesta : Proyecto.C_Viv = C_Viva
@@ -292,42 +276,25 @@ Public Class Form_04_Escaleras
             Proyecto.L_Descanso = L_Descanso : Proyecto.L_Total = L_Total
             Proyecto.A_Escalera = A_Escalera : Proyecto.A_Estudio = A_Estudio
             Proyecto.Recubrimiento = Recubrimiento : Proyecto.h = h
-            Proyecto.Wu_Inclinada = Wu_Inclinada : Proyecto.Wu_Descanso = Wu_Descanso
 
-            ' ── Diagrama M y V ───────────────────────────────────────────────
-            Proyecto.Abscisas.Clear()
-            Proyecto.Momentos.Clear()
-            Proyecto.Cortantes.Clear()
-            Dim N_Puntos As Integer = Convert.ToInt32(T_NPuntos.Text) + 1
-            For i = 0 To Proyecto.L_Total Step Proyecto.L_Total / N_Puntos
-                Proyecto.Abscisas.Add(i)
-                Proyecto.Momentos.Add(MomentoEscalera(i, Proyecto.L_Peldanos, Proyecto.L_Descanso, Proyecto.Wu_Inclinada, Proyecto.Wu_Descanso))
-                Proyecto.Cortantes.Add(CortanteEscalera(i, Proyecto.L_Peldanos, Proyecto.L_Descanso, Proyecto.Wu_Inclinada, Proyecto.Wu_Descanso))
-            Next
+            ' ── Cálculo (EscaleraService). El orden se conserva: los combos que
+            '    se seleccionan entre pasos disparan eventos que leen estos valores.
+            Dim wserv = EscaleraService.CalcularCargas(Proyecto)
+            EscaleraService.CalcularDiagramas(Proyecto, Convert.ToInt32(T_NPuntos.Text))
             T_Vmax.Text = Math.Round(Proyecto.Cortantes.Max, 2)
             T_Mmax.Text = Math.Round(Proyecto.Momentos.Max, 2)
 
-            ' ── Temperatura ──────────────────────────────────────────────────
-            Proyecto.Cuantia_Temperatura = Convert.ToSingle(T_CuantiaTemperatura.Text)
-            Proyecto.Acero_Temperatura = h * A_Estudio * Proyecto.Cuantia_Temperatura * 1000 ^ 2
+            EscaleraService.CalcularTemperatura(Proyecto, Convert.ToSingle(T_CuantiaTemperatura.Text))
             C_BarraTemperatura.SelectedIndex = 1
 
-            ' ── Flexión inferior ─────────────────────────────────────────────
-            Proyecto.Mu = Math.Round(Proyecto.Momentos.Max, 2)
-            Proyecto.Acero_Flexion = DiseñoFlexion(Proyecto.fy, Proyecto.fc, Proyecto.A_Estudio * 1000, Proyecto.h * 1000, Proyecto.Recubrimiento * 1000, Proyecto.Mu, 1.4 / Proyecto.fy, 0.0033)
-            Proyecto.Cuantia_Flexion = Math.Round(Proyecto.Acero_Flexion / (Proyecto.A_Estudio * (Proyecto.h - Proyecto.Recubrimiento) * 1000000), 5)
+            EscaleraService.CalcularFlexion(Proyecto)
             C_BarraFlexion.SelectedIndex = 2
 
-            ' ── Cortante ─────────────────────────────────────────────────────
-            Proyecto.Vu = Math.Max(Proyecto.Cortantes.Max, Math.Abs(Proyecto.Cortantes.Min))
-            Proyecto.Vc = 0.75 * 0.17 * Math.Sqrt(fc) * 1000 * (h - Recubrimiento) * A_Estudio
-
-            ' ── Deflexiones ──────────────────────────────────────────────────
-            CalcularDeflexiones(fc, fy, h, Recubrimiento, A_Estudio, L_Peldaños, L_Descanso, L_Total,
-                                Wserv_Inclinada, Wserv_Descanso)
-
-            ' ── Doble refuerzo ───────────────────────────────────────────────
-            EvaluarDobleRefuerzo(h, fy, A_Estudio)
+            EscaleraService.CalcularCortante(Proyecto)
+            EscaleraService.CalcularDeflexiones(Proyecto, wserv.WservInclinada, wserv.WservDescanso)
+            EscaleraService.EvaluarDobleRefuerzo(Proyecto,
+                If(C_BarraTemperatura IsNot Nothing AndAlso C_BarraTemperatura.SelectedIndex >= 0, AreaRefuerzo(C_BarraTemperatura.Text), -1.0F),
+                If(C_RefSup_Barra IsNot Nothing AndAlso C_RefSup_Barra.SelectedIndex >= 0, AreaRefuerzo(C_RefSup_Barra.Text), -1.0F))
 
             Rellenar()
 
@@ -338,99 +305,6 @@ Public Class Form_04_Escaleras
             Logger.Error(ex, "Form_04_Escaleras.Button2_Click", "Error durante el cálculo de escaleras")
             MessageBox.Show("Error durante el cálculo. Revise el log para más detalles.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
-    End Sub
-
-    Private Sub CalcularDeflexiones(fc As Single, fy As Single, h As Single, rec As Single,
-                                     b As Single, L1 As Single, L2 As Single, L As Single,
-                                     Wserv1 As Single, Wserv2 As Single)
-        ' Ec en MPa → convertir a kN/m² para usar con L en m y w en kN/m
-        Dim Ec_MPa As Single = 4700.0F * Math.Sqrt(fc)
-        Dim Ec_kNm2 As Single = Ec_MPa * 1000.0F   ' 1 MPa = 1 kN/m² × 1000? No: 1 MPa = 1000 kN/m²
-        ' 1 MPa = 1 N/mm² = 1000 kN/m²
-        Proyecto.Ec = Ec_MPa
-
-        Dim d As Single = h - rec   ' peralte efectivo (m)
-
-        ' Inercia bruta por ancho b (m^4)
-        Dim Ig As Single = CalcularIg(b, h)
-        Proyecto.Ig = Ig
-
-        ' fr = 0.62*√fc (MPa) → Mcr en kN·m con Ig en m^4
-        ' Mcr = fr * Ig / yt    fr en kN/m², yt = h/2 en m
-        Dim fr_MPa As Single = 0.62F * Math.Sqrt(fc)
-        Dim fr_kNm2 As Single = fr_MPa * 1000.0F
-        Proyecto.fr = fr_MPa
-        Dim yt As Single = h / 2.0F
-        Dim Mcr As Single = fr_kNm2 * Ig / yt    ' kN·m
-        Proyecto.Mcr = Mcr
-
-        ' As en m² (usar el calculado para la sección de estudio)
-        Dim As_m2 As Single = Proyecto.Acero_Flexion / 1.0E6F  ' de mm² a m²
-        Dim n As Single = 200000.0F / Ec_MPa  ' n = Es/Ec (Es=200000 MPa)
-        Dim Icr As Single = CalcularIcr(b, d, As_m2, n)
-        Proyecto.Icr = Icr
-
-        Dim Ma As Single = Proyecto.Mu   ' momento máximo de diseño (kN·m)
-        Dim Ie As Single = CalcularIe(Mcr, Ma, Ig, Icr)
-        Proyecto.Ie = Ie
-
-        ' Carga de servicio equivalente (kN/m) para el tramo total L
-        Dim Weq As Single = CargaEquivalente(Wserv1, L1, Wserv2, L2)
-        Proyecto.W_Equivalente = Weq
-
-        ' Deflexión inmediata (m) → convertir a mm
-        Dim delta_m As Single = CalcularDeflexion(Weq, L, Ec_kNm2, Ie)
-        Proyecto.Delta_Inmediata = delta_m * 1000.0F   ' mm
-
-        ' Admisible L/360 para deflexión inmediata
-        Proyecto.Delta_Adm_360 = (L / 360.0F) * 1000.0F  ' mm
-        Proyecto.Verif_Deflexion_360 = (Proyecto.Delta_Inmediata <= Proyecto.Delta_Adm_360)
-
-        ' Deflexión largo plazo: λ = 2.0 (sin refuerzo de compresión, NSR-10 C.9.5.2.5)
-        Proyecto.Delta_LP = Proyecto.Delta_Inmediata * 2.0F   ' mm
-        ' Límite según condición de susceptibilidad del elemento (NSR-10 Tabla C.9.5(b))
-        Dim limitLP As Single = If(Proyecto.ElementosSusceptibles, 480.0F, 240.0F)
-        Proyecto.Delta_Adm_480 = (L / limitLP) * 1000.0F
-        Proyecto.Verif_Deflexion_480 = (Proyecto.Delta_LP <= Proyecto.Delta_Adm_480)
-    End Sub
-
-    Private Sub EvaluarDobleRefuerzo(h As Single, fy As Single, b As Single)
-        ' Criterio: h ≥ 0.20 m → doble capa recomendada (ACI 318 R.9.8.1)
-        Dim por_espesor As Boolean = (h >= 0.20F)
-        ' Criterio adicional: cuantía > 0.5*ρ_bal
-        Dim rho_bal As Single = 0.85F * 0.85F * (Proyecto.fc / fy) * (600.0F / (600.0F + fy))
-        Dim por_cuantia As Boolean = (Proyecto.Cuantia_Flexion > 0.5F * rho_bal)
-
-        Proyecto.RequiereDobleRefuerzo = por_espesor OrElse por_cuantia
-
-        ' ρ de retracción total (NSR-10 C.7.12.2.1b)
-        Dim rho_ret As Single = If(fy >= 420, 0.0018F, 0.002F)
-
-        If Proyecto.RequiereDobleRefuerzo Then
-            ' Con doble capa: el acero de retracción total se reparte entre las dos capas
-            ' → cada capa lleva la mitad (NSR-10 C.7.12.3 permite distribuirlo en ambos lechos)
-            Dim rho_porCapa = rho_ret / 2.0F
-            Proyecto.Acero_Temperatura = rho_porCapa * b * h * 1.0E6F          ' mm² — capa inferior
-            Proyecto.Cuantia_Superior = rho_porCapa
-            Proyecto.Acero_Superior_Requerido = rho_porCapa * b * h * 1.0E6F   ' mm² — capa superior
-        Else
-            ' Capa única: todo el acero de retracción va en la capa inferior
-            Proyecto.Acero_Temperatura = rho_ret * b * h * 1.0E6F
-            Proyecto.Cuantia_Superior = rho_ret
-            Proyecto.Acero_Superior_Requerido = rho_ret * b * h * 1.0E6F
-        End If
-
-        ' Recalcular separación de temperatura con el As_req actualizado
-        If C_BarraTemperatura IsNot Nothing AndAlso C_BarraTemperatura.SelectedIndex >= 0 Then
-            Dim aBarTemp As Single = AreaRefuerzo(C_BarraTemperatura.Text)
-            Proyecto.S_Temperatura = Math.Round(Math.Min(0.45F, aBarTemp / Proyecto.Acero_Temperatura), 2)
-        End If
-
-        ' Separación tentativa capa superior
-        If Proyecto.RequiereDobleRefuerzo AndAlso C_RefSup_Barra IsNot Nothing AndAlso C_RefSup_Barra.SelectedIndex >= 0 Then
-            Dim AreaBarra As Single = AreaRefuerzo(C_RefSup_Barra.Text)
-            Proyecto.S_Superior = Math.Round(Math.Min(0.45F, AreaBarra / Proyecto.Acero_Superior_Requerido), 3)
-        End If
     End Sub
 
 #End Region

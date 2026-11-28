@@ -139,17 +139,7 @@ Public Class Form_05_MurosNoEstructurales
         Dim Rp As Single = Convert.ToSingle(T_Rp.Text)
         Dim ap As Single = Convert.ToSingle(T_ap.Text)
 
-        Dim B_Efec As Single = B
-
-        If Op_SinInyectar.Checked = True Then
-            If Format(B, "##,##0.00") = 0.1 Then
-                B_Efec = 0.066
-            ElseIf Format(B, "##,##0.00") = 0.12 Then
-                B_Efec = 0.071
-            ElseIf Format(B, "##,##0.00") = 0.15 Then
-                B_Efec = 0.09
-            End If
-        End If
+        Dim B_Efec As Single = MNEService.EspesorEfectivo(B, Op_SinInyectar.Checked)
 
         Proyecto.Aa = Aa
         Proyecto.Av = Av
@@ -169,93 +159,12 @@ Public Class Form_05_MurosNoEstructurales
         Proyecto.Hn = Hn
         Proyecto.Heq = Heq
 
-        Proyecto.Lista_Antepechos.Clear()
-        Proyecto.Lista_Divisorios.Clear()
-
-        Proyecto.Muro_Divisorio = True
-        Proyecto.Muro_Antepecho = False
-
-        ' Alturas individuales por piso (backward-compatible: si no hay personalización usa Hx uniforme)
+        ' Cálculo único (MNEService). Alturas individuales por piso; si no hay
+        ' personalización, Hx uniforme.
         Dim alturas As List(Of Single) = GetAlturasActuales(N_Pisos, Hx)
-        Proyecto.Lista_Alturas_Pisos = alturas
-
-        ' Alturas acumuladas desde la base (hxAcum(i) = altura hasta el piso i+1)
-        Dim hxAcum As New List(Of Single)
-        Dim cumul As Single = 0
-        For k = 0 To N_Pisos - 1
-            cumul += alturas(k)
-            hxAcum.Add(cumul)
-        Next
-        ' Hn calculado desde las alturas reales
-        Hn = hxAcum(N_Pisos - 1)
+        Hn = MNEService.Calcular(Proyecto, alturas, AreaRefuerzo(C_Refuerzo.Text))
         T_Hn.Text = Math.Round(Hn, 3).ToString()
-
-        T_Vu.Text = "0.00"
-        For i = N_Pisos To 1 Step -1
-            Dim hw_i As Single = alturas(i - 1)
-            Dim hx_i As Single = hxAcum(i - 1)
-            Dim Wm As Single = B * Peso_Especifico * hw_i
-            Dim ax As Single
-            If hx_i <= Heq Then
-                ax = As_ + (Sa - As_) * hx_i / Heq
-            Else
-                ax = Sa * hx_i / Heq
-            End If
-            Dim Fp As Single = Math.Max(ax * ap * Wm / Rp, Aa * Imp * Wm / 2)
-            Dim Mu As Single = Fp * hw_i / 8
-            Dim Vu As Single = Fp / 2
-
-            Dim Acero = DiseñoFlexion(420, fm, 1000, B * 1000, 0.5 * B * 1000, Mu, 1.4 / 420, 0.25 * Math.Sqrt(fm) / 420)
-            Dim Area_Barra As Single = AreaRefuerzo(C_Refuerzo.Text)
-
-            If Vu > Convert.ToSingle(T_Vu.Text) Then
-                T_Vu.Text = Format(Vu, "##,##0.00")
-                Proyecto.Vu_Divisorio = Vu
-            End If
-
-            Dim Nivel As New Proyecto_MNE.Divisorio
-            Nivel.Piso = i
-            Nivel.Hw = hw_i
-            Nivel.Hx = hx_i
-            Nivel.b = Proyecto.B
-            Nivel.Wm = Wm
-            Nivel.ax = ax
-            Nivel.Fp = Fp
-            Nivel.Presion = Fp / hw_i
-            Nivel.Mu = Mu
-            Nivel.Vu = Vu
-            Nivel.Acero = Acero
-            Nivel.Separacion = Area_Barra / Acero
-
-            Proyecto.Lista_Divisorios.Add(Nivel)
-        Next
-
-        Proyecto.Muro_Antepecho = True
-        Proyecto.Muro_Divisorio = False
-
-        For i = 0.6 To 2.0 Step 0.1
-            Dim Mu As Single = 1.6 * i
-            Dim Acero = DiseñoFlexion(420, fm, 1000, B * 1000, 0.5 * B * 1000, Mu, 1.4 / 420, 0.25 * Math.Sqrt(fm) / 420)
-            Dim Area_Barra As Single = AreaRefuerzo(C_Refuerzo.Text)
-
-            Dim Muro_ As New Proyecto_MNE.Antepecho
-            Muro_.Altura = i
-            Muro_.b = B
-            Muro_.B_Efec = B_Efec
-            Muro_.Am = 1 * B_Efec
-            Muro_.Mu = Mu
-            Muro_.Vu = 1.6
-            Muro_.Acero = Acero
-            Muro_.Separacion = Area_Barra / Acero
-
-            Proyecto.Lista_Antepechos.Add(Muro_)
-
-        Next
         T_Vu.Text = Format(1.6, "##,##0.00")
-        Proyecto.Vu_Antepecho = 1.6
-        'End If
-
-        Proyecto.Vn = 0.6 * Proyecto.B_Efect * Math.Sqrt(Proyecto.fm) * 1000 / 6
         T_Vn.Text = Format(Proyecto.Vn, "##,##0.00")
 
         C_Refuerzo.SelectedIndex = 1
@@ -304,89 +213,18 @@ Public Class Form_05_MurosNoEstructurales
 
         Proyecto.Opcion_Barra_Flexion = C_Refuerzo.SelectedIndex
 
+        ' La barra solo cambia la separación: se recalcula con el MISMO servicio
+        ' que Calcular. Hasta 2026-11-28 aquí había un segundo cálculo con otras
+        ' fórmulas (d = B_Efec, voladizo sin inyectar, antepechos hasta 1.7 m) que
+        ' pisaba el de Calcular según el estado del combo.
+        Dim nPisos As Integer = CInt(Proyecto.N_Pisos)
+        If nPisos <= 0 OrElse Proyecto.B <= 0 Then Return
         Try
-            Proyecto.Lista_Divisorios.Clear()
-
-            Dim nPisos As Integer = Proyecto.N_Pisos
             Dim alturas As List(Of Single) = GetAlturasActuales(nPisos, Proyecto.Hx)
-
-            Dim hxAcumR As New List(Of Single)
-            Dim cumulR As Single = 0
-            For k = 0 To nPisos - 1
-                cumulR += alturas(k)
-                hxAcumR.Add(cumulR)
-            Next
-
-            T_Vu.Text = "0.00"
-            For i = nPisos To 1 Step -1
-                Dim hw_i As Single = alturas(i - 1)
-                Dim hx_i As Single = hxAcumR(i - 1)
-                Dim Wm As Single = Proyecto.B * Proyecto.Peso_Especifico * hw_i
-                Dim ax As Single
-                If hx_i <= Proyecto.Heq Then
-                    ax = Proyecto.As_ + (Proyecto.Sa - Proyecto.As_) * hx_i / Proyecto.Heq
-                Else
-                    ax = Proyecto.Sa * hx_i / Proyecto.Heq
-                End If
-                Dim Fp As Single = Math.Max(ax * Proyecto.ap * Wm / Proyecto.Rp, Proyecto.Aa * Proyecto.Imp * Wm / 2)
-                Dim Mu As Single = Fp * hw_i / 8
-                Dim Vu As Single = Fp / 2
-
-                If Op_SinInyectar.Checked = True Then
-                    Mu = Fp * hw_i / 2
-                    Vu = Fp
-                End If
-
-                Dim Acero = DiseñoFlexion(420, Proyecto.fm, 1000, Proyecto.B_Efect * 1000, 0, Mu, 1.4 / 420, 0.25 * Math.Sqrt(Proyecto.fm) / 420)
-                Dim Area_Barra As Single = AreaRefuerzo(C_Refuerzo.Text)
-
-                If Vu > Convert.ToSingle(T_Vu.Text) Then
-                    T_Vu.Text = Format(Vu, "##,##0.00")
-                    Proyecto.Vu_Divisorio = Vu
-                End If
-
-                Dim Nivel As New Proyecto_MNE.Divisorio
-                Nivel.Piso = i
-                Nivel.Hw = hw_i
-                Nivel.Hx = hx_i
-                Nivel.b = Proyecto.B
-                Nivel.Wm = Wm
-                Nivel.ax = ax
-                Nivel.Fp = Fp
-                Nivel.Presion = Fp / hw_i
-                Nivel.Mu = Mu
-                Nivel.Vu = Vu
-                Nivel.Acero = Acero
-                Nivel.Separacion = Area_Barra / Acero
-
-                Proyecto.Lista_Divisorios.Add(Nivel)
-            Next
-
-            Proyecto.Lista_Antepechos.Clear()
-
-            For i = 0.6 To 1.7 Step 0.1
-                Dim Mu As Single = 1.6 * i
-                Dim Acero = DiseñoFlexion(420, Proyecto.fm, 1000, Proyecto.B_Efect * 1000, 0, Mu, 1.4 / 420, 0.25 * Math.Sqrt(Proyecto.fm) / 420)
-                Dim Area_Barra As Single = AreaRefuerzo(C_Refuerzo.Text)
-
-                Dim Muro_ As New Proyecto_MNE.Antepecho
-                Muro_.Altura = i
-                Muro_.b = Proyecto.B
-                Muro_.B_Efec = Proyecto.B_Efect
-                Muro_.Am = 1 * Proyecto.B_Efect
-                Muro_.Mu = Mu
-                Muro_.Vu = 1.6
-                Muro_.Acero = Acero
-                Muro_.Separacion = Area_Barra / Acero
-
-                Proyecto.Lista_Antepechos.Add(Muro_)
-            Next
-            Proyecto.Vu_Antepecho = 1.6
-
+            MNEService.Calcular(Proyecto, alturas, AreaRefuerzo(C_Refuerzo.Text))
             Rellenar()
-
         Catch ex As Exception
-
+            Logger.Warning("Form_05_MurosNoEstructurales.C_Refuerzo_SelectedIndexChanged", ex.Message)
         End Try
 
     End Sub

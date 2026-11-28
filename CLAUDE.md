@@ -460,6 +460,23 @@ no había planta ni clasificación.
 
 ---
 
+## Módulos menores: Escaleras, MNE, Vigas de Fundación (servicios desde 2026-11-28)
+
+- `EscaleraService` (04): cargas, diagramas, temperatura, flexión, cortante, deflexiones y
+  doble refuerzo. El formulario asigna los campos de `Proyecto` **antes** de llamar
+  (el servicio los lee de ahí) y conserva el orden: los `SelectedIndex` de los combos entre
+  pasos disparan eventos. En `EvaluarDobleRefuerzo` un área **−1** = "sin barra elegida".
+- `MNEService` (05): `EspesorEfectivo` y `Calcular`. **Un solo cálculo**: hasta 2026-11-28
+  el cambio de barra (`C_Refuerzo`) recalculaba con OTRAS fórmulas (d = B_Efec, voladizo sin
+  inyectar, antepechos hasta 1.7 m) y pisaba el de Calcular según el estado del combo: el
+  1.er y el 2.º Calcular daban distinto. El ingeniero confirmó las de Calcular:
+  **d = B/2, Mu = Fp·hw/8 y Vu = Fp/2 siempre (también sin inyectar), antepechos 0.6–2.0 m.**
+  La barra solo cambia la separación.
+- `VigaFundacionService.CalcularViga` (08): traslado literal; umbral = `UMBRAL_CD`.
+
+Equivalencia de los tres verificada contra el `.exe` de `f21379d` (140 casos, bit a bit).
+Cubiertos por `ARCO.Tests/ServiciosModulosMenoresTests.vb`.
+
 ## Infraestructura transversal
 
 ### Logger (`Funciones/Logger.vb`)
