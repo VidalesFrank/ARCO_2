@@ -170,8 +170,8 @@ Public Module MuroCService
                                   ByRef cTop As ResultadoC,
                                   ByRef cBot As ResultadoC)
 
-        cTop = CalcularC_UnLado(sec, combosDiseno, sec.ListaRefuerzoCompleto_Top, esTop:=True)
-        cBot = CalcularC_UnLado(sec, combosDiseno, sec.ListaRefuerzoCompleto_Bot, esTop:=False)
+        cTop = CalcularC_UnLado(sec, combosDiseno, MuroService.RefuerzoParaDI(sec, True), esTop:=True)
+        cBot = CalcularC_UnLado(sec, combosDiseno, MuroService.RefuerzoParaDI(sec, False), esTop:=False)
     End Sub
 
     ' ─────────────────────────────────────────────────────────────────────

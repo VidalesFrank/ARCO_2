@@ -58,13 +58,13 @@ Public Class DiagramaModulo10MesetaTests
         Return l
     End Function
 
-    Private Shared Sub VerificarMeseta(d As DatosDI10, factorTope As Single, etiqueta As String)
+    Private Shared Sub VerificarMeseta(d As DatosDI10, factorTope As Single, etiqueta As String, Optional phiC As Single = 0.65F)
         Dim tope = factorTope * d.P0
         Assert.AreEqual(tope, d.Pn(0), tope * 0.001F, $"{etiqueta}: el primer punto es el tope, no P0")
         Assert.AreEqual(0.0F, d.Mn(0))
         Assert.AreEqual(tope, d.Pn(1), tope * 0.001F, $"{etiqueta}: la meseta es horizontal")
         Assert.IsTrue(d.Mn(1) > 0, $"{etiqueta}: el extremo de la meseta tiene momento")
-        Assert.AreEqual(0.65F * tope, d.PhiPn(1), tope * 0.001F, $"{etiqueta}: meseta φ horizontal")
+        Assert.AreEqual(phiC * tope, d.PhiPn(1), tope * 0.001F, $"{etiqueta}: meseta φ horizontal")
         For i = 1 To d.Pn.Count - 1
             Assert.IsTrue(d.Pn(i) <= d.Pn(i - 1) + 1.0F, $"{etiqueta}: Pn sube en el punto {i}")
         Next
@@ -78,8 +78,25 @@ Public Class DiagramaModulo10MesetaTests
 
     <TestMethod>
     Public Sub Circular_MesetaHorizontalEn085P0()
+        ' Espiral (por defecto): 0.85·P₀ con φc = 0.75 (antes 0.65, mezclaba casos).
         Dim d = DI_Circular10(0.8F, BarrasCirc(0.8F, 12), 28, 420, 200000, 0)
-        VerificarMeseta(d, 0.85F, "circular")
+        VerificarMeseta(d, 0.85F, "circular espiral", 0.75F)
+    End Sub
+
+    <TestMethod>
+    Public Sub Circular_EstribosCerrados_MesetaEn080P0()
+        Dim d = DI_Circular10(0.8F, BarrasCirc(0.8F, 12), 28, 420, 200000, 0, espiral:=False)
+        VerificarMeseta(d, 0.8F, "circular estribos", 0.65F)
+    End Sub
+
+    <TestMethod>
+    Public Sub Phi_Espiral_CompresionYTransicion()
+        Dim ey = 420.0 / 200000.0
+        Assert.AreEqual(0.75F, PhiFlexoCompresion(-0.003, ey, espiral:=True))
+        Assert.AreEqual(0.75F, PhiFlexoCompresion(ey, ey, espiral:=True))
+        Assert.AreEqual(0.9F, PhiFlexoCompresion(0.005, ey, espiral:=True))
+        Dim medio = (ey + 0.005) / 2
+        Assert.AreEqual(0.825F, PhiFlexoCompresion(medio, ey, espiral:=True), 0.0001F)
     End Sub
 
     <TestMethod>

@@ -513,7 +513,7 @@ Public Class Form_06_00_PagInfoMuros
             Seccion(i / 2).Cantidad_Barras_Col_Bot = Count_Barras_Bot
             Seccion(i / 2).Cantidad_Barras_Col_Top = Count_Barras_Top
 
-            Dim mallaString As String = Tabla_Info_Seccion.Rows(i).Cells(15).Value.ToString()
+            Dim mallaString As String = If(Tabla_Info_Seccion.Rows(i).Cells(15).Value?.ToString(), "None")
             Dim mallaTipo As MallaTipo = StringToMallaTipo(mallaString)
 
             ' La malla se lee de la tabla ANTES de sumarla al acero vertical. Antes se usaba
@@ -703,7 +703,18 @@ Public Class Form_06_00_PagInfoMuros
             End If
 
             'Analisis de la ubicación y tipo de refuerzo
-            Dim Num_Capas As Integer = Seccion(i / 2).RefH_W_Col.Capas
+            ' Capas de las barras verticales (ver MuroService.CapasVerticales).
+            Dim Num_Capas As Integer = MuroService.CapasVerticales(Seccion(i / 2).RefH_W_Col.Capas, Seccion(i / 2).Malla.Capas,
+                                                                   Math.Max(Seccion(i / 2).Cantidad_Barras_Col_Top, Seccion(i / 2).Cantidad_Barras_Col_Bot))
+            For Each pr In {Seccion(i / 2).Refuerzo_Muro_Top_Pr, Seccion(i / 2).Refuerzo_Muro_Bot_Pr}
+                For Each bi As BarraInfo In pr.Barras
+                    If Num_Capas > 1 AndAlso bi.Count_Barras Mod Num_Capas <> 0 Then
+                        Logger.Warning("Form_06_00_PagInfoMuros.Refuerzo",
+                                       $"{Seccion(i / 2).Name} {Seccion(i / 2).Piso}: {bi.Count_Barras} {bi.String_Barra} no se reparten en {Num_Capas} capas; " &
+                                       $"al diagrama entran {bi.Count_Barras \ Num_Capas * Num_Capas}.")
+                    End If
+                Next
+            Next
             Dim B As Single = Seccion(i / 2).tw_Planos
             Dim H As Single = Seccion(i / 2).Lw_Planos
 
@@ -925,9 +936,9 @@ Public Class Form_06_00_PagInfoMuros
                     ' Esf_D = max σ_D (borde der comprimido). Como σ depende del signo
                     ' de M3, un borde toma su máximo con combos M3<0 y el otro con M3>0.
                     Dim detTop = MuroCService.DetalleCombinaciones_UnLado(
-                        seccion, combosEsf, seccion.ListaRefuerzoCompleto_Top, esTop:=True)
+                        seccion, combosEsf, MuroService.RefuerzoParaDI(seccion, True), esTop:=True)
                     Dim detBot = MuroCService.DetalleCombinaciones_UnLado(
-                        seccion, combosEsf, seccion.ListaRefuerzoCompleto_Bot, esTop:=False)
+                        seccion, combosEsf, MuroService.RefuerzoParaDI(seccion, False), esTop:=False)
 
                     If detTop.Any() Then
                         seccion.Esf_I_Top_ARCO = detTop.Max(Function(d) d.Sigma_I)

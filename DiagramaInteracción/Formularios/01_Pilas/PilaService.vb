@@ -180,124 +180,106 @@ Public Class PilaService
     End Function
 
 
-    '-------------------------- FUNCIÓN PARA DETERMINAR EL DIAGRAMA DE INTERACCIÓN EN UNA SECCIÓN CIRCULAR --------------------------
-    Public Shared Function DiagramaInteraccionCircular(ByVal D As Single, ByVal R As Single, ByVal Barra As String, ByVal AreaBarraL As Single, ByVal NBarras As Single, ByVal Fc As Single, ByVal Es As Single, ByVal ecu As Single, ByVal Fy As Single)
-        Dim esy As Single = Fy / Es
-        Dim Rb As Single = D / 2 - R
-        Dim Ag As Single = Math.PI * D ^ 2 / 4
-        Dim es1 As Single
-        Dim Mst As Single
-        Dim Fst As Single
-        Dim c As Single
-        Dim di As Single
-        Dim esi As Single
-        Dim fsi As Single
-        Dim b1 As Single
-        Dim a As Single
-        Dim x As Single
-        Dim Beta As Single
-        Dim Tetha As Single
-        Dim Acc As Single
-        Dim Mc As Single
-        Dim Fs As Single
-        Dim Phi As Single
-        Dim Cc As Single
-        Dim Mcc As Single
-        Dim P As Single
-        Dim M As Single
-        Dim Db As Single = DiametroRefuerzo(Barra)
-        Dim Ac As Single = AreaRefuerzo(Barra)
-        Dim Acero As Single = Ac / 1000000
-        Dim AceroT As Single = Acero * NBarras
-        Dim Pmax As Single = 0.85 * Fc * (Ag - AceroT) * 1000 + Fy * AceroT * 1000
-        Dim Pmin As Single = -Fy * AceroT * 1000
-        Dim Resultados(1000, 5) As Single
-        Resultados(1, 1) = Pmax
-        Resultados(1, 2) = 0
-        Resultados(1, 3) = Pmax * 0.8 * 0.65
-        Resultados(1, 4) = 0
-        Dim MinY As Single = 0
-        Dim YBarras(100) As Single
-        For i = 1 To NBarras
-            Beta = (360 / NBarras) * i
-            YBarras(i) = (D / 2) - Rb * Math.Sin(Beta * Math.PI / 180)
-            If MinY <= YBarras(i) Then
-                MinY = YBarras(i)
+    '-------------------------- DIAGRAMA DE INTERACCIÓN DE UNA SECCIÓN CIRCULAR --------------------------
+    ''' <summary>
+    ''' Diagrama P-M de una sección circular maciza. Delega en <c>DI_Circular10</c>
+    ''' (el motor del módulo 10: 60 puntos, meseta horizontal en Pn,max, φ único)
+    ''' y devuelve el formato de matriz de siempre:
+    '''   (k,1) Pn · (k,2) Mn · (k,3) φPn · (k,4) φMn [kN, kN·m], k = 1..n; (1,5) = n.
+    ''' R = recubrimiento al centroide de las barras [m]. <paramref name="espiral"/>
+    ''' sale de <c>cPilas.Transversal_Circular</c> (Opciones → Condiciones del proyecto).
+    ''' Hasta 2026-11-28 había aquí un motor propio de ~10 puntos que arrancaba en
+    ''' (0, P₀) y unía el tope con una diagonal, siempre con φ = 0.65 y 0.80·P₀.
+    ''' AreaBarraL y ecu se conservan en la firma por compatibilidad: el área sale
+    ''' de AreaRefuerzo(Barra) y εcu = 0.003 (C.10.2.3), como antes.
+    ''' </summary>
+    Public Shared Function DiagramaInteraccionCircular(ByVal D As Single, ByVal R As Single, ByVal Barra As String, ByVal AreaBarraL As Single,
+                                                       ByVal NBarras As Single, ByVal Fc As Single, ByVal Es As Single, ByVal ecu As Single,
+                                                       ByVal Fy As Single, Optional ByVal espiral As Boolean = False) As Single(,)
+        Dim barras = BarrasCirculares(D, R, Barra, CInt(NBarras))
+        Dim di = DI_Circular10(D, barras, Fc, Fy, Es, 0.0F, espiral)
+        Dim n As Integer = di.Pn.Count
+        Dim Resultados(Math.Max(n, 1) + 1, 5) As Single
+        For k = 1 To n
+            Resultados(k, 1) = di.Pn(k - 1)
+            Resultados(k, 2) = di.Mn(k - 1)
+            Resultados(k, 3) = di.PhiPn(k - 1)
+            Resultados(k, 4) = di.PhiMn(k - 1)
+        Next
+        Resultados(1, 5) = n
+        Return Resultados
+    End Function
+
+    ''' <summary>
+    ''' N barras iguales repartidas en un círculo de radio D/2 − R, centro en el
+    ''' origen (convención de DI_Circular10). Lista vacía si no hay barras.
+    ''' </summary>
+    Public Shared Function BarrasCirculares(D As Single, R As Single, Barra As String, N As Integer) As List(Of RefuerzoSimple)
+        Dim l As New List(Of RefuerzoSimple)
+        If N <= 0 OrElse D <= 0 OrElse String.IsNullOrWhiteSpace(Barra) Then Return l
+        Dim rb As Single = D / 2 - R
+        Dim asb As Single = AreaRefuerzo(Barra)
+        Dim db As Single = DiametroRefuerzo(Barra)
+        For i = 0 To N - 1
+            Dim a = 2 * Math.PI * i / N
+            l.Add(New RefuerzoSimple(1, Barra, db, asb, CSng(rb * Math.Cos(a)), CSng(rb * Math.Sin(a))))
+        Next
+        Return l
+    End Function
+
+    ''' <summary>
+    ''' Diagrama de interacción de la pila + factores de flexo-compresión
+    ''' (recta diagonal y corte horizontal) con todas sus combinaciones.
+    ''' Única ruta: la usan "Calcular" (Información Pilas) y el cambio de
+    ''' Condiciones del proyecto (espiral / estribos cerrados).
+    ''' Devuelve False si la pila no tiene refuerzo longitudinal (factores en 0).
+    ''' </summary>
+    Public Shared Function CalcularDIyFlexo(p As Elemento_Pila, pilas As cPilas, Optional FT As Double = 1) As Boolean
+        Dim fy As Single = If(pilas.Fy > 0, pilas.Fy, 420)
+        Dim es As Single = If(pilas.ModuloE_Acero > 0, pilas.ModuloE_Acero, 200000)
+        Dim ecu As Single = If(pilas.Def_Uni_ConcAs > 0, pilas.Def_Uni_ConcAs, 0.003F)
+        Dim di = DiagramaInteraccionCircular(p.Df, 0.075, p.N_Barra_Long, p.Acero_Long, p.Cant_Barras_Long, p.fc,
+                                             es, ecu, fy, pilas.EsEspiral)
+        p.Matriz_DI_Mn = New List(Of Single)
+        p.Matriz_DI_Pn = New List(Of Single)
+        p.Matriz_DI_PhiMn = New List(Of Single)
+        p.Matriz_DI_PhiPn = New List(Of Single)
+        For j = 1 To CInt(di(1, 5))
+            p.Matriz_DI_Mn.Add(di(j, 2))
+            p.Matriz_DI_Pn.Add(di(j, 1))
+            p.Matriz_DI_PhiMn.Add(di(j, 4))
+            p.Matriz_DI_PhiPn.Add(di(j, 3))
+        Next
+
+        If p.Matriz_DI_PhiPn.Count = 0 Then
+            p.Factor_Diagonal = 0
+            p.Factor_CortesH = 0
+            Return False
+        End If
+
+        Dim FF As Double = 100
+        Dim F_Co As Double = 100
+        For fi = 0 To p.Matriz_PU.Count - 1
+            Dim Pmax As Single = CSng(FT * p.Matriz_PU(fi))
+            Dim Mmax As Single = p.Matriz_MU(fi)
+            Dim RevServ = FDiagonal(Pmax, Mmax, p.Matriz_DI_PhiPn, p.Matriz_DI_PhiMn)
+            If Math.Abs(FF) > Math.Abs(RevServ) Then
+                p.Combinacion_Factor_Diagonal = p.Matriz_Combinaciones(fi)
+                FF = RevServ
+            End If
+            If Math.Abs(Pmax) <= p.Matriz_DI_PhiPn(0) Then
+                Dim RevCor = FCorte(Pmax, Mmax, p.Matriz_DI_PhiPn, p.Matriz_DI_PhiMn)
+                If Math.Abs(F_Co) > Math.Abs(RevCor) Then
+                    p.combinacion_Factor_CortesH = p.Matriz_Combinaciones(fi)
+                    F_Co = RevCor
+                End If
+            Else
+                F_Co = 0
             End If
         Next
-        Dim k As Single = 2
-        Dim desy As Single = esy / 100
-        For c = D To 0.04 Step -(D - 0.04) / 10
-            Mst = 0
-            Fst = 0
-            For i = 1 To NBarras
-                di = YBarras(i)
-                esi = (c - di) * 0.003 / c
-                fsi = Es * esi
-                If fsi > Fy Then
-                    fsi = Fy
-                ElseIf fsi < -Fy Then
-                    fsi = -Fy
-                End If
-                b1 = 0.85 - (0.05 * (Fc - 28) / 7)
-                If b1 < 0.65 Then
-                    b1 = 0.65
-                End If
-                If b1 > 0.85 Then
-                    b1 = 0.85
-                End If
-                a = b1 * c
-                If a <= (D / 2) Then
-                    x = ((D / 2) - a) / (D / 2)
-                    Tetha = Math.Acos(x)
-                Else
-                    If a > D Then
-                        x = 1
-                    Else
-                        x = (a - (D / 2)) / (D / 2)
-                    End If
-                    If x = 1 Then
-                        Tetha = Math.PI
-                    Else
-                        Tetha = Math.PI - Math.Acos(x)
-                    End If
-                End If
-                Acc = D ^ 2 * (Tetha - Math.Sin(Tetha) * Math.Cos(Tetha)) / 4
-                Mc = D ^ 3 * (Math.Sin(Tetha) ^ 3) / 12
-                If c < di Then
-                    Fs = fsi * Acero * 1000
-                End If
-                If c >= di Then
-                    Fs = (fsi - 0.85 * Fc) * Acero * 1000
-                End If
-                Fst = Fs + Fst
-                Mst = Fs * (D / 2 - di) + Mst
-            Next
-            es1 = (MinY - c) * 0.003 / c
-            ' φ único del programa (εt con signo: barra comprimida → 0.65).
-            Phi = PhiFlexoCompresion(es1, esy)
-            If Math.Abs(es1) > 0.015 Then
-                Exit For
-            End If
-            Cc = Acc * Fc * 1000 * 0.85
-            Mcc = Mc * Fc * 1000 * 0.85
-            P = Cc + Fst
-            M = Mcc + Mst
-            Resultados(k, 1) = P
-            Resultados(k, 2) = M
-            Resultados(k, 3) = P * Phi
-            Resultados(k, 4) = M * Phi
-            If P * Phi > Pmax * 0.65 * 0.8 Then
-                Resultados(k, 3) = Pmax * 0.65 * 0.8
-            End If
-            k += 1
-        Next
-        Resultados(k, 1) = Pmin
-        Resultados(k, 2) = 0
-        Resultados(k, 3) = Pmin * 0.9
-        Resultados(k, 4) = 0
-        Resultados(1, 5) = k
-        DiagramaInteraccionCircular = Resultados
+        p.Factor_Diagonal = CSng(FF)
+        p.Factor_CortesH = CSng(F_Co)
+        Return True
     End Function
 
     '-------------------------- REVISIÓN A CORTANTE --------------------------

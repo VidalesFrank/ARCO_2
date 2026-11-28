@@ -633,7 +633,10 @@ Public Class ColumnaService
         Dim D As Single = tramo.Diametro
         Dim recub As Single = 0.05F   ' recubrimiento al centroide de barra longitudinal (m)
 
-        Dim res = PilaService.DiagramaInteraccionCircular(D, recub, barra, 0, nBarras, tramo.fc, Es, 0.003F, fy)
+        ' φ y tope según el transversal del tramo (Espiral / Estribos), que ya
+        ' elige el usuario en Columnas. Hasta 2026-11-28 iba siempre con estribos.
+        Dim espiral As Boolean = (tramo.TipoTransversal = "Espiral")   ' sin dato → estribos (lado seguro)
+        Dim res = PilaService.DiagramaInteraccionCircular(D, recub, barra, 0, nBarras, tramo.fc, Es, 0.003F, fy, espiral)
 
         Dim nPts As Integer = CInt(res(1, 5))
         If nPts < 2 Then Return False

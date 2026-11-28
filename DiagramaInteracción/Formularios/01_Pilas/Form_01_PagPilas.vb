@@ -797,20 +797,7 @@ Public Class Form_01_PagPilas
         For Each p In Proyecto.Elementos.Pilas.ListaElementos
             If (p.Matriz_DI_PhiPn Is Nothing OrElse p.Matriz_DI_PhiPn.Count = 0) AndAlso
                Not String.IsNullOrEmpty(p.N_Barra_Long) Then
-                Dim fy As Single = If(Proyecto.Elementos.Pilas.Fy > 0, Proyecto.Elementos.Pilas.Fy, 420)
-                Dim es As Single = If(Proyecto.Elementos.Pilas.ModuloE_Acero > 0, Proyecto.Elementos.Pilas.ModuloE_Acero, 200000)
-                Dim ecu As Single = If(Proyecto.Elementos.Pilas.Def_Uni_ConcAs > 0, Proyecto.Elementos.Pilas.Def_Uni_ConcAs, 0.003)
-                Dim di = DiagramaInteraccionCircular(p.Df, 0.075, p.N_Barra_Long, p.Acero_Long, p.Cant_Barras_Long, p.fc, es, ecu, fy)
-                p.Matriz_DI_Mn = New List(Of Single)
-                p.Matriz_DI_Pn = New List(Of Single)
-                p.Matriz_DI_PhiMn = New List(Of Single)
-                p.Matriz_DI_PhiPn = New List(Of Single)
-                For j = 1 To CInt(di(1, 5))
-                    p.Matriz_DI_Mn.Add(CSng(di(j, 2)))
-                    p.Matriz_DI_Pn.Add(CSng(di(j, 1)))
-                    p.Matriz_DI_PhiMn.Add(CSng(di(j, 4)))
-                    p.Matriz_DI_PhiPn.Add(CSng(di(j, 3)))
-                Next
+                PilaService.CalcularDIyFlexo(p, Proyecto.Elementos.Pilas)
             End If
         Next
 
@@ -1172,9 +1159,49 @@ Public Class Form_01_PagPilas
         AddHandler itemFactorManual.Click, AddressOf FactorManualDI_Click
         OpcionesToolStripMenuItem.DropDownItems.Add(itemFactorManual)
 
+        Dim itemCondiciones As New ToolStripMenuItem("Condiciones del proyecto...")
+        itemCondiciones.ForeColor = Color.White
+        itemCondiciones.BackColor = Color.FromArgb(87, 87, 87)
+        itemCondiciones.ToolTipText = "Refuerzo transversal de las pilas: estribos cerrados o espiral (φ y Pn,máx)"
+        AddHandler itemCondiciones.Click, AddressOf CondicionesProyecto_Click
+        OpcionesToolStripMenuItem.DropDownItems.Add(itemCondiciones)
+
         AddHandler _timerAutoSavePilas.Tick, AddressOf AutoSavePilas_Tick
         _timerAutoSavePilas.Start()
         RefrescarDesdeProyecto()
+    End Sub
+
+    ''' <summary>
+    ''' Opciones → Condiciones del proyecto. Si cambia espiral / estribos
+    ''' cerrados, recalcula el DI y la flexo-compresión de las pilas que ya
+    ''' tienen refuerzo, y refresca las tablas.
+    ''' </summary>
+    Private Sub CondicionesProyecto_Click(sender As Object, e As EventArgs)
+        Dim pilas = Proyecto.Elementos.Pilas
+        Using frm As New Form_01_CondicionesProyecto(pilas)
+            If frm.ShowDialog(Me) <> DialogResult.OK OrElse Not frm.Cambio Then Return
+        End Using
+        _hayCambiosPilas = True
+        Dim n As Integer = 0
+        Try
+            Me.Cursor = Cursors.WaitCursor
+            For Each p In pilas.ListaElementos
+                If String.IsNullOrEmpty(p.N_Barra_Long) OrElse p.Cant_Barras_Long <= 0 Then Continue For
+                If PilaService.CalcularDIyFlexo(p, pilas) Then n += 1
+            Next
+            RefrescarDesdeProyecto()
+        Catch ex As Exception
+            Logger.Error(ex, "Form_01_PagPilas.CondicionesProyecto_Click")
+        Finally
+            Me.Cursor = Cursors.Default
+        End Try
+        Logger.Info("Form_01_PagPilas.CondicionesProyecto",
+                    $"Transversal = {pilas.Transversal_Circular}; {n} pilas recalculadas")
+        If n > 0 Then
+            MessageBox.Show($"Refuerzo transversal: {If(pilas.EsEspiral, "espiral", "estribos cerrados")}." & vbCrLf &
+                            $"Se recalcularon el diagrama de interacción y la flexo-compresión de {n} pilas.",
+                            "Condiciones del proyecto", MessageBoxButtons.OK, MessageBoxIcon.Information)
+        End If
     End Sub
 
     Private Sub FactorManualDI_Click(sender As Object, e As EventArgs)

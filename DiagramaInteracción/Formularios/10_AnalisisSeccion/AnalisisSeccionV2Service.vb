@@ -74,8 +74,9 @@ Public Module AnalisisSeccionV2Service
             Ag = B * H
         End If
         Dim Ast_m2 As Single = barras.Sum(Function(bb) bb.Asb) / 1_000_000.0F
-        r.P0_nom = (0.85F * fc * (Ag - Ast_m2) + fy * Ast_m2) * 1000.0F
-        r.Pmin_nom = -fy * Ast_m2 * 1000.0F
+        Dim FyAs_kN As Single = barras.Sum(Function(bb) bb.FyEfectivo(fy) * bb.Asb) / 1000.0F
+        r.P0_nom = 0.85F * fc * (Ag - Ast_m2) * 1000.0F + FyAs_kN
+        r.Pmin_nom = -FyAs_kN
 
         ' Chequeo de rango físico
         If P_nominal > r.P0_nom * 1.001F Then
@@ -212,7 +213,8 @@ Public Module AnalisisSeccionV2Service
             Dim esi As Single = 0
             If c > 0.001F Then esi = (c - di) * 0.003F / c    ' + = compresión
 
-            Dim fsi As Single = Math.Max(-fy, Math.Min(fy, Es * esi))          ' MPa
+            Dim fyB As Single = bar.FyEfectivo(fy)                             ' fy propio (malla 490)
+            Dim fsi As Single = Math.Max(-fyB, Math.Min(fyB, Es * esi))        ' MPa
             Dim descuento As Single = If(di < c, 0.85F * fc, 0)                ' concreto que ocupa el área de la barra
             Dim Fs = (fsi - descuento) * bar.Asb / 1000.0F                     ' kN  (Asb en mm² → MPa·mm²=N → /1000 = kN)
             Fst += Fs

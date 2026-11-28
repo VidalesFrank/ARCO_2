@@ -478,7 +478,8 @@ Public Module Funciones_10_AnalisisSeccion
                                    barras As List(Of RefuerzoSimple),
                                    fc As Single, fy As Single,
                                    Es As Single,
-                                   Optional thetaRad As Single = 0.0F) As DatosDI10
+                                   Optional thetaRad As Single = 0.0F,
+                                   Optional espiral As Boolean = True) As DatosDI10
         Dim res As New DatosDI10
         res.ThetaGrados = CSng(thetaRad * 180.0 / Math.PI)
         If barras Is Nothing OrElse barras.Count = 0 OrElse D <= 0 Then Return res
@@ -494,10 +495,11 @@ Public Module Funciones_10_AnalisisSeccion
 
         Dim ey = fy / Es
         Dim P0 = (0.85F * fc * (Ag - Ast_m2) + fy * Ast_m2) * 1000.0F
-        ' Tope 0.85·P₀ (espiral, NSR-10 C.10.3.6.1) con φ = 0.65 como hasta hoy.
-        ' PENDIENTE de confirmar: con espiral C.9.3.2.2 da φ = 0.75.
-        Dim Pn_max = 0.85F * P0
-        Dim Pmax_phi = 0.65F * Pn_max
+        ' Espiral: tope 0.85·P₀ (C.10.3.6.1) y φc = 0.75 (C.9.3.2.2).
+        ' Estribos cerrados: 0.80·P₀ (C.10.3.6.2) y φc = 0.65.
+        ' Hasta 2026-11-28 era 0.85·P₀ con φ = 0.65: mezclaba los dos casos.
+        Dim Pn_max = If(espiral, 0.85F, 0.8F) * P0
+        Dim Pmax_phi = If(espiral, 0.75F, 0.65F) * Pn_max
         Dim Pmin = -fy * Ast_m2 * 1000.0F
         Dim Pmin_phi = 0.9F * Pmin
 
@@ -525,7 +527,7 @@ Public Module Funciones_10_AnalisisSeccion
                                Fst += Fs : Mst += Fs * p_bar
                            Next
                            Dim es_t = If(c > 0.001F AndAlso d_util > 0, (d_util - c) * 0.003F / c, 0.01F)
-                           Return (Cc + Fst, CSng(Math.Abs(Cc * Yc + Mst)), PhiFlexoCompresion(es_t, ey), es_t)
+                           Return (Cc + Fst, CSng(Math.Abs(Cc * Yc + Mst)), PhiFlexoCompresion(es_t, ey, espiral), es_t)
                        End Function
         Dim Evaluar = Function(c As Single) As (Pn As Single, Mn As Single, Phi As Single)
                           Dim e = Evaluar4(c)
@@ -537,7 +539,7 @@ Public Module Funciones_10_AnalisisSeccion
                           res.Mn.Add(Mn) : res.PhiMn.Add(phi * Mn)
                       End Sub
 
-        ' Tope de la meseta (0, 0.85·P₀) y su tramo horizontal. Hasta 2026-11-27
+        ' Tope de la meseta (0, Pn,max) y su tramo horizontal. Hasta 2026-11-27
         ' arrancaba en (0, P₀) y el barrido en c = D: pico nominal y meseta φ
         ' que podía quedar diagonal.
         res.Pn.Add(Pn_max) : res.PhiPn.Add(Pmax_phi)

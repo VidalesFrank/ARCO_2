@@ -56,7 +56,10 @@ Partial Public Class SRectangular
         PictureBox1.Refresh()
 
         ' PINTAR EL DIAGRAMA DE INTERACCION
-        Dim result = Funcion_Diagrama_Interaccion(B, H, List_Ref, fc, 420, 200000, 0)
+        ' El diagrama lleva barras + malla (MuroService.RefuerzoParaDI), igual que
+        ' "Ver Diagrama P-M" y las tablas; el dibujo de la sección, solo barras.
+        Dim refDI = MuroService.RefuerzoParaDI(Seccion, Combo_Estacion.Text <> "Bottom")
+        Dim result = Funcion_Diagrama_Interaccion(B, H, refDI, fc, MuroService.FY_DIAGRAMA_MUROS, 200000, 0)
         Dim Lista_Phi_Mn As List(Of Single) = result.Item1
         Dim Lista_Phi_Pn As List(Of Single) = result.Item2
         Dim Lista_Mn As List(Of Single) = result.Item3

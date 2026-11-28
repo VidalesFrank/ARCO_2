@@ -251,7 +251,7 @@ Public Class Form_DiagramaInteraccionMuro
         ' en vez de dibujar las listas guardadas en el .esm: así este diagrama es
         ' idéntico al de "Ver Sección Muro" y al que usan las tablas, aunque el
         ' proyecto se haya calculado con una versión anterior del motor.
-        If Seccion.ListaRefuerzoCompleto_Top IsNot Nothing AndAlso Seccion.ListaRefuerzoCompleto_Top.Count > 0 Then
+        If MuroService.RefuerzoParaDI(Seccion, True).Count > 0 Then   ' barras o malla
             Try
                 MuroService.ActualizarDiagramaYFactor(Seccion, Form_00_PaginaPrincipal.proyecto.Elementos.Muros.ListA_Combinaciones_Design)
                 Seccion.F_Flexo_Top = CSng(Math.Round(MurosResumenService.FlexoExtremo(Seccion, True).FDef, 2))

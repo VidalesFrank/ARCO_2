@@ -571,7 +571,6 @@
     <Compile Include="Formularios\Form_ImagenProyecto.vb">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Funciones\Class1.vb" />
     <Compile Include="Formularios\02_Columnas\Form_02_01_00_RevisionCortante.Designer.vb">
       <DependentUpon>Form_02_01_00_RevisionCortante.vb</DependentUpon>
     </Compile>
@@ -704,6 +703,9 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Formularios\01_Pilas\Form_Graficos_Pilas.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Formularios\01_Pilas\Form_01_CondicionesProyecto.vb">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Formularios\01_Pilas\Form_01_FactorManualPilas.vb">

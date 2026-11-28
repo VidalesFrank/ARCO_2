@@ -151,50 +151,9 @@ Public Class Form_01_00_PagInfoPilas
             Elemento.Check_V3 = RevisionV(1, 3)
             Elemento.FactorShear = RevisionV(1, 4)
 
-            '------------------------ CALCULAR EL DIAGRAMA DE INTERACCIÓN DE CADA SECCIÓN ---------------------
-            Dim Diagrama_Interaccion = DiagramaInteraccionCircular(Elemento.Df, 0.075, Elemento.N_Barra_Long, Elemento.Acero_Long, Elemento.Cant_Barras_Long, Elemento.fc,
-                                                                   Proyecto.Elementos.Pilas.ModuloE_Acero, Proyecto.Elementos.Pilas.Def_Uni_ConcAs, Proyecto.Elementos.Pilas.Fy)
-
-            Elemento.Matriz_DI_Mn = New List(Of Single)
-            Elemento.Matriz_DI_Pn = New List(Of Single)
-            Elemento.Matriz_DI_PhiMn = New List(Of Single)
-            Elemento.Matriz_DI_PhiPn = New List(Of Single)
-
-            For j = 1 To Diagrama_Interaccion(1, 5)
-                Elemento.Matriz_DI_Mn.Add(Convert.ToSingle(Diagrama_Interaccion(j, 2)))
-                Elemento.Matriz_DI_Pn.Add(Convert.ToSingle(Diagrama_Interaccion(j, 1)))
-                Elemento.Matriz_DI_PhiMn.Add(Convert.ToSingle(Diagrama_Interaccion(j, 4)))
-                Elemento.Matriz_DI_PhiPn.Add(Convert.ToSingle(Diagrama_Interaccion(j, 3)))
-            Next
-
-            '-------------------------- ANÁLISIS A FLEXO-COMPRESIÓN DE LOS ELEMENTOS -----------------------
-            Dim FF As Double = 100
-            Dim F_Co As Double = 100
-            If Elemento.Matriz_DI_PhiPn.Count = 0 Then
-                Elemento.Factor_Diagonal = 0
-                Elemento.Factor_CortesH = 0
-                GoTo SiguienteElemento
-            End If
-            For fi = 0 To Elemento.Matriz_PU.Count - 1
-                Dim Pmax As Single = FT * Elemento.Matriz_PU(fi)
-                Dim Mmax As Single = Elemento.Matriz_MU(fi)
-                Dim RevServ = FDiagonal(Pmax, Mmax, Elemento.Matriz_DI_PhiPn, Elemento.Matriz_DI_PhiMn)
-                If Math.Abs(FF) > Math.Abs(RevServ) Then
-                    Elemento.Combinacion_Factor_Diagonal = Elemento.Matriz_Combinaciones(fi)
-                    FF = RevServ
-                End If
-                If Math.Abs(Pmax) <= Elemento.Matriz_DI_PhiPn(0) Then
-                    Dim RevCor = FCorte(Pmax, Mmax, Elemento.Matriz_DI_PhiPn, Elemento.Matriz_DI_PhiMn)
-                    If Math.Abs(F_Co) > Math.Abs(RevCor) Then
-                        Elemento.combinacion_Factor_CortesH = Elemento.Matriz_Combinaciones(fi)
-                        F_Co = RevCor
-                    End If
-                Else
-                    F_Co = 0
-                End If
-            Next
-            Elemento.Factor_Diagonal = FF
-            Elemento.Factor_CortesH = F_Co
+            '------------------- DIAGRAMA DE INTERACCIÓN Y FLEXO-COMPRESIÓN -------------------
+            ' Espiral / estribos cerrados: Opciones → Condiciones del proyecto.
+            PilaService.CalcularDIyFlexo(Elemento, Proyecto.Elementos.Pilas, FT)
 SiguienteElemento:
             Form_01_PagPilas.Tabla_ResumenVisual.Rows.Add()
             Form_01_PagPilas.TablaRevi.Rows.Add()

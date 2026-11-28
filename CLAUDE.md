@@ -186,8 +186,23 @@ comprimida, y el motor rectangular cerraba en 2.5·εy = 0.00525, así que φ ll
 **Módulo 10** (`DI_Rectangular10` con θ ≠ 0, `DI_Circular10`): misma meseta horizontal
 (0.80·P₀ con estribos, 0.85·P₀ en circular) vía `AgregarTramoMeseta`. `DatosDI10.P0` =
 P₀ **teórico** y `PhiP0` = φPn,max. Antes, con θ = 0, "P₀ nominal" mostraba 0.8·P₀.
-Pendientes: el motor circular propio de pilas (`PilaService.DiagramaInteraccionCircular`:
-10 puntos, arranca en P₀) y φ = 0.65 en circular, cuando con espiral C.9.3.2.2 da 0.75.
+
+**Secciones circulares — espiral vs estribos cerrados** (desde 2026-11-28):
+`PhiFlexoCompresion(εt, εy, espiral)` → φc = 0.75 espiral / 0.65 estribos; `DI_Circular10(..., espiral)`
+→ tope 0.85·P₀ / 0.80·P₀. `PilaService.DiagramaInteraccionCircular` ya **no** tiene motor propio:
+delega en `DI_Circular10` (antes ~10 puntos, arrancaba en P₀). En Pilas lo elige el usuario en
+Opciones → "Condiciones del proyecto" (`cPilas.Transversal_Circular`; .esm viejo = estribos, lo que
+calculaba antes) y `PilaService.CalcularDIyFlexo` es la única ruta DI + flexo. Columnas circulares
+usan `tramo.TipoTransversal`; el módulo 10, espiral por defecto.
+
+**Malla electrosoldada en el DI de muros:** `MuroService.RefuerzoParaDI(sec, esTop)` = barras +
+`BarrasMalla` (alambres virtuales cada 0.15 m, área total = Acero_T·Lw, la misma de la cuantía).
+DI, eje neutro c y "Ver Sección" leen esa lista; `ListaRefuerzoCompleto_*` **no** guarda la malla.
+**fy por barra:** malla **490 MPa** (`MuroService.FY_MALLA`), barras 420. `RefuerzoSimple.Fy` (0 = el fy
+general) lo respetan `Funcion_Diagrama_Interaccion` y `CalcularEjeNeutroDadoP`. Capas de las barras
+verticales: `MuroService.CapasVerticales` (horizontal → malla → 2 si el total es par); antes, con capas
+del horizontal en 0, las barras verticales no entraban al diagrama.
+`StringToMallaTipo` acepta "D-084" (el combo lo ofrece así y hasta 2026-11-28 lanzaba excepción).
 
 En muros el diagrama + C/D de una sección se arma **solo** en
 `MuroService.ActualizarDiagramaYFactor` (Información Muro, las dos pasadas, y

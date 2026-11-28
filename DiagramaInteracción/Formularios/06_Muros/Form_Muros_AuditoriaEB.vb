@@ -270,11 +270,11 @@ Public Class Form_Muros_AuditoriaEB
 
         For Each sec In secs
             Dim detBot = MuroCService.DetalleAuditoria(
-                sec, muros, sec.ListaRefuerzoCompleto_Bot, esTop:=False)
+                sec, muros, MuroService.RefuerzoParaDI(sec, False), esTop:=False)
             VolcarGrupo(sec, "Bot", detBot)
             If incluirTop Then
                 Dim detTop = MuroCService.DetalleAuditoria(
-                    sec, muros, sec.ListaRefuerzoCompleto_Top, esTop:=True)
+                    sec, muros, MuroService.RefuerzoParaDI(sec, True), esTop:=True)
                 VolcarGrupo(sec, "Top", detTop)
             End If
         Next
@@ -480,10 +480,10 @@ Public Class Form_Muros_AuditoriaEB
         Dim incluirTop = _chkMostrarTop IsNot Nothing AndAlso _chkMostrarTop.Checked
         For Each sec In secs
             VolcarGrupoExcel(ws, r, sec, "Bot",
-                              MuroCService.DetalleAuditoria(sec, muros, sec.ListaRefuerzoCompleto_Bot, esTop:=False))
+                              MuroCService.DetalleAuditoria(sec, muros, MuroService.RefuerzoParaDI(sec, False), esTop:=False))
             If incluirTop Then
                 VolcarGrupoExcel(ws, r, sec, "Top",
-                                  MuroCService.DetalleAuditoria(sec, muros, sec.ListaRefuerzoCompleto_Top, esTop:=True))
+                                  MuroCService.DetalleAuditoria(sec, muros, MuroService.RefuerzoParaDI(sec, True), esTop:=True))
             End If
         Next
 

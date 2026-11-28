@@ -39,6 +39,17 @@ Public Class cPilas
     ' GeometriaPlantasService lo usa como fallback cuando el cruce por Joints no encuentra.
     <OptionalField> Public CoordsPorLabel As Dictionary(Of String, System.Drawing.PointF)
 
+    ' Condiciones del proyecto (Opciones → Condiciones del proyecto).
+    ' Un .esm viejo deserializa 0 = estribos cerrados (φ 0.65, 0.80·P₀), que es
+    ' exactamente lo que calculaba el motor de pilas hasta 2026-11-28.
+    <OptionalField> Public Transversal_Circular As eNumeradores.eTransversalCircular = eNumeradores.eTransversalCircular.EstribosCerrados
+
+    Public ReadOnly Property EsEspiral As Boolean
+        Get
+            Return Transversal_Circular = eNumeradores.eTransversalCircular.Espiral
+        End Get
+    End Property
+
     <OnDeserialized>
     Private Sub InicializarDefaults(ctx As StreamingContext)
         If ListaElementos Is Nothing Then ListaElementos = New List(Of Elemento_Pila)

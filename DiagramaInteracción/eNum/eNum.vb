@@ -165,4 +165,15 @@ Public Class eNumeradores
         Esquinera = 2
     End Enum
 
+    ''' <summary>
+    ''' Refuerzo transversal de secciones circulares (pilas). Gobierna φ en
+    ''' compresión (C.9.3.2.2: 0.65 estribos / 0.75 espiral) y el tope de
+    ''' Pn,max (C.10.3.6: 0.80·P₀ estribos / 0.85·P₀ espiral).
+    ''' Cerrados = 0 es el valor de los .esm viejos: el lado seguro.
+    ''' </summary>
+    Public Enum eTransversalCircular
+        EstribosCerrados = 0
+        Espiral = 1
+    End Enum
+
 End Class

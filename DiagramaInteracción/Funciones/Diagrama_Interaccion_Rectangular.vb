@@ -288,22 +288,24 @@
     ' sin depender de Area_Comprimida (que tiene limitaciones para polígonos).
     ' Retorna: (φMn, φPn, Mn, Pn) — mismo orden que el resto del código.
     ''' <summary>
-    ''' φ de flexo-compresión con estribos (NSR-10 C.9.3.2.2, C.10.3.3 y C.10.3.4),
+    ''' φ de flexo-compresión (NSR-10 C.9.3.2.2, C.10.3.3 y C.10.3.4),
     ''' ÚNICA definición del programa (motor rectangular, módulo 10 rotado y
-    ''' circular, pilas).
-    '''   εt ≤ εy (incluye compresión, εt &lt; 0) → 0.65
+    ''' circular, pilas, columnas circulares).
+    '''   εt ≤ εy (incluye compresión, εt &lt; 0) → φc = 0.65 estribos / 0.75 espiral
     '''   εt ≥ 0.005                          → 0.90
-    '''   entre ambos                         → 0.65 + 0.25·(εt − εy)/(0.005 − εy)
+    '''   entre ambos                         → φc + (0.90 − φc)·(εt − εy)/(0.005 − εy)
     ''' εt = deformación de la barra más traccionada, CON SIGNO (+ tracción).
     ''' Hasta 2026-11-27 cada motor tenía la suya: con Math.Abs(εt) una barra
     ''' comprimida subía φ, y el motor rectangular cerraba la transición en
     ''' 2.5·εy = 0.00525 en vez de 0.005, con lo que φ llegaba a 0.92.
     ''' </summary>
-    Public Function PhiFlexoCompresion(es_t As Double, ey As Double) As Single
+    Public Function PhiFlexoCompresion(es_t As Double, ey As Double,
+                                       Optional espiral As Boolean = False) As Single
         Const ET_TRACCION As Double = 0.005
-        If es_t <= ey Then Return 0.65F
+        Dim phiC As Double = If(espiral, 0.75, 0.65)
+        If es_t <= ey Then Return CSng(phiC)
         If es_t >= ET_TRACCION OrElse ey >= ET_TRACCION Then Return 0.9F
-        Return CSng(0.65 + 0.25 * (es_t - ey) / (ET_TRACCION - ey))
+        Return CSng(phiC + (0.9 - phiC) * (es_t - ey) / (ET_TRACCION - ey))
     End Function
 
     Public Function Funcion_Diagrama_Interaccion(ByVal B As Single, ByVal H As Single,
@@ -324,13 +326,16 @@
         Dim cosA As Single = CSng(Math.Cos(angRad))
         Dim sinA As Single = CSng(Math.Sin(angRad))
 
-        Dim barras As New List(Of (Yr As Single, Asb As Single))
+        ' Cada barra con su fy (RefuerzoSimple.Fy; 0 = el fy general). La malla
+        ' electrosoldada de muros entra con 490 MPa y las barras con 420.
+        Dim barras As New List(Of (Yr As Single, Asb As Single, Fy As Single))
         Dim Y_barra_min As Single = Single.MaxValue
+        Dim fy_extrema As Single = fy
 
         For Each ref As RefuerzoSimple In Lista_Refuerzo
             Dim yr As Single = CSng(ref.Coordenada_X * sinA + ref.Coordenada_Y * cosA)
-            barras.Add((yr, ref.Asb))
-            If yr < Y_barra_min Then Y_barra_min = yr
+            barras.Add((yr, ref.Asb, ref.FyEfectivo(fy)))
+            If yr < Y_barra_min Then Y_barra_min = yr : fy_extrema = ref.FyEfectivo(fy)
         Next
 
         ' ── Geometría (fibra comprimida = Y_top = H/2 para Angulo=0) ─────
@@ -344,12 +349,14 @@
         '    a 0.65·0.80·P₀ por el producto de φ y Pn_max.
         Dim Ag As Single = B * H
         Dim Ast_m2 As Single = Lista_Refuerzo.Sum(Function(r) r.Asb) / 1_000_000
-        Dim P0 As Single = (0.85 * fc * (Ag - Ast_m2) + fy * Ast_m2) * 1000
+        ' Σ fy_i·As_i [kN] (cada barra con su fy)
+        Dim FyAs_kN As Single = barras.Sum(Function(bb) bb.Fy * bb.Asb) / 1000.0F
+        Dim P0 As Single = 0.85F * fc * (Ag - Ast_m2) * 1000 + FyAs_kN
         Dim Pn_max As Single = 0.8F * P0
         Dim Pmax_phi As Single = 0.65F * Pn_max   ' = 0.65·0.8·P₀
 
         ' ── Pmin: tracción pura ───────────────────────────────────────────
-        Dim Pmin As Single = -fy * Ast_m2 * 1000
+        Dim Pmin As Single = -FyAs_kN
         Dim Pmin_phi As Single = 0.9 * Pmin
 
         ' ── Listas de salida ─────────────────────────────────────────────
@@ -370,7 +377,7 @@
                           For Each bar In barras
                               Dim di As Single = Y_top - bar.Yr
                               Dim esi As Single = (c - di) * 0.003F / c
-                              Dim fsi As Single = Math.Max(-fy, Math.Min(fy, Es * esi))
+                              Dim fsi As Single = Math.Max(-bar.Fy, Math.Min(bar.Fy, Es * esi))
                               ' Se descuenta 0.85·fc al acero dentro del bloque comprimido
                               ' (igual que AnalisisSeccionV2Service): ese concreto ya se
                               ' contó en el bloque de Whitney.
@@ -382,7 +389,7 @@
                           Next
                           ' φ (NSR-10 C.9.3.2.2) por la deformación de la barra más traccionada
                           Dim es_t As Single = (d_util - c) * 0.003F / c
-                          Return (Cc + Fst, Math.Abs(Cc * Yc + Mst), PhiFlexoCompresion(es_t, fy / Es))
+                          Return (Cc + Fst, Math.Abs(Cc * Yc + Mst), PhiFlexoCompresion(es_t, fy_extrema / Es))
                       End Function
 
         Dim Agregar = Sub(Pn As Single, Mn As Single, phi As Single)

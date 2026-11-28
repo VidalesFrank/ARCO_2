@@ -126,31 +126,84 @@ Partial Public Class MuroService
         End If
     End Function
 
+    ''' <summary>
+    ''' Convierte el texto del combo de malla al enum. Acepta "D-84" y "D-084"
+    ''' (el combo de Información Muro ofrece "D-084"; hasta 2026-11-28 solo se
+    ''' aceptaba "D-84" y esa malla lanzaba ArgumentOutOfRangeException al guardar).
+    ''' Vacío o Nothing = None. Un texto desconocido sí es error.
+    ''' </summary>
     Public Shared Function StringToMallaTipo(ByVal mallaString As String) As MallaTipo
-        Select Case mallaString
-            Case "D-84"
-                Return MallaTipo.D_84
-            Case "D-106"
-                Return MallaTipo.D_106
-            Case "D-131"
-                Return MallaTipo.D_131
-            Case "D-158"
-                Return MallaTipo.D_158
-            Case "D-188"
-                Return MallaTipo.D_188
-            Case "D-221"
-                Return MallaTipo.D_221
-            Case "D-257"
-                Return MallaTipo.D_257
-            Case "D-295"
-                Return MallaTipo.D_295
-            Case "D-335"
-                Return MallaTipo.D_335
-            Case "None"
-                Return MallaTipo.None
-            Case Else
-                Throw New ArgumentOutOfRangeException("mallaString", "Cadena de malla no soportada")
-        End Select
+        Dim t As String = If(mallaString, "").Trim().ToUpperInvariant()
+        If t = "" OrElse t = "NONE" Then Return MallaTipo.None
+        Dim num As Integer
+        If t.StartsWith("D-") AndAlso Integer.TryParse(t.Substring(2), num) Then
+            Dim tipo As MallaTipo
+            If [Enum].TryParse("D_" & num.ToString(), tipo) AndAlso MallaData.MallaAreas.ContainsKey(tipo) Then Return tipo
+        End If
+        Throw New ArgumentOutOfRangeException("mallaString", "Cadena de malla no soportada: " & mallaString)
+    End Function
+
+    ' Separación de los alambres virtuales con que la malla entra al diagrama P-M.
+    ' Las mallas D-xxx de catálogo son de 15 × 15 cm.
+    Public Const SEP_ALAMBRE_MALLA As Single = 0.15F
+    ' Recubrimiento al eje del alambre en los extremos del muro [m].
+    Private Const REC_MALLA As Single = 0.05F
+
+    ''' <summary>
+    ''' Malla electrosoldada vertical de la sección como "barras" para el
+    ''' diagrama de interacción: un alambre virtual cada ~0.15 m a lo largo de Lw,
+    ''' en el eje del muro (1 capa) o repartida en las dos caras (2+ capas).
+    ''' El área total es Acero_T·Lw, LA MISMA que suma la cuantía (AsT_*_Col),
+    ''' así que cuantía y diagrama ven el mismo acero.
+    ''' fy de la malla = FY_MALLA (490 MPa, criterio de la empresa 2026-11-28);
+    ''' las barras siguen con FY_DIAGRAMA_MUROS (420). Cada alambre lleva su fy
+    ''' en RefuerzoSimple.Fy y el motor lo respeta barra por barra.
+    ''' Hasta 2026-11-28 la malla entraba en la cuantía pero NO en el diagrama:
+    ''' un muro solo con malla no tenía diagrama y su C/D quedaba en 100.
+    ''' </summary>
+    Public Shared Function BarrasMalla(sec As SeccionMuro) As List(Of RefuerzoSimple)
+        Dim l As New List(Of RefuerzoSimple)
+        If sec Is Nothing OrElse sec.Malla Is Nothing OrElse sec.Malla.Capas <= 0 Then Return l
+        Dim tipo As MallaTipo = sec.Malla.Tipo_Malla
+        If tipo = MallaTipo.None AndAlso Not String.IsNullOrWhiteSpace(sec.Malla.Malla) Then
+            Try
+                tipo = StringToMallaTipo(sec.Malla.Malla)
+            Catch
+                Return l
+            End Try
+        End If
+        If tipo = MallaTipo.None OrElse Not MallaData.MallaAreas.ContainsKey(tipo) Then Return l
+        Dim areaCapa As Single = MallaData.MallaAreas(tipo)          ' mm²/m por capa
+        Dim B As Single = sec.tw_Planos, H As Single = sec.Lw_Planos
+        If areaCapa <= 0 OrElse H <= 2 * REC_MALLA OrElse B <= 0 Then Return l
+
+        Dim largo As Single = H - 2 * REC_MALLA
+        Dim n As Integer = Math.Max(2, CInt(Math.Round(largo / SEP_ALAMBRE_MALLA)) + 1)
+        Dim asTotal As Single = areaCapa * sec.Malla.Capas * H          ' mm²
+        Dim xs As Single() = If(sec.Malla.Capas = 1, {0.0F}, {-(B / 2 - 0.025F), B / 2 - 0.025F})
+        Dim asAlambre As Single = asTotal / (n * xs.Length)
+        Dim db As Single = CSng(Math.Sqrt(4 * asAlambre / Math.PI))     ' mm
+        Dim nombre As String = If(String.IsNullOrWhiteSpace(sec.Malla.Malla), tipo.ToString(), sec.Malla.Malla)
+        For k = 0 To n - 1
+            Dim y As Single = -H / 2 + REC_MALLA + k * largo / (n - 1)
+            For Each x In xs
+                l.Add(New RefuerzoSimple(0, nombre, db, asAlambre, x, y) With {.Fy = FY_MALLA})
+            Next
+        Next
+        Return l
+    End Function
+
+    ''' <summary>
+    ''' Refuerzo con que se arma el diagrama P-M y el eje neutro c de la sección:
+    ''' barras verticales (ListaRefuerzoCompleto_Top/Bot) + malla (BarrasMalla).
+    ''' Las listas guardadas NO incluyen la malla (el visor dibuja solo barras).
+    ''' </summary>
+    Public Shared Function RefuerzoParaDI(sec As SeccionMuro, esTop As Boolean) As List(Of RefuerzoSimple)
+        If sec Is Nothing Then Return New List(Of RefuerzoSimple)
+        Dim barras = If(If(esTop, sec.ListaRefuerzoCompleto_Top, sec.ListaRefuerzoCompleto_Bot), New List(Of RefuerzoSimple)())
+        Dim malla = BarrasMalla(sec)
+        If malla.Count = 0 Then Return barras
+        Return barras.Concat(malla).ToList()
     End Function
 
     Public Shared Function Acero_Barras(ByVal Barra As BarraTipo) As Single
@@ -277,6 +330,24 @@ Partial Public Class MuroService
     ' fy con el que se arma el diagrama de muros (el mismo que usan
     ' SRectangular / "Ver Sección Muro").
     Public Const FY_DIAGRAMA_MUROS As Single = 420.0F
+    ''' <summary>
+    ''' Capas (cortinas) en que se reparten las barras VERTICALES de la sección.
+    ''' La tabla de Información Muro no tiene columna propia, así que se toma:
+    ''' capas del refuerzo horizontal → si es 0, capas de la malla → si también
+    ''' es 0, 2 si el total de barras es par (1 si es impar o hay una sola).
+    ''' Hasta 2026-11-28 se usaban solo las capas del horizontal: con esa celda en
+    ''' 0 (muro con malla como horizontal) las barras verticales NO entraban al
+    ''' diagrama aunque estuvieran puestas.
+    ''' </summary>
+    Public Shared Function CapasVerticales(capasHorizontal As Integer, capasMalla As Integer, totalBarras As Integer) As Integer
+        If capasHorizontal > 0 Then Return capasHorizontal
+        If capasMalla > 0 Then Return capasMalla
+        If totalBarras >= 2 AndAlso totalBarras Mod 2 = 0 Then Return 2
+        Return 1
+    End Function
+
+    ' fy de la malla electrosoldada [MPa] (criterio de la empresa, 2026-11-28).
+    Public Const FY_MALLA As Single = 490.0F
 
     ''' <summary>
     ''' ÚNICO punto donde se arma el diagrama de interacción de una sección de
@@ -291,11 +362,11 @@ Partial Public Class MuroService
         If sec Is Nothing Then Return
         Dim B = sec.tw_Planos, H = sec.Lw_Planos
 
-        Dim rT = Funcion_Diagrama_Interaccion(B, H, sec.ListaRefuerzoCompleto_Top, sec.fc, FY_DIAGRAMA_MUROS, 200000, 0)
+        Dim rT = Funcion_Diagrama_Interaccion(B, H, RefuerzoParaDI(sec, True), sec.fc, FY_DIAGRAMA_MUROS, 200000, 0)
         sec.Lista_Mn_Top = rT.Item1 : sec.Lista_Pn_Top = rT.Item2
         sec.Lista_M_Top = rT.Item3 : sec.Lista_P_Top = rT.Item4
 
-        Dim rB = Funcion_Diagrama_Interaccion(B, H, sec.ListaRefuerzoCompleto_Bot, sec.fc, FY_DIAGRAMA_MUROS, 200000, 0)
+        Dim rB = Funcion_Diagrama_Interaccion(B, H, RefuerzoParaDI(sec, False), sec.fc, FY_DIAGRAMA_MUROS, 200000, 0)
         sec.Lista_Mn_Bot = rB.Item1 : sec.Lista_Pn_Bot = rB.Item2
         sec.Lista_M_Bot = rB.Item3 : sec.Lista_P_Bot = rB.Item4
 
