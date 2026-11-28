@@ -1389,23 +1389,29 @@ Public Class Form_06_PagMuros
 
     Public Sub Obtencion_Macroparametros()
 
-        Dim Comb_Sismo As String
         Dim Comb_G As String
         ' Comb_D eliminada (BC42024): solo se usa en las líneas comentadas 920 y 935.
+
+        ' Combinaciones del cortante sísmico por dirección (MurosMacroService):
+        ' fase "Sísmicas" con sismo principal en la dirección; si no, las de c.
+        Dim combosSismoX = MurosMacroService.CombinacionesSismo(proyecto.Elementos.Muros, eNumeradores.eDireccion.X)
+        Dim combosSismoY = MurosMacroService.CombinacionesSismo(proyecto.Elementos.Muros, eNumeradores.eDireccion.Y)
+        If combosSismoX.Count = 0 OrElse combosSismoY.Count = 0 Then
+            Logger.Warning("Form_06_PagMuros.Obtencion_Macroparametros",
+                $"Sin combinaciones de sismo reconocidas (X: {combosSismoX.Count}, Y: {combosSismoY.Count}). " &
+                "El %Vbasal sísmico de esa dirección queda en 0.")
+        End If
 
         For i = 0 To proyecto.Elementos.Muros.Lista_Muros.Count - 1
             Dim seccionMenorZ As SeccionMuro = proyecto.Elementos.Muros.Lista_Muros(i).Lista_Secciones.OrderBy(Function(seccion) seccion.Coor_Z_Bot).First()
             Dim PisoBase As String = seccionMenorZ.Piso
-            Dim Dir As String = [Enum].GetName(GetType(eNumeradores.eDireccion), seccionMenorZ.Direccion_Muro)
-
-            Comb_Sismo = proyecto.Elementos.Muros.Lista_Combinaciones_Muros.Find(Function(comb) comb.ToUpper().Substring(0, 3).
-                Contains("S") And comb.ToUpper().Substring(0, comb.Length - 3).Contains(Dir.ToUpper()))
 
             Comb_G = proyecto.Elementos.Muros.Lista_Combinaciones_Muros.FirstOrDefault(Function(comb) comb.ToUpper().Contains("CM") And comb.ToUpper().Contains("CV"))
             'Comb_D = Proyecto.Elementos.Muros.Lista_Combinaciones_Muros.FirstOrDefault(Function(comb) comb.ToUpper().Contains("ENV") And comb.ToUpper().Contains("MIN"))
 
             proyecto.Elementos.Muros.Lista_Muros(i).fc_Base = seccionMenorZ.fc
-            proyecto.Elementos.Muros.Lista_Muros(i).Vmax_S = seccionMenorZ.Lista_Combinaciones.Where(Function(p) p.Name = Comb_Sismo).Max(Function(p) Math.Abs(p.V2))
+            proyecto.Elementos.Muros.Lista_Muros(i).Vmax_S = MurosMacroService.VmaxSeccion(seccionMenorZ,
+                If(seccionMenorZ.Direccion_Muro = eNumeradores.eDireccion.Y, combosSismoY, combosSismoX))
 
             ' Pmax_G y Pmax_D vienen ahora de listas seleccionadas por el usuario
             ' (Lista_Combinaciones_ALR_G / _D). Fallback: autodetect por nombre para
@@ -1448,19 +1454,28 @@ Public Class Form_06_PagMuros
         Dim Porc_Geo_Y As Single = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.Y).Sum(Function(p) p.Porc_Vs_Geo)
 
         For i = 0 To proyecto.Elementos.Muros.Lista_Muros.Count - 1
-            If proyecto.Elementos.Muros.Lista_Muros(i).Direccion = eNumeradores.eDireccion.X Then
-                proyecto.Elementos.Muros.Lista_Muros(i).Porc_Vs = proyecto.Elementos.Muros.Lista_Muros(i).Vmax_S / VB_S_T_X
-                proyecto.Elementos.Muros.Lista_Muros(i).Porc_Vs_Geo = proyecto.Elementos.Muros.Lista_Muros(i).Porc_Vs_Geo / Porc_Geo_X
+            ' Fraccion: total 0 → 0 (antes ÷0 → NaN/Infinity en tablas y gráficas).
+            Dim mi = proyecto.Elementos.Muros.Lista_Muros(i)
+            If mi.Direccion = eNumeradores.eDireccion.X Then
+                mi.Porc_Vs = MurosMacroService.Fraccion(mi.Vmax_S, VB_S_T_X)
+                mi.Porc_Vs_Geo = MurosMacroService.Fraccion(mi.Porc_Vs_Geo, Porc_Geo_X)
             Else
-                proyecto.Elementos.Muros.Lista_Muros(i).Porc_Vs = proyecto.Elementos.Muros.Lista_Muros(i).Vmax_S / VB_S_T_Y
-                proyecto.Elementos.Muros.Lista_Muros(i).Porc_Vs_Geo = proyecto.Elementos.Muros.Lista_Muros(i).Porc_Vs_Geo / Porc_Geo_Y
+                mi.Porc_Vs = MurosMacroService.Fraccion(mi.Vmax_S, VB_S_T_Y)
+                mi.Porc_Vs_Geo = MurosMacroService.Fraccion(mi.Porc_Vs_Geo, Porc_Geo_Y)
             End If
         Next
 
-        proyecto.Elementos.Muros.Densidad_X = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.X).Sum(Function(p) p.Ag_M) / proyecto.Info.Area
-        proyecto.Elementos.Muros.Densidad_Y = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.Y).Sum(Function(p) p.Ag_M) / proyecto.Info.Area
-        proyecto.Elementos.Muros.IM_X = proyecto.Elementos.Muros.Densidad_X / proyecto.Info.NPisos
-        proyecto.Elementos.Muros.IM_Y = proyecto.Elementos.Muros.Densidad_Y / proyecto.Info.NPisos
+        ' Densidad = ΣAg muros / área de planta (Información General); IM = densidad / pisos.
+        ' Los pisos se cuentan de los muros: Info.NPisos no se asigna en ningún lado.
+        Dim nPisos = MurosMacroService.NumeroPisos(proyecto.Elementos.Muros.Lista_Muros)
+        proyecto.Elementos.Muros.Densidad_X = MurosMacroService.Fraccion(proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.X).Sum(Function(p) p.Ag_M), proyecto.Info.Area)
+        proyecto.Elementos.Muros.Densidad_Y = MurosMacroService.Fraccion(proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.Y).Sum(Function(p) p.Ag_M), proyecto.Info.Area)
+        proyecto.Elementos.Muros.IM_X = MurosMacroService.Fraccion(proyecto.Elementos.Muros.Densidad_X, nPisos)
+        proyecto.Elementos.Muros.IM_Y = MurosMacroService.Fraccion(proyecto.Elementos.Muros.Densidad_Y, nPisos)
+        If proyecto.Info.Area <= 0 Then
+            Logger.Warning("Form_06_PagMuros.Obtencion_Macroparametros",
+                "Área de planta = 0 en Información General: densidad e IM de muros quedan en 0.")
+        End If
 
         Dim List_X As List(Of Muro) = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.X).OrderByDescending(Function(seccion) seccion.Porc_Vs).ToList()
         Dim List_Y As List(Of Muro) = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.Y).OrderByDescending(Function(seccion) seccion.Porc_Vs).ToList()
@@ -1468,36 +1483,9 @@ Public Class Form_06_PagMuros
         Llenar_Tablas_Macroparametros(Tabla_Parametros, List_X, List_Y)
         Funciones_00_Varias.EstiloTabla(Tabla_Parametros)
 
-        proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = List_X(0).Name).TipoMuro = eNumeradores.eTipoMuro.Protagonico
-        proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = List_X(1).Name).TipoMuro = eNumeradores.eTipoMuro.Protagonico
-
-        Dim Paso_X As Boolean = False
-
-        For i = 2 To List_X.Count() - 1
-            ' Copia local: evita BC42324 (captura de la variable de iteración por la lambda).
-            Dim iLoc = i
-            If List_X(iLoc).Porc_Vs / List_X(iLoc - 1).Porc_Vs > 0.75 And Paso_X = False Then
-                proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = List_X(iLoc).Name).TipoMuro = eNumeradores.eTipoMuro.Protagonico
-            Else
-                proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = List_X(iLoc).Name).TipoMuro = eNumeradores.eTipoMuro.Complemento
-                Paso_X = True
-            End If
-        Next
-
-        proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = List_Y(0).Name).TipoMuro = eNumeradores.eTipoMuro.Protagonico
-        proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = List_Y(1).Name).TipoMuro = eNumeradores.eTipoMuro.Protagonico
-        Dim Paso_Y As Boolean = False
-
-        For i = 2 To List_Y.Count() - 1
-            ' Copia local: evita BC42324 (captura de la variable de iteración por la lambda).
-            Dim iLoc = i
-            If List_Y(iLoc).Porc_Vs / List_Y(iLoc - 1).Porc_Vs > 0.75 And Paso_Y = False Then
-                proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = List_Y(iLoc).Name).TipoMuro = eNumeradores.eTipoMuro.Protagonico
-            Else
-                proyecto.Elementos.Muros.Lista_Muros.Find(Function(p) p.Name = List_Y(iLoc).Name).TipoMuro = eNumeradores.eTipoMuro.Complemento
-                Paso_Y = True
-            End If
-        Next
+        ' Protagónicos / complemento (misma regla de siempre, MurosMacroService).
+        MurosMacroService.ClasificarProtagonicos(List_X)
+        MurosMacroService.ClasificarProtagonicos(List_Y)
 
         Dim List_Prot_X As List(Of Muro) = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.X And p.TipoMuro = eNumeradores.eTipoMuro.Protagonico).OrderByDescending(Function(seccion) seccion.Porc_Vs).ToList()
         Dim List_Prot_Y As List(Of Muro) = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.Y And p.TipoMuro = eNumeradores.eTipoMuro.Protagonico).OrderByDescending(Function(seccion) seccion.Porc_Vs).ToList()

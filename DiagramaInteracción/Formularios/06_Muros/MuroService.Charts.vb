@@ -1130,7 +1130,9 @@ Partial Public Class MuroService
             Serie.ChartArea = "ChartArea1"
         Next
 
-        proyecto.Info.NPisos = 20
+        ' Eje Y = pisos reales con muros. Antes aquí había "proyecto.Info.NPisos = 20",
+        ' que se guardaba en el proyecto y alteraba el IM de muros.
+        Dim nPisosEje = Math.Max(1, MurosMacroService.NumeroPisos(proyecto.Elementos.Muros.Lista_Muros))
 
         With Grafico.ChartAreas(0)
             .AxisX.Title = "Muros"
@@ -1146,7 +1148,7 @@ Partial Public Class MuroService
             .AxisY.MajorGrid.LineColor = Color.LightGray
             .AxisY.Interval = 5
             .AxisY.Minimum = 0
-            .AxisY.Maximum = proyecto.Info.NPisos
+            .AxisY.Maximum = nPisosEje
 
         End With
 

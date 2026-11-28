@@ -212,6 +212,18 @@ que "Ver Diagrama P-M" y "Ver Sección Muro" mostraran diagramas distintos.
 - Dirección del muro: `DireccionPorAngulo(AxisAngle)` por |sen| vs |cos| (antes
   "ángulo > 10 → Y", que marcaba como Y un muro a 180°).
 
+### Macroparámetros (`MurosMacroService`)
+- **Pisos:** `MurosMacroService.NumeroPisos` (pisos distintos con muros).
+  `proyecto.Info.NPisos` **no se asigna en ningún lado**: no lo uses. Hasta
+  2026-11-27 la gráfica tw-altura lo fijaba en 20 y el IM salía ÷0 o ÷20.
+- **Cortante sísmico por muro (Vmax_S):** combinaciones de la fase "Sísmicas"
+  (`ListA_Combinaciones_Sismo`) con sismo principal en la dirección del muro; si
+  no hay, las de c. Antes se adivinaba una combinación por los 3 primeros caracteres.
+- **% Vbasal geométrico = t·Lw² / Σ(t·Lw²) — criterio de la empresa** (confirmado
+  2026-11-27). No "corregirlo" a t·Lw³ (flexión) ni a t·Lw (cortante).
+- Densidad = ΣAg / `Info.Area` (Información General); IM = densidad / pisos.
+  Con área 0 queda en 0 y se avisa en el log.
+
 ### Vu en muros
 Se calcula en `Obtencion_Macroparametros()` usando `ListA_Combinaciones_Design`:
 ```vb
