@@ -456,6 +456,7 @@
     </Compile>
     <Compile Include="Formularios\11_Nervios\NervioService.vb" />
     <Compile Include="Formularios\11_Nervios\NervioDiagramaService.vb" />
+    <Compile Include="Formularios\11_Nervios\NervioReporteService.vb" />
     <Compile Include="Formularios\12_MurosContencion\MuroContencionService.vb" />
     <Compile Include="Formularios\12_MurosContencion\MuroContencionReporteService.vb" />
     <Compile Include="Formularios\12_MurosContencion\Form_12_MuroContencion.vb" />
@@ -834,6 +835,9 @@
     <Compile Include="Funciones\Funciones_Reportes_PDF.vb" />
     <Compile Include="Funciones\Funciones_Zapatas.vb" />
     <Compile Include="Funciones\InformeEstadoMurosService.vb" />
+    <Compile Include="Funciones\InformeEstadoMurosRedaccion.vb" />
+    <Compile Include="Funciones\InformeEstadoMurosGraficos.vb" />
+    <Compile Include="Funciones\InformeEstadoMurosDerivas.vb" />
     <Compile Include="Microsofts\Office.vb" />
     <Compile Include="Funciones\Diagrama_Interaccion_Rectangular.vb" />
     <Compile Include="Funciones\Funciones_10_AnalisisSeccion.vb" />
@@ -1257,6 +1261,7 @@
     <None Include="Resources\ARCO_ICONOVERDE.ico" />
     <None Include="Resources\ARCO_LOGOVerde.png" />
     <None Include="Resources\PlantillaReporteRevision.docx" />
+    <None Include="Resources\PlantillaInformeEstadoMuros.docx" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Clases\Vigas\" />

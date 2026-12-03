@@ -271,6 +271,29 @@ con `Form_LaboratorioEB.Abrir(owner, proyecto)`, que crea **solo esa ventana** e
 modo mixto no confiar en los puntos. VB no distingue mayúsculas: un helper `E()` choca con el
 parámetro `e` de `OnPaint`, y `Byte − Byte` desborda (mezclar colores en `Integer`).
 
+### Informe de Estado del Proyecto (desde 2026-12-03) — plantilla de la empresa + redacción de ARCO
+Documento interno: **`docs/informe-estado-muros.md`** (marcadores, fuentes, criterios, criterios por confirmar).
+**Formato** = `Resources/PlantillaInformeEstadoMuros.docx` (= `Prueba_Reporte.docx` con marcadores en vez del texto
+de ejemplo; se regenera con `docs/plantillas/hacer_plantilla_informe_estado.py`). **Contenido** =
+`InformeEstadoMurosDatos.Recopilar` → `InformeEstadoMurosRedaccion` → `InformeEstadoMurosGraficos` →
+`InformeEstadoMurosService` (marcadores partidos en corridas, imágenes al ancho de la celda, viñetas repetidas).
+No armar el informe "a mano" con los helpers del Reporte de Revisión: el ingeniero pidió el estilo de la plantilla.
+- No necesita refuerzo. Derivas: pestaña **Derivas** del diálogo, editable; lo editado se guarda en
+  `cMuros.PerfilDerivasInforme`. Respaldo: tabla de desplazamientos → Story Drifts; fisuradas × 0.7.
+- **Densidad** = `MurosMacroService.ActualizarDensidades` (sección de base, área actual). Antes quedaba en 0 si el
+  área se escribía después de Calcular. `LeerNumero` acepta punto o coma.
+- `MuroService.CalcularGeometriaMuros` incluía el origen (0,0) en la envolvente → BL/BT mal (corregido).
+- **Figuras** (`InformeEstadoMurosGraficos`, todas desde `DatosInformeEstado`; ya no usa las plantas de MuroService):
+  dibujadas al **tamaño final a 200 ppp** (`DPI`, `ANCHO_CELDA_CM` 10.4, `ANCHO_PAGINA_CM` 17.5) y el PNG lleva esa
+  resolución: `ColocarImagenes` lo inserta a su tamaño físico (solo reduce si no cabe). Franklin Gothic; X azul / Y
+  naranja; espesores con **color fijo por espesor** (`ColorEspesor`, verdes, compara a 1 cm). En MS Chart:
+  `IsLabelAutoFit = False` (si no encoge la letra) y `Png` dibuja con cultura es-CO (coma decimal). Barras horizontales
+  no admiten serie Point en la misma área ni rótulo en `StripLine` (queda vertical): referencias en la leyenda.
+  ALR: resumen (≤ 15 protagónicos) en la celda + `{Grafico_ALR_Todos}` en anexos (Figura 5). Derivas avisan salto en
+  el último nivel (`SaltoEnUltimoNivel`, > 1.3 × el inferior). Plantilla: filas `cantSplit`, anexo nuevo `keepNext`.
+- **Trampa VB:** los miembros de un `Module` son globales; una función `N` chocó con todas las variables
+  `n` del proyecto. Para helpers con nombres cortos usar `NotInheritable Class` + `Shared`.
+
 ### Macroparámetros (`MurosMacroService`)
 - **Pisos:** `MurosMacroService.NumeroPisos` (pisos distintos con muros).
   `proyecto.Info.NPisos` **no se asigna en ningún lado**: no lo uses. Hasta
@@ -520,6 +543,17 @@ comprobar que la columna existiera, así que **para E17 devolvía lista vacía**
 no había planta ni clasificación.
 
 ---
+
+## Módulo de Nervios: Reporte de Revisión (desde 2026-12-03)
+
+`Form_Reporte_Resumen_Nervios`: Revisión Flexión · Revisión Cortante · **Resumen Completo** (una fila
+por nervio: C/D M-/M+/V mín, "Gobierna" = tramo y chequeo con el menor C/D, estados). Toda la decisión
+vive en `NervioReporteService` (grilla y Excel leen lo mismo; `NervioReporteServiceTests`).
+- C/D por zona: **NaN = no aplica** (sentinela 99 = Mu/Vu ≈ 0, o φVn sin calcular) → "—";
+  **0 = demanda sin refuerzo → no cumple** (antes salía "—" y el tramo pasaba).
+- Estado del nervio: Revisar (algo falla, tiene prioridad) › Pendiente (tramos sin calcular o sin
+  cortante) › OK. Nervios sin ningún tramo calculado no se listan.
+- `fn.Cumple` = `NervioService.CumpleTramo` (antes 0.9 fijo en dos copias, no `UMBRAL_CD`).
 
 ## Módulos menores: Escaleras, MNE, Vigas de Fundación (servicios desde 2026-11-28)
 

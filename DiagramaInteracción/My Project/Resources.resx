@@ -133,6 +133,9 @@
   <data name="PlantillaReporteRevision" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\PlantillaReporteRevision.docx;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </data>
+  <data name="PlantillaInformeEstadoMuros" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\PlantillaInformeEstadoMuros.docx;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
   <data name="String1" xml:space="preserve">
     <value />
   </data>

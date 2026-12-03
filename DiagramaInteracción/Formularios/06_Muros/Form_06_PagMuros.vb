@@ -1487,11 +1487,7 @@ Public Class Form_06_PagMuros
 
         ' Densidad = ΣAg muros / área de planta (Información General); IM = densidad / pisos.
         ' Los pisos se cuentan de los muros: Info.NPisos no se asigna en ningún lado.
-        Dim nPisos = MurosMacroService.NumeroPisos(proyecto.Elementos.Muros.Lista_Muros)
-        proyecto.Elementos.Muros.Densidad_X = MurosMacroService.Fraccion(proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.X).Sum(Function(p) p.Ag_M), proyecto.Info.Area)
-        proyecto.Elementos.Muros.Densidad_Y = MurosMacroService.Fraccion(proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.Y).Sum(Function(p) p.Ag_M), proyecto.Info.Area)
-        proyecto.Elementos.Muros.IM_X = MurosMacroService.Fraccion(proyecto.Elementos.Muros.Densidad_X, nPisos)
-        proyecto.Elementos.Muros.IM_Y = MurosMacroService.Fraccion(proyecto.Elementos.Muros.Densidad_Y, nPisos)
+        MurosMacroService.ActualizarDensidades(proyecto.Elementos.Muros, proyecto.Info.Area)
         If proyecto.Info.Area <= 0 Then
             Logger.Warning("Form_06_PagMuros.Obtencion_Macroparametros",
                 "Área de planta = 0 en Información General: densidad e IM de muros quedan en 0.")

@@ -1,0 +1,362 @@
+﻿Imports System.Collections.Generic
+Imports System.IO
+Imports System.IO.Compression
+Imports System.Text.RegularExpressions
+Imports Microsoft.VisualStudio.TestTools.UnitTesting
+Imports ARCO
+Imports ARCO.eNumeradores
+
+''' <summary>
+''' Informe de Estado del Proyecto (muros): datos, redacción, gráficos y documento.
+''' El formato sale de la plantilla de la empresa (PlantillaInformeEstadoMuros.docx);
+''' ARCO pone los textos, los gráficos y las casillas.
+''' </summary>
+<TestClass>
+Public Class InformeEstadoMurosTests
+
+    ' Muro de 4 pisos de 3 m; twPorPiso define el espesor de planos de cada piso (de abajo hacia arriba).
+    Private Shared Function MuroDe(nombre As String, dir As eDireccion, prot As Boolean,
+                                   alrG As Single, alrD As Single, porc As Single,
+                                   ParamArray twPorPiso As Single()) As Muro
+        Dim m As New Muro With {.Name = nombre, .Label = nombre, .Direccion = dir, .ALR_G = alrG, .ALR_D = alrD,
+                                .TipoMuro = If(prot, eTipoMuro.Protagonico, eTipoMuro.Complemento), .Porc_Vs = porc,
+                                .Lw = 4, .tw = twPorPiso(0), .Lista_Secciones = New List(Of SeccionMuro)}
+        For i = 0 To twPorPiso.Length - 1
+            m.Lista_Secciones.Add(New SeccionMuro With {.Name = nombre, .Piso = "P" & (i + 1),
+                .Coor_Z_Bot = i * 3, .Coor_Z_Top = (i + 1) * 3, .Lw_Planos = 4, .tw_Planos = twPorPiso(i), .fc = 28, .Vu = 500})
+        Next
+        Return m
+    End Function
+
+    Private Shared Function Deriva(piso As String, z As Double, v As Double) As DerivaInforme
+        Return New DerivaInforme With {.Piso = piso, .Z = z, .Deriva = v}
+    End Function
+
+    Private Shared Function DatosBase() As DatosInformeEstado
+        Dim d As New DatosInformeEstado With {.NMuros = 4, .NMurosX = 2, .NMurosY = 2, .NPisos = 4, .AreaPlanta = 400,
+                                              .DensidadX = 0.02, .DensidadY = 0.025, .IMX = 0.005, .IMY = 0.00625,
+                                              .NProtX = 1, .NProtY = 1, .PctVProtX = 0.6, .PctVProtY = 0.55, .FactorForma = 2.94}
+        d.ALR.Add(New MuroALRInforme With {.Label = "MX1", .Direccion = eDireccion.X, .Protagonico = True, .ALR_G = 0.12, .ALR_D = 0.18})
+        d.ALR.Add(New MuroALRInforme With {.Label = "MX2", .Direccion = eDireccion.X, .Protagonico = False, .ALR_G = 0.25, .ALR_D = 0.4})
+        d.ALR.Add(New MuroALRInforme With {.Label = "MY1", .Direccion = eDireccion.Y, .Protagonico = True, .ALR_G = 0.1, .ALR_D = 0.15})
+        Return d
+    End Function
+
+    ' ── Datos ────────────────────────────────────────────────────────────────
+
+    <TestMethod>
+    Public Sub Espesores_DetectaReduccionesYToleraRedondeo()
+        Dim g = New List(Of Muro) From {
+            MuroDe("M1", eDireccion.X, True, 0.1F, 0.2F, 0.5F, 0.2F, 0.2F, 0.1500001F, 0.1F),
+            MuroDe("M2", eDireccion.X, True, 0.1F, 0.2F, 0.3F, 0.2F, 0.2F, 0.2F, 0.15F)}
+        Dim pisos = MurosAlturaService.Pisos(g)
+        Dim e = InformeEstadoMurosDatos.EspesoresDe(g, eDireccion.X, True, pisos)
+        Assert.AreEqual(0.2, e.TwBase, 0.0001)
+        Assert.AreEqual(2, e.Reducciones.Count, "0.15 y 0.1500001 son el mismo espesor")
+        Assert.AreEqual(0.15, e.Reducciones(0).Key, 0.0001)
+        Assert.AreEqual("P3", e.Reducciones(0).Value, "primer piso (más bajo) con 0.15")
+        Assert.AreEqual("P4", e.Reducciones(1).Value)
+        Assert.AreEqual("los muros protagónicos en dirección X tienen 0,20 m en la base, con reducción a 0,15 m a partir del piso P3 y 0,10 m a partir del piso P4",
+                        InformeEstadoMurosRedaccion.DescribirGrupo(e))
+    End Sub
+
+    <TestMethod>
+    Public Sub Recopilar_LeeMurosYDerivasDelMenuSinCopiarXEnY()
+        Dim p As New Proyecto()
+        p.Info.Area = 400
+        p.Elementos.Muros.Lista_Muros.Add(MuroDe("MX1", eDireccion.X, True, 0.1F, 0.2F, 0.6F, 0.2F, 0.2F, 0.2F, 0.2F))
+        p.Elementos.Muros.Lista_Muros.Add(MuroDe("MY1", eDireccion.Y, True, 0.1F, 0.15F, 0.6F, 0.2F, 0.2F, 0.2F, 0.2F))
+        p.ResultadosGlobales.DerivasX.Add(New cDeriva With {.Piso = New cPiso With {.Nombre = "P4", .CoorZ = 12}, .Deriva = 0.004F})
+        p.ResultadosGlobales.DerivasY.Add(New cDeriva With {.Piso = New cPiso With {.Nombre = "P4", .CoorZ = 12}, .Deriva = 0.009F})
+
+        Dim d = InformeEstadoMurosDatos.Recopilar(p)
+        Assert.AreEqual(4, d.NPisos, "los pisos salen de los muros, no de Info.NPisos")
+        Assert.AreEqual(12.0, d.AlturaMax, 0.001)
+        Assert.AreEqual(0.009, d.DerivasY.Single().Deriva, 0.00001, "antes la curva Y era copia de la X")
+        Assert.AreEqual(0.004, d.DerivasX.Single().Deriva, 0.00001)
+        Assert.AreEqual(2, d.ALR.Count)
+        Assert.AreEqual(2, d.EspesorPorMuro.Count)
+        Assert.AreEqual(4, d.EspesorPorMuro(0).PisosPorTw(0.2))
+    End Sub
+
+    ' ── Redacción ────────────────────────────────────────────────────────────
+
+    <TestMethod>
+    Public Sub Densidad_SinAreaLoDice_YNoInventaVeredicto()
+        Dim d = DatosBase()
+        d.AreaPlanta = 0
+        Dim s = InformeEstadoMurosRedaccion.Densidad(d)
+        Assert.AreEqual(VerificacionInforme.SinDato, s.Verificacion)
+        StringAssert.Contains(s.Texto, "área en planta")
+
+        d.AreaPlanta = 400
+        s = InformeEstadoMurosRedaccion.Densidad(d)
+        Assert.AreEqual(VerificacionInforme.Informativo, s.Verificacion, "la empresa no fijó un umbral de densidad")
+        StringAssert.Contains(s.Resultado, "2,00 %")
+    End Sub
+
+    <TestMethod>
+    Public Sub Derivas_CumpleSinFisurar_PeroFisuradaNo_RecomiendaRigidizar()
+        Dim d = DatosBase()
+        d.DerivasX.Add(Deriva("P4", 12, 0.008)) : d.DerivasY.Add(Deriva("P3", 9, 0.006))
+        d.DerivasCrX.Add(Deriva("P4", 12, 0.016))   ' × 0.7 = 1.12 % > 1 %
+        Dim s = InformeEstadoMurosRedaccion.Derivas(d)
+        Assert.AreEqual(VerificacionInforme.NoCumple, s.Verificacion)
+        StringAssert.Contains(s.Texto, "0,80 % en X (piso P4)")
+        StringAssert.Contains(s.Texto, "1,12 % en X")
+        StringAssert.Contains(s.Texto, "rigidizar")
+    End Sub
+
+    <TestMethod>
+    Public Sub Derivas_SinDireccionY_NoAfirmaQueCumple()
+        Dim d = DatosBase()
+        d.DerivasX.Add(Deriva("P4", 12, 0.005))
+        Dim s = InformeEstadoMurosRedaccion.Derivas(d)
+        Assert.AreEqual(VerificacionInforme.SinDato, s.Verificacion)
+        StringAssert.Contains(s.Texto, "dirección Y")
+    End Sub
+
+    <TestMethod>
+    Public Sub Derivas_SinDatos()
+        Dim s = InformeEstadoMurosRedaccion.Derivas(DatosBase())
+        Assert.AreEqual(VerificacionInforme.SinDato, s.Verificacion)
+        StringAssert.Contains(s.Texto, "No hay derivas")
+    End Sub
+
+    <TestMethod>
+    Public Sub ALR_ProtagonicosCumplen_ListaNoProtagonicosSobreElLimite()
+        Dim s = InformeEstadoMurosRedaccion.ALR(DatosBase())
+        Assert.AreEqual(VerificacionInforme.Cumple, s.Verificacion, "solo los protagónicos deciden")
+        StringAssert.Contains(s.Texto, "18,0 %")
+        StringAssert.Contains(s.Texto, "MX2 (40 %)")
+        StringAssert.Contains(s.Texto, "por debajo del nivel moderado")
+    End Sub
+
+    <TestMethod>
+    Public Sub ALR_ProtagonicoSobreElLimite_NoCumple()
+        Dim d = DatosBase()
+        d.ALR(0).ALR_D = 0.38
+        Dim s = InformeEstadoMurosRedaccion.ALR(d)
+        Assert.AreEqual(VerificacionInforme.NoCumple, s.Verificacion)
+        StringAssert.Contains(s.Texto, "protagónicos MX1 (38 %)")
+    End Sub
+
+    <TestMethod>
+    Public Sub FactorForma_DescribeSinConcluirSobreTorsion()
+        Dim s = InformeEstadoMurosRedaccion.FactorForma(DatosBase())
+        StringAssert.Contains(s.Texto, "2,94")
+        StringAssert.Contains(s.Texto, "alargada")
+        Assert.IsFalse(s.Texto.ToLower().Contains("torsi"), "la lectura de torsión está pendiente del ingeniero")
+    End Sub
+
+    <TestMethod>
+    Public Sub Recomendaciones_SeArmanDeLosDatos()
+        Dim d = DatosBase()
+        d.DerivasX.Add(Deriva("P4", 12, 0.005)) : d.DerivasY.Add(Deriva("P4", 12, 0.006))
+        Dim l = InformeEstadoMurosRedaccion.Recomendaciones(d)
+        Assert.IsTrue(l.Exists(Function(x) x.Contains("cumplen el límite de la NSR-10 en ambas direcciones")))
+    End Sub
+
+    ' ── Gráficos ─────────────────────────────────────────────────────────────
+
+    <TestMethod>
+    Public Sub Graficos_DevuelvenPngONothingSinDatos()
+        Dim d = DatosBase()
+        Assert.IsNull(InformeEstadoMurosGraficos.Derivas(d))
+        d.DerivasX.Add(Deriva("P1", 3, 0.003)) : d.DerivasX.Add(Deriva("P2", 6, 0.005))
+        d.DerivasY.Add(Deriva("P1", 3, 0.004))
+        d.EspesorPorMuro.Add(New EspesorMuroInforme With {.Label = "MX1", .Direccion = eDireccion.X, .Protagonico = True, .TwBase = 0.2,
+                                                          .PisosPorTw = New Dictionary(Of Double, Integer) From {{0.2, 3}, {0.15, 1}}})
+        Dim mx As New MuroInforme With {.Label = "MX1", .Direccion = eDireccion.X, .Protagonico = True, .PorcV = 0.6, .TwBase = 0.2,
+                                        .Planta = New System.Drawing.RectangleF(0, 0, 4, 0.2F)}
+        Dim my As New MuroInforme With {.Label = "MY1", .Direccion = eDireccion.Y, .Protagonico = False, .PorcV = 0.4, .TwBase = 0.15,
+                                        .Planta = New System.Drawing.RectangleF(6, -2, 0.15F, 4)}
+        For i = 0 To 3
+            mx.Tramos.Add(New TramoMuroInforme With {.Piso = "P" & (i + 1), .ZBot = 3 * i, .ZTop = 3 * (i + 1), .Tw = If(i < 3, 0.2, 0.15)})
+            my.Tramos.Add(New TramoMuroInforme With {.Piso = "P" & (i + 1), .ZBot = 3 * i, .ZTop = 3 * (i + 1), .Tw = 0.15})
+            d.Pisos.Add(New MurosAlturaService.PisoAltura With {.Nombre = "P" & (i + 1), .ZBot = 3 * i, .ZTop = 3 * (i + 1)})
+        Next
+        d.Muros.AddRange({mx, my})
+        For Each png In {InformeEstadoMurosGraficos.Derivas(d), InformeEstadoMurosGraficos.ALRMuros(d), InformeEstadoMurosGraficos.ALRTodos(d),
+                         InformeEstadoMurosGraficos.ALRGrupos(d), InformeEstadoMurosGraficos.EspesoresPorcentaje(d),
+                         InformeEstadoMurosGraficos.EspesorAltura(d), InformeEstadoMurosGraficos.Protagonicos(d),
+                         InformeEstadoMurosGraficos.PlantaProtagonicos(d), InformeEstadoMurosGraficos.PlantaEspesores(d)}
+            Assert.IsNotNull(png)
+            Assert.AreEqual(&H89, CInt(png(0)), "firma PNG")
+            ' Tamaño físico real: 200 ppp, como mucho el ancho de página.
+            Using bmp As New System.Drawing.Bitmap(New MemoryStream(png))
+                Assert.AreEqual(InformeEstadoMurosGraficos.DPI, bmp.HorizontalResolution, 0.5F)
+                Assert.IsTrue(bmp.Width / bmp.HorizontalResolution * 2.54 <= InformeEstadoMurosGraficos.ANCHO_PAGINA_CM + 0.1)
+            End Using
+        Next
+    End Sub
+
+    <TestMethod>
+    Public Sub ColorEspesor_EsElMismoEnTodasLasFigurasYOscureceConElEspesor()
+        Dim tws = New List(Of Double) From {0.15, 0.2, 0.25}
+        Dim c15 = InformeEstadoMurosGraficos.ColorEspesor(0.15, tws), c25 = InformeEstadoMurosGraficos.ColorEspesor(0.25, tws)
+        Assert.AreEqual(c15, InformeEstadoMurosGraficos.ColorEspesor(0.15, tws))
+        Assert.IsTrue(c25.GetBrightness() < c15.GetBrightness(), "más grueso = más oscuro")
+        Assert.AreNotEqual(c15, InformeEstadoMurosGraficos.ColorEspesor(0.2, tws))
+    End Sub
+
+    <TestMethod>
+    Public Sub Derivas_AvisaSaltoEnElUltimoNivel()
+        Dim d = DatosBase()
+        For i = 1 To 6 : d.DerivasX.Add(Deriva("P" & i, 3 * i, 0.002 * i)) : Next
+        d.DerivasX.Add(Deriva("CT", 21, 0.02))
+        d.DerivasY.Add(Deriva("P1", 3, 0.004))
+        StringAssert.Contains(InformeEstadoMurosRedaccion.Derivas(d).Texto, "último nivel (CT)")
+        d.DerivasX.RemoveAt(d.DerivasX.Count - 1)
+        Assert.IsFalse(InformeEstadoMurosRedaccion.Derivas(d).Texto.Contains("último nivel"), "perfil sin salto")
+    End Sub
+
+    ' ── Documento completo ───────────────────────────────────────────────────
+
+    <TestMethod>
+    Public Sub GenerarInforme_ArmaYRedactaTodasLasSecciones()
+        Dim p = Form_00_PaginaPrincipal.proyecto   ' MuroService (plantas) lee este mismo objeto
+        Dim agregados = New List(Of Muro) From {
+            MuroDe("MX1", eDireccion.X, True, 0.1F, 0.2F, 0.6F, 0.2F, 0.2F, 0.15F, 0.15F),
+            MuroDe("MX2", eDireccion.X, False, 0.25F, 0.4F, 0.1F, 0.15F, 0.15F, 0.15F, 0.15F),
+            MuroDe("MY1", eDireccion.Y, True, 0.1F, 0.15F, 0.55F, 0.2F, 0.2F, 0.2F, 0.2F)}
+        Dim areaPrev = p.Info.Area
+        Dim ruta = Path.Combine(Path.GetTempPath(), "ARCO_InformeEstado_" & Guid.NewGuid().ToString("N") & ".docx")
+        Try
+            p.Elementos.Muros.Lista_Muros.AddRange(agregados)
+            p.Info.Area = 400
+            p.ResultadosGlobales.DerivasX.Add(New cDeriva With {.Piso = New cPiso With {.Nombre = "P4", .CoorZ = 12}, .Deriva = 0.004F})
+            p.ResultadosGlobales.DerivasY.Add(New cDeriva With {.Piso = New cPiso With {.Nombre = "P4", .CoorZ = 12}, .Deriva = 0.006F})
+
+            Dim op As New OpcionesInformeEstadoMuros With {.NombreProyecto = "Prueba", .RevisadoPor = "Revisor Uno" & vbLf & "Revisor Dos"}
+            op.InfoRecibida(0).Estado = "Recibido"
+            op.InfoRecibida(1).Estado = "Parcial"
+            InformeEstadoMurosService.GenerarInforme(p, op, ruta)
+
+
+            Dim xml As String
+            Dim nImagenes As Integer
+            Using z = ZipFile.OpenRead(ruta)
+                Using r As New StreamReader(z.GetEntry("word/document.xml").Open())
+                    xml = r.ReadToEnd()
+                End Using
+                nImagenes = z.Entries.Where(Function(e) e.FullName.StartsWith("media/")).Count()   ' imágenes nuevas de OpenXml; las de la plantilla están en word/media
+            End Using
+            Dim texto = Regex.Replace(Regex.Replace(xml, "<w:br/>", vbLf), "<[^>]+>", "")
+            For Each t In {"Prueba", "0,35 %", "0,20 %", "0,60 % en Y (piso P4)", "MX2 (40 %)",
+                           "con reducción a 0,15 m a partir del piso P3", "Revisor Uno", "Parcial.",
+                           "De acuerdo con el análisis preliminar"}
+                StringAssert.Contains(texto, t)
+            Next
+            Assert.IsFalse(Regex.IsMatch(texto, "\{[A-Za-z0-9_]+\}"), "no deben quedar marcadores de plantilla")
+            ' Formato de la empresa: celdas gris claro y encabezados gris oscuro de la plantilla.
+            StringAssert.Contains(xml, "E5EAEE")
+            StringAssert.Contains(xml, "Wingdings 2")   ' casillas ✓ de la plantilla
+            Assert.IsFalse(texto.Contains("Ricardo León"), "el texto de ejemplo de la plantilla no debe aparecer")
+            Assert.IsTrue(nImagenes >= 7, $"se esperaban al menos 7 figuras, hay {nImagenes}")
+        Finally
+            For Each m In agregados : p.Elementos.Muros.Lista_Muros.Remove(m) : Next
+            p.Info.Area = areaPrev
+            p.ResultadosGlobales.DerivasX.Clear() : p.ResultadosGlobales.DerivasY.Clear()
+            If File.Exists(ruta) Then File.Delete(ruta)
+        End Try
+    End Sub
+
+
+    ' ── Densidad, área y plantilla (2026-12-03) ──────────────────────────────
+
+    <TestMethod>
+    Public Sub Densidad_UsaLaSeccionDeBaseYElAreaActual()
+        Dim cm As New cMuros With {.Lista_Muros = New List(Of Muro) From {
+            MuroDe("MX1", eDireccion.X, True, 0, 0, 0, 0.3F, 0.2F, 0.15F),
+            MuroDe("MY1", eDireccion.Y, True, 0, 0, 0, 0.2F, 0.2F, 0.2F)}}
+        ' La lista viene de arriba hacia abajo: la "última" sección ya no es la base.
+        cm.Lista_Muros(0).Lista_Secciones.Reverse()
+        MurosMacroService.ActualizarDensidades(cm, 0)
+        Assert.AreEqual(0.0F, cm.Densidad_X, "sin área queda en 0")
+        MurosMacroService.ActualizarDensidades(cm, 200)
+        Assert.AreEqual(0.3 * 4 / 200, cm.Densidad_X, 0.000001)
+        Assert.AreEqual(0.2 * 4 / 200, cm.Densidad_Y, 0.000001)
+        Assert.AreEqual(cm.Densidad_X / 3, cm.IM_X, 0.000001)
+    End Sub
+
+    <TestMethod>
+    Public Sub LeerNumero_AceptaPuntoOComa()
+        Dim v As Double
+        Assert.IsTrue(MurosMacroService.LeerNumero("350.5", v)) : Assert.AreEqual(350.5, v, 0.000001)
+        Assert.IsTrue(MurosMacroService.LeerNumero("350,5", v)) : Assert.AreEqual(350.5, v, 0.000001)
+        Assert.IsTrue(MurosMacroService.LeerNumero("1.250,75", v)) : Assert.AreEqual(1250.75, v, 0.000001)
+        Assert.IsTrue(MurosMacroService.LeerNumero("1,250.75", v)) : Assert.AreEqual(1250.75, v, 0.000001)
+        Assert.IsFalse(MurosMacroService.LeerNumero("", v))
+        Assert.IsFalse(MurosMacroService.LeerNumero("abc", v))
+    End Sub
+
+    <TestMethod>
+    Public Sub Plantilla_MarcadorPartidoEnCorridasConservaElFormatoVecino()
+        Dim p As New DocumentFormat.OpenXml.Wordprocessing.Paragraph(
+            New DocumentFormat.OpenXml.Wordprocessing.Run(New DocumentFormat.OpenXml.Wordprocessing.Text("Área: {")),
+            New DocumentFormat.OpenXml.Wordprocessing.Run(New DocumentFormat.OpenXml.Wordprocessing.Text("Area_Planta")),
+            New DocumentFormat.OpenXml.Wordprocessing.Run(New DocumentFormat.OpenXml.Wordprocessing.Text("} m")),
+            New DocumentFormat.OpenXml.Wordprocessing.Run(New DocumentFormat.OpenXml.Wordprocessing.Text("2")))
+        InformeEstadoMurosService.ReemplazarEnParrafo(p, New Dictionary(Of String, String) From {{"Area_Planta", "350"}, {"Otro", "x"}})
+        Dim textos = p.Descendants(Of DocumentFormat.OpenXml.Wordprocessing.Text)().Select(Function(t) t.Text).ToList()
+        Assert.AreEqual("Área: 350 m2", String.Concat(textos))
+        Assert.AreEqual("2", textos.Last(), "la corrida del superíndice no se toca")
+    End Sub
+
+    <TestMethod>
+    Public Sub Plantilla_TieneTodosLosMarcadoresQueLlenaArco()
+        Dim xml As String
+        Dim bytes = DirectCast(New Resources.ResourceManager("ARCO.Resources", GetType(Proyecto).Assembly).GetObject("PlantillaInformeEstadoMuros"), Byte())
+        Using ms As New MemoryStream(bytes), z As New ZipArchive(ms)
+            Using r As New StreamReader(z.GetEntry("word/document.xml").Open())
+                xml = r.ReadToEnd()
+            End Using
+        End Using
+        Dim texto = Regex.Replace(xml, "<[^>]+>", "")
+        Dim claves = InformeEstadoMurosService.Textos(New OpcionesInformeEstadoMuros(), DatosBase()).Keys.ToList()
+        claves.AddRange({"Grafico_Derivas", "Grafico_ALR_Muros", "Grafico_MurosProtagonicosPlanta", "Grafico_SeleccionMurosProtagonicos",
+                         "Grafico_EspesorMurosPlanta", "Grafico_EspesorMurosAltura", "Grafico_PorcentajeMurosEspesor",
+                         "Grafico_ALR_Grupos", "Grafico_FactorForma", "Grafico_ALR_Todos", "Figura_Proyecto", "Recomendaciones"})
+        For Each c In claves
+            StringAssert.Contains(texto, "{" & c & "}", c)
+        Next
+        For Each m As Match In Regex.Matches(texto, "\{([A-Za-z0-9_]+)\}")
+            Assert.IsTrue(claves.Contains(m.Groups(1).Value), "marcador sin contenido: " & m.Value)
+        Next
+    End Sub
+
+    <TestMethod>
+    Public Sub PerfilDerivas_EditadoReemplazaLoDeEtabsYLoDice()
+        Dim d = DatosBase()
+        d.DerivasX.AddRange({Deriva("P1", 3, 0.002), Deriva("P2", 6, 0.004)})
+        d.DerivasY.Add(Deriva("P2", 6, 0.005))
+        d.FuenteDerivas = "desplazamientos de piso"
+        Dim perfil = PerfilDerivasInforme.DesdeDatos(d)
+        Assert.AreEqual(2, perfil.Filas.Count)
+        Assert.IsTrue(Double.IsNaN(perfil.Filas(0).Y), "P1 sin deriva Y")
+
+        perfil.Filas(1).Y = 0.012 : perfil.Editado = True
+        Dim d2 = DatosBase()
+        perfil.AplicarA(d2)
+        Assert.AreEqual(2, d2.DerivasX.Count)
+        Assert.AreEqual(0.012, d2.DerivasY.Single().Deriva, 0.0000001)
+        StringAssert.Contains(d2.FuenteDerivas, "revisado por el ingeniero")
+        Assert.AreEqual(VerificacionInforme.NoCumple, InformeEstadoMurosRedaccion.Derivas(d2).Verificacion)
+    End Sub
+
+    <TestMethod>
+    Public Sub Huella_FactorDeFormaNoIncluyeElOrigen()
+        Dim p As New Proyecto()
+        Dim mx = MuroDe("MX1", eDireccion.X, True, 0, 0, 0, 0.2F) : mx.Coor_X = 100 : mx.Coor_Y = 50   ' Lw 4 en X
+        Dim my = MuroDe("MY1", eDireccion.Y, True, 0, 0, 0, 0.2F) : my.Coor_X = 120 : my.Coor_Y = 50   ' Lw 4 en Y
+        p.Elementos.Muros.Lista_Muros.AddRange({mx, my})
+        Dim d = InformeEstadoMurosDatos.Recopilar(p)
+        Assert.AreEqual(22.1, d.LargoX, 0.001)    ' de 98 a 120.1
+        Assert.AreEqual(4.0, d.LargoY, 0.001)     ' de 48 a 52
+        Assert.AreEqual(22.1 / 4.0, d.FactorForma, 0.001)
+        Dim png = InformeEstadoMurosGraficos.FactorForma(d)
+        Assert.IsNotNull(png)
+    End Sub
+
+End Class

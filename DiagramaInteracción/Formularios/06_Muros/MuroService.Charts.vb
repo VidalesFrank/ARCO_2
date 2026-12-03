@@ -1,4 +1,4 @@
-Imports System.Windows.Forms.DataVisualization.Charting
+﻿Imports System.Windows.Forms.DataVisualization.Charting
 Imports System.Drawing
 Imports ARCO.eNumeradores
 Imports ARCO.Form_06_PagMuros
@@ -482,10 +482,12 @@ Partial Public Class MuroService
 
     Public Shared Sub CalcularGeometriaMuros()
 
-        MaxCoorX = 0
-        MinCoorX = 0
-        MaxCoorY = 0
-        MinCoorY = 0
+        ' La envolvente arranca vacía: con 0 inicial incluía siempre el origen de ETABS y, si el
+        ' edificio no estaba sobre él, BL/BT y la escala de las plantas salían mal (hasta 2026-12-03).
+        MaxCoorX = Single.MinValue
+        MinCoorX = Single.MaxValue
+        MaxCoorY = Single.MinValue
+        MinCoorY = Single.MaxValue
         Rectangulos.Clear() ' evita acumular rectángulos de llamadas anteriores (p. ej. al regenerar el reporte)
 
         For i = 0 To proyecto.Elementos.Muros.Lista_Muros.Count() - 1
@@ -525,6 +527,9 @@ Partial Public Class MuroService
 
         ' Factor de forma en planta (BL/BT): relación entre la dimensión mayor y la menor del
         ' rectángulo que envuelve la huella del edificio, a partir de las coordenadas de los muros.
+        If Rectangulos.Count = 0 Then
+            MaxCoorX = 0 : MinCoorX = 0 : MaxCoorY = 0 : MinCoorY = 0
+        End If
         Dim Len_X_Edificio As Single = MaxCoorX - MinCoorX
         Dim Len_Y_Edificio As Single = MaxCoorY - MinCoorY
         If Len_X_Edificio > 0 AndAlso Len_Y_Edificio > 0 Then
@@ -885,298 +890,6 @@ Partial Public Class MuroService
         End Using
 
         Figura_Muros.Image = bmp
-
-    End Sub
-
-    Public Shared Sub GraficarDeriva(Grafico_Derivas As Chart)
-
-        Grafico_Derivas.Series.Clear()
-
-        Dim valores_X_Der_X As New List(Of Single)
-        Dim valores_X_Der_Y As New List(Of Single)
-        Dim valores_Y As New List(Of Single)
-
-        For i = 0 To proyecto.ResultadosGlobales.DerivasX.Count - 1
-            valores_X_Der_X.Add(proyecto.ResultadosGlobales.DerivasX(i).Deriva * 100)
-            valores_X_Der_Y.Add(proyecto.ResultadosGlobales.DerivasX(i).Deriva * 100)
-            valores_Y.Add(proyecto.ResultadosGlobales.DerivasX(i).Piso.CoorZ)
-        Next
-        valores_X_Der_X.Add(0)
-        valores_X_Der_Y.Add(0)
-        valores_Y.Add(0)
-
-        Dim Serie_X As New Series("Deriva X")
-        With Serie_X
-            .Points.DataBindXY(valores_X_Der_X, valores_Y)
-            .ChartType = SeriesChartType.Spline
-            .Color = Color.Green
-            .BorderWidth = 2
-            .MarkerStyle = MarkerStyle.Circle
-            .MarkerSize = 8
-        End With
-
-        Dim Serie_Y As New Series("Deriva Y")
-        With Serie_Y
-            .Points.DataBindXY(valores_X_Der_Y, valores_Y)
-            .ChartType = SeriesChartType.Spline
-            .Color = Color.OrangeRed
-            .BorderWidth = 2
-            .MarkerStyle = MarkerStyle.Diamond
-            .MarkerSize = 8
-        End With
-
-        Grafico_Derivas.Series.Add(Serie_X)
-        Grafico_Derivas.Series.Add(Serie_Y)
-
-        Dim existeArea As Boolean = Grafico_Derivas.ChartAreas.IndexOf("ChartArea1") >= 0
-        If existeArea Then
-            Grafico_Derivas.ChartAreas.Remove(Grafico_Derivas.ChartAreas("ChartArea1"))
-        End If
-
-        Dim nuevaChartArea As New System.Windows.Forms.DataVisualization.Charting.ChartArea("ChartArea1")
-        Grafico_Derivas.ChartAreas.Add(nuevaChartArea)
-
-        Serie_X.ChartArea = "ChartArea1"
-        Serie_Y.ChartArea = "ChartArea1"
-
-        With Grafico_Derivas.ChartAreas(0)
-            .AxisX.Title = "Deriva (%)"
-            .AxisY.Title = "Altura del Edificio (m)"
-
-            .AxisX.TitleFont = New Font("Arial", 11, FontStyle.Bold)
-            .AxisY.TitleFont = New Font("Arial", 11, FontStyle.Bold)
-
-            .AxisX.LabelStyle.Font = New Font("Arial", 10)
-            .AxisY.LabelStyle.Font = New Font("Arial", 10)
-
-            .AxisX.MajorGrid.LineColor = Color.LightGray
-            .AxisY.MajorGrid.LineColor = Color.LightGray
-            .AxisX.LabelStyle.Format = "0.00"
-            .AxisX.Interval = 0.2
-            .AxisX.Minimum = 0
-            .AxisX.Maximum = 1.1
-        End With
-
-        Grafico_Derivas.Update()
-
-    End Sub
-
-    Public Shared Sub GraficarALRMuros(Grafico_ALR As Chart)
-
-        Grafico_ALR.Series.Clear()
-
-        Dim Serie_Grav As New Series("Gravitacional")
-        With Serie_Grav
-            .ChartType = SeriesChartType.StackedColumn
-            .Color = Color.FromArgb(225, 236, 221)
-            .BorderColor = Color.Black
-            .BorderWidth = 1
-        End With
-
-        Dim Serie_Din As New Series("Envolvente")
-        With Serie_Din
-            .ChartType = SeriesChartType.StackedColumn
-            .Color = Color.FromArgb(161, 197, 144)
-            .BorderColor = Color.Black
-            .BorderWidth = 1
-        End With
-
-        Dim Serie_LimMod As New Series("Límite ALR Moderado")
-        With Serie_LimMod
-            .ChartType = SeriesChartType.Spline
-            .Color = Color.Gold
-            .BorderDashStyle = ChartDashStyle.Dash
-            .BorderWidth = 1
-        End With
-
-        Dim Serie_LimAlto As New Series("Límite ALR Alto")
-        With Serie_LimAlto
-            .ChartType = SeriesChartType.Spline
-            .Color = Color.OrangeRed
-            .BorderDashStyle = ChartDashStyle.Dash
-            .BorderWidth = 1
-        End With
-
-        For i = 0 To proyecto.Elementos.Muros.Lista_Muros.Count - 1
-            Serie_Grav.Points.AddXY(proyecto.Elementos.Muros.Lista_Muros(i).Name, proyecto.Elementos.Muros.Lista_Muros(i).ALR_G * 100)
-            Serie_Din.Points.AddXY(proyecto.Elementos.Muros.Lista_Muros(i).Name, (proyecto.Elementos.Muros.Lista_Muros(i).ALR_D - proyecto.Elementos.Muros.Lista_Muros(i).ALR_G) * 100)
-            Serie_LimMod.Points.AddXY(proyecto.Elementos.Muros.Lista_Muros(i).Name, 20)
-            Serie_LimAlto.Points.AddXY(proyecto.Elementos.Muros.Lista_Muros(i).Name, 35)
-        Next
-
-        Grafico_ALR.Series.Add(Serie_Grav)
-        Grafico_ALR.Series.Add(Serie_Din)
-        Grafico_ALR.Series.Add(Serie_LimMod)
-        Grafico_ALR.Series.Add(Serie_LimAlto)
-
-        Dim existeArea As Boolean = Grafico_ALR.ChartAreas.IndexOf("ChartArea1") >= 0
-        If existeArea Then
-            Grafico_ALR.ChartAreas.Remove(Grafico_ALR.ChartAreas("ChartArea1"))
-        End If
-
-        Dim nuevaChartArea As New System.Windows.Forms.DataVisualization.Charting.ChartArea("ChartArea1")
-        Grafico_ALR.ChartAreas.Add(nuevaChartArea)
-
-        Serie_Grav.ChartArea = "ChartArea1"
-        Serie_Din.ChartArea = "ChartArea1"
-        Serie_LimMod.ChartArea = "ChartArea1"
-        Serie_LimAlto.ChartArea = "ChartArea1"
-
-        Grafico_ALR.Series(0)("PointWidth") = "0.6"
-        Grafico_ALR.Series(1)("PointWidth") = "0.6"
-
-        With Grafico_ALR.ChartAreas(0)
-            .AxisX.Title = ""
-            .AxisY.Title = ""
-
-            .AxisX.TitleFont = New Font("Arial", 11, FontStyle.Bold)
-            .AxisY.TitleFont = New Font("Arial", 11, FontStyle.Bold)
-
-            .AxisX.LabelStyle.Font = New Font("Arial", 10)
-
-            .AxisY.LabelStyle.Font = New Font("Arial", 10)
-
-            .AxisX.MajorGrid.LineColor = Color.LightGray
-            .AxisY.MajorGrid.LineColor = Color.LightGray
-            .AxisY.LabelStyle.Format = "00.0"
-            .AxisY.Interval = 5
-            .AxisY.Minimum = 0
-            .AxisY.Maximum = Math.Max(proyecto.Elementos.Muros.Lista_Muros.Max(Function(p) p.ALR_D) * 120, 41)
-
-        End With
-
-        Dim axis_x = Grafico_ALR.ChartAreas("ChartArea1").AxisX
-        With axis_x
-            .LabelStyle.Enabled = False
-            .MajorTickMark.Enabled = False
-        End With
-
-        Dim myfontFamily As FontFamily = New FontFamily("Arial")
-
-        Grafico_ALR.Legends.Clear()
-        Dim Legend1 As New Legend("Legend1")
-        Grafico_ALR.Legends.Add(Legend1)
-
-        With Legend1
-            .Font = New Font(myfontFamily, 8, FontStyle.Regular)
-            .Docking = Docking.Bottom
-            .Alignment = StringAlignment.Center
-            .IsTextAutoFit = True
-            .MaximumAutoSize = 100
-        End With
-
-        Dim ChartArea_1 = Grafico_ALR.ChartAreas("ChartArea1")
-        With ChartArea_1
-            .Position.Height = 95
-            .Position.Width = 95
-            .Position.X = 5
-            .Position.Y = 2
-            .BorderDashStyle = ChartDashStyle.Solid
-            .BorderColor = Color.Black
-            .BorderWidth = 1
-            .InnerPlotPosition.Height = 85
-            .InnerPlotPosition.Width = 95
-            .InnerPlotPosition.X = 5
-            .InnerPlotPosition.Y = 2
-        End With
-
-        Grafico_ALR.Update()
-
-    End Sub
-
-    Public Shared Sub GraficarTwAltura(Grafico As Chart)
-
-        Grafico.Series.Clear()
-
-        Dim list_Tw As List(Of Single) = proyecto.Elementos.Muros.Lista_Muros.FindAll(Function(p) p.TipoMuro = eNumeradores.eTipoMuro.Protagonico).Select(Function(k) k.tw).Distinct().OrderByDescending(Function(t) t).ToList()
-
-        Dim list_Series As New List(Of Series)
-
-        For i = 0 To list_Tw.Count - 1
-
-            Dim Serie_i As New Series("Tw = " & list_Tw(i).ToString("N2") & " m")
-            With Serie_i
-                .ChartType = SeriesChartType.StackedColumn
-                .Color = Colores.ListaColores(i Mod ColoresProyecto.ListaColores.Count)
-                .BorderColor = Color.Black
-                .BackHatchStyle = ChartHatchStyle.DarkUpwardDiagonal
-                .BorderWidth = 1
-                .CustomProperties = "PointWidth=0.6"
-            End With
-
-            list_Series.Add(Serie_i)
-        Next
-
-        Dim list_Muros As List(Of Muro) = proyecto.Elementos.Muros.Lista_Muros.FindAll(Function(m) m.TipoMuro = eNumeradores.eTipoMuro.Protagonico)
-
-        For i = 0 To list_Tw.Count - 1
-            For Each MuroProt In list_Muros
-                Dim Tw As Double = list_Tw(i)
-                Dim Cont_NPisos As Integer = MuroProt.Lista_Secciones.Where(Function(t) t.tw_Planos = Tw).Count()
-                list_Series(i).Points.AddXY(MuroProt.Name, Cont_NPisos)
-            Next
-        Next
-
-        Dim existeArea As Boolean = Grafico.ChartAreas.IndexOf("ChartArea1") >= 0
-        If existeArea Then
-            Grafico.ChartAreas.Remove(Grafico.ChartAreas("ChartArea1"))
-        End If
-
-        Dim nuevaChartArea As New System.Windows.Forms.DataVisualization.Charting.ChartArea("ChartArea1")
-        Grafico.ChartAreas.Add(nuevaChartArea)
-
-        For Each Serie In list_Series
-            Grafico.Series.Add(Serie)
-            Serie.ChartArea = "ChartArea1"
-        Next
-
-        ' Eje Y = pisos reales con muros. Antes aquí había "proyecto.Info.NPisos = 20",
-        ' que se guardaba en el proyecto y alteraba el IM de muros.
-        Dim nPisosEje = Math.Max(1, MurosMacroService.NumeroPisos(proyecto.Elementos.Muros.Lista_Muros))
-
-        With Grafico.ChartAreas(0)
-            .AxisX.Title = "Muros"
-            .AxisX.TitleFont = New Font("Arial", 12, FontStyle.Bold)
-            .AxisX.LabelStyle.Font = New Font("Arial", 9)
-            .AxisX.MajorGrid.LineColor = Color.LightGray
-            .AxisX.MajorGrid.Enabled = False
-            .AxisX.Interval = 1
-
-            .AxisY.Title = "Pisos"
-            .AxisY.TitleFont = New Font("Arial", 12, FontStyle.Bold)
-            .AxisY.LabelStyle.Font = New Font("Arial", 10)
-            .AxisY.MajorGrid.LineColor = Color.LightGray
-            .AxisY.Interval = 5
-            .AxisY.Minimum = 0
-            .AxisY.Maximum = nPisosEje
-
-        End With
-
-        Dim myfontFamily As FontFamily = New FontFamily("Arial")
-
-        Grafico.Legends.Clear()
-        Dim Legend1 As New Legend("Legend1")
-        Grafico.Legends.Add(Legend1)
-        Grafico.Legends(0).Font = New Font(myfontFamily, 11, FontStyle.Regular)
-        Grafico.Legends(0).Docking = Docking.Bottom
-        Grafico.Legends(0).Alignment = StringAlignment.Center
-
-        Dim ChartArea_1 = Grafico.ChartAreas("ChartArea1")
-        With ChartArea_1
-            .Position.Height = 90
-            .Position.Width = 95
-            .Position.X = 4
-            .Position.Y = 2
-            .BorderDashStyle = ChartDashStyle.Solid
-            .BorderColor = Color.Black
-            .BorderWidth = 1
-            .InnerPlotPosition.Height = 85
-            .InnerPlotPosition.Width = 95
-            .InnerPlotPosition.X = 5
-            .InnerPlotPosition.Y = 5
-        End With
-
-        Grafico.Update()
 
     End Sub
 

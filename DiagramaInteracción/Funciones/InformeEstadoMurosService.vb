@@ -1,9 +1,14 @@
-Imports System.IO
+﻿Imports System.IO
 Imports System.Drawing
+Imports System.Text.RegularExpressions
 Imports System.Windows.Forms
 Imports System.Windows.Forms.DataVisualization.Charting
+Imports DocumentFormat.OpenXml
 Imports DocumentFormat.OpenXml.Packaging
 Imports DocumentFormat.OpenXml.Wordprocessing
+Imports A = DocumentFormat.OpenXml.Drawing
+Imports PIC = DocumentFormat.OpenXml.Drawing.Pictures
+Imports DW = DocumentFormat.OpenXml.Drawing.Wordprocessing
 Imports ARCO.eNumeradores
 
 ''' <summary>Una fila editable de las tablas "Información recibida" / "Detalles de avance".</summary>
@@ -21,7 +26,11 @@ Public Class ItemChecklistInforme
     End Sub
 End Class
 
-''' <summary>Opciones capturadas en <see cref="Form_InformeEstadoMuros"/> para generar el informe.</summary>
+''' <summary>
+''' Opciones capturadas en <see cref="Form_InformeEstadoMuros"/>. Los campos Observacion* son
+''' el texto final de cada sección: el formulario los llena con la redacción de ARCO
+''' (<see cref="InformeEstadoMurosRedaccion"/>) y el ingeniero la edita. Vacío = la de ARCO.
+''' </summary>
 Public Class OpcionesInformeEstadoMuros
     Public Property Fecha As Date = Date.Today
     Public Property CodigoProyecto As String = ""
@@ -32,7 +41,10 @@ Public Class OpcionesInformeEstadoMuros
     Public Property NPisos As String = ""
     Public Property AreaPlanta As String = ""
     Public Property ElaboradoPor As String = ""
+    ''' <summary>Una persona por línea.</summary>
     Public Property RevisadoPor As String = ""
+    ''' <summary>Imagen del proyecto para la portada (Info.Imagen). Nothing = celda vacía.</summary>
+    Public Property ImagenProyecto As Image
 
     Public Property InfoRecibida As New List(Of ItemChecklistInforme) From {
         New ItemChecklistInforme("Planos Arquitectónicos", "Pendiente"),
@@ -51,32 +63,50 @@ Public Class OpcionesInformeEstadoMuros
     Public Property ObservacionDensidad As String = ""
     Public Property ObservacionDerivas As String = ""
     Public Property ObservacionALR As String = ""
+    Public Property ObservacionProtagonicos As String = ""
+    Public Property ObservacionEspesores As String = ""
+    Public Property ObservacionResumenALR As String = ""
+    Public Property ObservacionFactorForma As String = ""
 
+    ''' <summary>Una viñeta por línea. Vacío = las viñetas que propone ARCO.</summary>
     Public Property AnalisisPreliminarRecomendaciones As String = ""
+
+    ''' <summary>
+    ''' Perfil de derivas revisado en el diálogo (pestaña Derivas). Nothing = el que ARCO lee del
+    ''' proyecto. Lo que se ve en el diálogo es lo que va al informe.
+    ''' </summary>
+    Public Property PerfilDerivas As PerfilDerivasInforme
 End Class
 
 ''' <summary>
-''' Genera el "Informe de Estado del Proyecto" (.docx) — revisión conceptual/preliminar del módulo de
-''' Muros (densidad, derivas, ALR, muros protagónicos, espesores, factor de forma). Es un reporte
-''' independiente y anterior en el tiempo al "Reporte de Revisión" (<see cref="ReporteRevisionService"/>):
-''' se usa en etapas tempranas del proyecto, antes de tener el refuerzo diseñado.
-''' Reconstruye, con DocumentFormat.OpenXml (sin dependencia de Word instalado), la misma plantilla
-''' conceptual de FormatosRevisión\Prueba_Reporte.docx sobre el membrete corporativo ya usado por
-''' <see cref="ReporteRevisionService"/> (My.Resources.PlantillaReporteRevision).
+''' Genera el "Informe de Estado del Proyecto" (.docx) sobre la plantilla de la empresa
+''' (My.Resources.PlantillaInformeEstadoMuros = Prueba_Reporte.docx sin el texto de ejemplo).
+''' La plantilla pone el FORMATO (tablas con colores, casillas, celdas de gráficos, espacios);
+''' ARCO pone el CONTENIDO: los textos de <see cref="InformeEstadoMurosRedaccion"/>, los gráficos
+''' de <see cref="InformeEstadoMurosGraficos"/> y las plantas de MuroService.
+'''
+''' Marcadores: {Nombre} en cualquier párrafo (pueden estar partidos en varias corridas; se
+''' respeta el formato de cada corrida). Un párrafo que solo contiene {Grafico_…} o
+''' {Figura_Proyecto} se reemplaza por la imagen, ajustada al ancho de su celda. El párrafo
+''' {Recomendaciones} se repite por viñeta. Ver docs/informe-estado-muros.md.
 ''' </summary>
 Public Class InformeEstadoMurosService
 
-    Private _numFigura As Integer = 0
-    Private _numTabla As Integer = 0
+    Private Const EMU_POR_CM As Double = 360000.0
+    Private Const TWIPS_POR_CM As Double = 567.0
+    Private Shared ReadOnly RxMarcador As New Regex("\{([A-Za-z0-9_]+)\}", RegexOptions.Compiled)
 
-    Private Shared Function FNum(valor As Double, Optional decimales As Integer = 2) As String
-        Return valor.ToString("0." & New String("0"c, decimales))
-    End Function
+    Private _idDibujo As UInteger = 50000UI   ' lejos de los ids que trae la plantilla
+    Private _anchoTextoCm As Double = 20.3
 
-    Private Shared Function FechaLarga(fecha As Date) As String
+    Public Shared Function FechaLarga(fecha As Date) As String
         Dim meses() As String = {"enero", "febrero", "marzo", "abril", "mayo", "junio",
                                   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"}
         Return fecha.Day & " de " & meses(fecha.Month - 1) & " de " & fecha.Year
+    End Function
+
+    Private Shared Function Elegir(editado As String, deArco As String) As String
+        Return If(String.IsNullOrWhiteSpace(editado), deArco, editado.Trim())
     End Function
 
     ' =========================================================================
@@ -88,322 +118,338 @@ Public Class InformeEstadoMurosService
     End Sub
 
     Private Sub Generar(proyecto As Proyecto, opciones As OpcionesInformeEstadoMuros, rutaSalida As String)
-        ' Trabajar en memoria: los clientes de sync (Dropbox, OneDrive) toman handle al archivo
-        ' recién escrito y chocan con WordprocessingDocument.Open(path, isEditable:=True). Ver
-        ' comentario en ReporteRevisionService.Generar.
-        Dim plantilla = My.Resources.PlantillaReporteRevision
+        Dim datos = InformeEstadoMurosDatos.Recopilar(proyecto)
+        If opciones.PerfilDerivas IsNot Nothing Then opciones.PerfilDerivas.AplicarA(datos)
+
+        Dim txt = Textos(opciones, datos)
+        Dim imgs = Imagenes(proyecto, opciones, datos)
+        Dim lista = Vinetas(opciones, datos)
+
+        ' En memoria: los clientes de sync (Dropbox, OneDrive) toman handle al archivo recién
+        ' escrito y chocan con WordprocessingDocument.Open(path, True). Ver ReporteRevisionService.
+        Dim plantilla = My.Resources.PlantillaInformeEstadoMuros
         Using ms As New MemoryStream()
             ms.Write(plantilla, 0, plantilla.Length)
             ms.Position = 0
-
             Using wordDoc As WordprocessingDocument = WordprocessingDocument.Open(ms, True)
-                Dim mainPart As MainDocumentPart = wordDoc.MainDocumentPart
-                Dim body As Body = mainPart.Document.Body
-                Dim sectPr As SectionProperties = body.Elements(Of SectionProperties)().FirstOrDefault()
-                If sectPr IsNot Nothing Then sectPr.Remove()
+                Dim main = wordDoc.MainDocumentPart
+                Dim body = main.Document.Body
+                _anchoTextoCm = AnchoTexto(body)
 
-                body.Append(Heading1("INFORME DE ESTADO DEL PROYECTO"))
-                body.Append(Heading2("INFORMACIÓN GENERAL DEL PROYECTO"))
-                EscribirInformacionGeneral(body, opciones)
+                RepetirVinetas(body, lista)
+                ColocarImagenes(main, body, imgs)
+                ReemplazarTextos(body, txt)
 
-                body.Append(Heading1("INFORMACIÓN RECIBIDA"))
-                EscribirChecklist(body, "Se relaciona a continuación la información recibida para el desarrollo de la revisión.",
-                                   {"DETALLE", "ESTADO", "OBSERVACIONES"}, opciones.InfoRecibida)
-
-                body.Append(Heading1("DETALLES DE AVANCE"))
-                EscribirChecklist(body, "Se relaciona a continuación el grado de avance del proyecto al momento de este informe.",
-                                   {"ÍTEM", "GRADO DE AVANCE", "OBSERVACIONES"}, opciones.DetallesAvance)
-
-                body.Append(Heading1("ANÁLISIS CONCEPTUAL"))
-                EscribirDensidadMuros(body, proyecto, opciones)
-                EscribirDerivas(body, mainPart, proyecto, opciones)
-                EscribirALR(body, mainPart, proyecto, opciones)
-
-                body.Append(Heading1("ANEXOS"))
-                EscribirAnexos(body, mainPart, proyecto, opciones)
-
-                body.Append(Heading1("ANÁLISIS PRELIMINAR Y RECOMENDACIONES"))
-                EscribirRecomendaciones(body, opciones)
-
-                If sectPr IsNot Nothing Then body.Append(sectPr)
-
-                ActualizarCodigoEnEncabezado(wordDoc, opciones.CodigoProyecto)
-
-                wordDoc.Save()
+                main.Document.Save()
             End Using
-
             File.WriteAllBytes(rutaSalida, ms.ToArray())
         End Using
     End Sub
 
     ' =========================================================================
-    '  Información general
+    '  Contenido: textos de cada marcador
     ' =========================================================================
-    Private Sub EscribirInformacionGeneral(body As Body, opciones As OpcionesInformeEstadoMuros)
-        body.Append(ParrafoNormal("Fecha del informe: ", FechaLarga(opciones.Fecha)))
-        body.Append(ParrafoNormal("Nombre del proyecto: ", opciones.NombreProyecto))
-        body.Append(ParrafoNormal("Dirección: ", opciones.Direccion))
-        body.Append(ParrafoNormal("Propietario: ", opciones.Propietario))
-        body.Append(ParrafoNormal("Sistema estructural: ", opciones.SistemaEstructural))
-        body.Append(ParrafoNormal("Número de pisos: ", opciones.NPisos))
-        body.Append(ParrafoNormal("Área en planta típica: ", If(String.IsNullOrWhiteSpace(opciones.AreaPlanta), "", opciones.AreaPlanta & " m²")))
-        body.Append(ParrafoNormal("Elaborado por: ", opciones.ElaboradoPor))
-        body.Append(ParrafoNormal("Revisado por: ", opciones.RevisadoPor))
-        body.Append(ParrafoNormal(""))
-    End Sub
+    Public Shared Function Textos(op As OpcionesInformeEstadoMuros, d As DatosInformeEstado) As Dictionary(Of String, String)
+        Dim t As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        t("Fecha_Informe") = FechaLarga(op.Fecha)
+        t("Nombre_Proyecto") = op.NombreProyecto
+        t("Nombre_Proyecto_Anexos") = op.NombreProyecto
+        t("Direccion_Proyecto") = op.Direccion
+        t("Propietario") = op.Propietario
+        t("Sistema_Estructural") = op.SistemaEstructural
+        t("N_Pisos") = If(String.IsNullOrWhiteSpace(op.NPisos), If(d.NPisos > 0, d.NPisos.ToString(), "—"), op.NPisos)
+        t("Area_Planta") = If(String.IsNullOrWhiteSpace(op.AreaPlanta),
+                              If(d.AreaPlanta > 0, InformeEstadoMurosRedaccion.N(d.AreaPlanta, 1), "—"), op.AreaPlanta)
+        t("Responsable") = op.ElaboradoPor
+        t("Revisado_Por") = If(op.RevisadoPor, "").Trim()
 
-    ' =========================================================================
-    '  Información recibida / Detalles de avance (misma estructura de tabla)
-    ' =========================================================================
-    Private Sub EscribirChecklist(body As Body, introduccion As String, headers() As String, items As List(Of ItemChecklistInforme))
-        body.Append(ParrafoNormal(introduccion))
-        If items Is Nothing OrElse items.Count = 0 Then
-            body.Append(ParrafoNormal("No se registraron elementos."))
-            Return
+        LlenarChecklist(t, "Recibida", op.InfoRecibida, {"RECIBIDO", "COMPLETO"})
+        LlenarChecklist(t, "Avance", op.DetallesAvance, {"COMPLETO", "RECIBIDO"})
+
+        If d.AreaPlanta > 0 Then
+            t("Densidad_X") = InformeEstadoMurosRedaccion.Pct(d.DensidadX)
+            t("Densidad_Y") = InformeEstadoMurosRedaccion.Pct(d.DensidadY)
+        Else
+            t("Densidad_X") = "sin área" : t("Densidad_Y") = "sin área"
         End If
-        Dim filas As New List(Of String())
-        For Each item In items
-            filas.Add({item.Detalle, item.Estado, item.Observaciones})
+        t("Obs_Densidad") = Elegir(op.ObservacionDensidad, InformeEstadoMurosRedaccion.Densidad(d).Texto)
+        t("Obs_Derivas") = Elegir(op.ObservacionDerivas, InformeEstadoMurosRedaccion.Derivas(d).Texto)
+        t("Obs_ALR") = Elegir(op.ObservacionALR, InformeEstadoMurosRedaccion.ALR(d).Texto)
+        t("Texto_Protagonicos") = Elegir(op.ObservacionProtagonicos, InformeEstadoMurosRedaccion.Protagonicos(d))
+        t("Obs_Espesores") = Elegir(op.ObservacionEspesores, InformeEstadoMurosRedaccion.Espesores(d).Texto)
+        t("Obs_ResumenALR") = Elegir(op.ObservacionResumenALR, InformeEstadoMurosRedaccion.ResumenALR(d).Texto)
+        t("Obs_FactorForma") = Elegir(op.ObservacionFactorForma, InformeEstadoMurosRedaccion.FactorForma(d).Texto)
+        t("Intro_Recomendaciones") = "De acuerdo con el análisis preliminar de la configuración estructural se ha determinado que:"
+        Return t
+    End Function
+
+    ''' <summary>
+    ''' Casilla: "P" en Wingdings 2 = ✓ (estado completo/recibido); vacía en otro caso. Si el
+    ''' estado es intermedio (Parcial, En proceso) y no hay observación, la observación lo dice.
+    ''' </summary>
+    Private Shared Sub LlenarChecklist(t As Dictionary(Of String, String), prefijo As String,
+                                       items As List(Of ItemChecklistInforme), completos As String())
+        For k = 1 To 4
+            Dim it = If(items IsNot Nothing AndAlso items.Count >= k, items(k - 1), Nothing)
+            Dim estado = If(it?.Estado, "").Trim()
+            t($"{prefijo}_Item{k}") = If(it?.Detalle, "")
+            t($"{prefijo}_Chk{k}") = If(completos.Contains(estado.ToUpperInvariant()), "P", "")
+            Dim obs = If(it?.Observaciones, "").Trim()
+            If obs = "" AndAlso estado <> "" AndAlso Not completos.Contains(estado.ToUpperInvariant()) AndAlso
+               Not estado.Equals("Pendiente", StringComparison.OrdinalIgnoreCase) Then obs = estado & "."
+            t($"{prefijo}_Obs{k}") = obs
         Next
-        body.Append(TablaDatos(headers, filas, {}))
     End Sub
 
-    ' =========================================================================
-    '  Análisis conceptual
-    ' =========================================================================
-    Private Sub EscribirDensidadMuros(body As Body, proyecto As Proyecto, opciones As OpcionesInformeEstadoMuros)
-        body.Append(Heading2("DENSIDAD DE MUROS"))
-        Dim densX As Double = proyecto.Elementos.Muros.Densidad_X * 100
-        Dim densY As Double = proyecto.Elementos.Muros.Densidad_Y * 100
-        body.Append(ParrafoNormal("Densidad de muros: ", "X = " & FNum(densX) & "%  —  Y = " & FNum(densY) & "%"))
-        If Not String.IsNullOrWhiteSpace(opciones.ObservacionDensidad) Then
-            body.Append(ParrafoNormal(opciones.ObservacionDensidad))
-        End If
-        body.Append(ParrafoNormal(""))
-    End Sub
-
-    Private Sub EscribirDerivas(body As Body, mainPart As MainDocumentPart, proyecto As Proyecto, opciones As OpcionesInformeEstadoMuros)
-        body.Append(Heading2("VARIACIÓN DE LAS DERIVAS EN ALTURA"))
-
-        Dim hayDerivas As Boolean = proyecto.ResultadosGlobales IsNot Nothing AndAlso
-                                     proyecto.ResultadosGlobales.DerivasX IsNot Nothing AndAlso
-                                     proyecto.ResultadosGlobales.DerivasX.Count > 0
-        If Not hayDerivas Then
-            body.Append(PendienteImplementar("no hay resultados de derivas cargados en el proyecto (menú Derivas)."))
+    Private Shared Function Vinetas(op As OpcionesInformeEstadoMuros, d As DatosInformeEstado) As List(Of String)
+        Dim v As List(Of String)
+        If String.IsNullOrWhiteSpace(op.AnalisisPreliminarRecomendaciones) Then
+            v = InformeEstadoMurosRedaccion.Recomendaciones(d)
         Else
-            Dim imagen As Byte() = Nothing
-            Try
-                Using chart As New Chart()
-                    chart.Width = 900 : chart.Height = 650
-                    MuroService.GraficarDeriva(chart)
-                    imagen = BytesDeChart(chart)
-                End Using
-            Catch ex As Exception
-                Logger.Error(ex, "InformeEstadoMurosService.EscribirDerivas")
-            End Try
-            AgregarFiguraOPendiente(body, mainPart, imagen, 14, 10,
-                                     "Variación de la deriva en altura.",
-                                     "no fue posible generar el gráfico de derivas.")
+            v = op.AnalisisPreliminarRecomendaciones.Split({vbCrLf, vbLf}, StringSplitOptions.RemoveEmptyEntries).
+                   Select(Function(l) l.Trim().TrimStart("•"c, "-"c, "➢"c).Trim()).Where(Function(l) l <> "").ToList()
         End If
-
-        If Not String.IsNullOrWhiteSpace(opciones.ObservacionDerivas) Then
-            body.Append(ParrafoNormal(opciones.ObservacionDerivas))
-        End If
-        body.Append(ParrafoNormal(""))
-    End Sub
-
-    Private Sub EscribirALR(body As Body, mainPart As MainDocumentPart, proyecto As Proyecto, opciones As OpcionesInformeEstadoMuros)
-        body.Append(Heading2("RELACIÓN DE CARGA AXIAL DE LOS ELEMENTOS VERTICALES (ALR = N / (f'c·Ag))"))
-
-        Dim muros = proyecto.Elementos.Muros.Lista_Muros
-        If muros Is Nothing OrElse muros.Count = 0 Then
-            body.Append(PendienteImplementar("no hay muros calculados en el proyecto."))
-        Else
-            Dim imagen As Byte() = Nothing
-            Try
-                Using chart As New Chart()
-                    chart.Width = 1100 : chart.Height = 550
-                    MuroService.GraficarALRMuros(chart)
-                    imagen = BytesDeChart(chart)
-                End Using
-            Catch ex As Exception
-                Logger.Error(ex, "InformeEstadoMurosService.EscribirALR")
-            End Try
-            AgregarFiguraOPendiente(body, mainPart, imagen, 16, 8,
-                                     "Relación de carga axial (ALR) de los muros del proyecto.",
-                                     "no fue posible generar el gráfico de ALR.")
-        End If
-
-        If Not String.IsNullOrWhiteSpace(opciones.ObservacionALR) Then
-            body.Append(ParrafoNormal(opciones.ObservacionALR))
-        End If
-        body.Append(ParrafoNormal(""))
-    End Sub
-
-    ' =========================================================================
-    '  Anexos
-    ' =========================================================================
-    Private Sub EscribirAnexos(body As Body, mainPart As MainDocumentPart, proyecto As Proyecto, opciones As OpcionesInformeEstadoMuros)
-        Dim muros = proyecto.Elementos.Muros.Lista_Muros
-        If muros Is Nothing OrElse muros.Count = 0 Then
-            body.Append(PendienteImplementar("no hay muros calculados en el proyecto; no es posible generar los anexos gráficos."))
-            Return
-        End If
-
-        Dim imgPlanta As Byte() = Nothing
-        Dim imgSeleccion As Byte() = Nothing
-        Dim imgEspesorPlanta As Byte() = Nothing
-        Dim imgEspesorAltura As Byte() = Nothing
-        Dim imgProtagonicos As Byte() = Nothing
-
-        Try
-            MuroService.CalcularGeometriaMuros()
-
-            Using pb As New PictureBox()
-                pb.Width = 900 : pb.Height = 650
-                MuroService.FiguraMurosPlanta(pb)
-                imgPlanta = BytesDeImagen(pb.Image)
-            End Using
-
-            Using pbTw As New PictureBox(), pbProt As New PictureBox()
-                pbTw.Width = 900 : pbTw.Height = 650
-                pbProt.Width = 900 : pbProt.Height = 650
-                MuroService.GraficosMurosPlanta(pbTw, pbProt)
-                imgEspesorPlanta = BytesDeImagen(pbTw.Image)
-                imgProtagonicos = BytesDeImagen(pbProt.Image)
-            End Using
-
-            Using chart As New Chart()
-                chart.Width = 1000 : chart.Height = 600
-                MuroService.GraficarTwAltura(chart)
-                imgEspesorAltura = BytesDeChart(chart)
-            End Using
-        Catch ex As Exception
-            Logger.Error(ex, "InformeEstadoMurosService.EscribirAnexos (geometría/espesores)")
-        End Try
-
-        Dim hayProtX As Boolean = muros.Any(Function(m) m.Direccion = eDireccion.X AndAlso m.TipoMuro = eTipoMuro.Protagonico)
-        Dim hayProtY As Boolean = muros.Any(Function(m) m.Direccion = eDireccion.Y AndAlso m.TipoMuro = eTipoMuro.Protagonico)
-        If hayProtX AndAlso hayProtY Then
-            Try
-                Using chart As New Chart()
-                    chart.Width = 1100 : chart.Height = 600
-                    chart.ChartAreas.Add(New ChartArea("ChartArea1"))
-                    chart.ChartAreas.Add(New ChartArea("ChartArea2"))
-                    MuroService.GraficoPorcentajeMuros(chart, 18, 16, 14)
-                    imgSeleccion = BytesDeChart(chart)
-                End Using
-            Catch ex As Exception
-                Logger.Error(ex, "InformeEstadoMurosService.EscribirAnexos.GraficoPorcentajeMuros")
-            End Try
-        End If
-
-        body.Append(Heading2("UBICACIÓN Y NOMENCLATURA EN PLANTA"))
-        body.Append(ParrafoNormal("Ubicación y nomenclatura en planta de los muros del proyecto " & opciones.NombreProyecto & "."))
-        AgregarFiguraOPendiente(body, mainPart, imgPlanta, 14, 10,
-                                 "Localización y nomenclatura de muros en el modelo estructural.",
-                                 "no fue posible generar la figura de planta.")
-
-        body.Append(Heading2("DETERMINACIÓN DE LOS MUROS PROTAGÓNICOS"))
-        body.Append(ParrafoNormal(
-            "Se definieron los muros representativos (protagónicos) en cada dirección principal a partir del " &
-            "porcentaje de cortante basal (%Vb) que resiste cada muro. Se identifican como protagónicos los dos " &
-            "muros de mayor %Vb en cada dirección y, a partir de ahí, los siguientes mientras el %Vb del muro no " &
-            "caiga más de un 25% respecto al muro anterior en la lista ordenada de forma descendente."))
-        AgregarFiguraOPendiente(body, mainPart, imgSeleccion, 16, 9,
-                                 "Selección de muros protagónicos en cada dirección.",
-                                 "no hay muros protagónicos clasificados en ambas direcciones; recalcule los macroparámetros de muros.")
-
-        body.Append(Heading2("ESPESOR DE MUROS"))
-        AgregarFiguraOPendiente(body, mainPart, imgEspesorPlanta, 14, 10,
-                                 "Identificación de espesor de muros en planta.",
-                                 "no fue posible generar la figura de espesores en planta.")
-        AgregarFiguraOPendiente(body, mainPart, imgEspesorAltura, 15, 9,
-                                 "Variación de espesor en altura de los muros protagónicos.",
-                                 "no fue posible generar el gráfico de espesor en altura.")
-
-        body.Append(Heading2("MUROS PROTAGÓNICOS EN PLANTA"))
-        AgregarFiguraOPendiente(body, mainPart, imgProtagonicos, 14, 10,
-                                 "Muros protagónicos identificados en planta.",
-                                 "no fue posible generar la figura de muros protagónicos.")
-
-        body.Append(Heading2("RESUMEN DEL ANÁLISIS DE MUROS"))
-        _numTabla += 1
-        body.Append(TituloTabla(_numTabla, "Resumen del análisis conceptual de los muros del edificio."))
-        body.Append(TablaDatos({"PARÁMETRO", "VALOR", "OBSERVACIÓN"}, ConstruirFilasResumen(proyecto), {}))
-    End Sub
-
-    Private Sub AgregarFiguraOPendiente(body As Body, mainPart As MainDocumentPart, imagen As Byte(),
-                                         anchoCm As Double, altoCm As Double, pieDeFoto As String, mensajePendiente As String)
-        If imagen Is Nothing OrElse imagen.Length = 0 Then
-            body.Append(PendienteImplementar(mensajePendiente))
-            Return
-        End If
-        _numFigura += 1
-        body.Append(ImagenCentrada(mainPart, imagen, anchoCm, altoCm))
-        body.Append(TituloFigura(_numFigura, pieDeFoto))
-    End Sub
-
-    Private Function ConstruirFilasResumen(proyecto As Proyecto) As List(Of String())
-        Dim filas As New List(Of String())
-        Dim protagonicos = proyecto.Elementos.Muros.Lista_Muros.Where(Function(m) m.TipoMuro = eTipoMuro.Protagonico).ToList()
-
-        ' Espesor de muros
-        Dim espesores As List(Of Single) = protagonicos.Select(Function(m) m.tw).Distinct().OrderByDescending(Function(t) t).ToList()
-        If espesores.Count > 0 Then
-            Dim txtEspesores As String = String.Join(" / ", espesores.Select(Function(t) FNum(t) & " m"))
-            Dim obsEspesor As String = If(espesores.Count > 1,
-                "Se identificaron " & espesores.Count & " espesores distintos entre los muros protagónicos.",
-                "Espesor uniforme en los muros protagónicos.")
-            filas.Add({"Espesor de muros (tw)", txtEspesores, obsEspesor})
-        Else
-            filas.Add({"Espesor de muros (tw)", "N/D", "No hay muros protagónicos clasificados."})
-        End If
-
-        ' ALR máxima
-        If protagonicos.Count > 0 Then
-            Dim alrMaxPct As Double = protagonicos.Max(Function(m) m.ALR_D) * 100
-            Dim obsAlr As String
-            If alrMaxPct < 20 Then
-                obsAlr = "Por debajo del límite moderado (20%)."
-            ElseIf alrMaxPct < 35 Then
-                obsAlr = "Entre el límite moderado (20%) y el límite alto (35%)."
-            Else
-                obsAlr = "Supera el límite alto (35%); revisar en detalle."
-            End If
-            filas.Add({"ALR máxima (muros protagónicos)", FNum(alrMaxPct) & "%", obsAlr})
-        Else
-            filas.Add({"ALR máxima (muros protagónicos)", "N/D", "No hay muros protagónicos clasificados."})
-        End If
-
-        ' Factor de forma (BL/BT)
-        Dim factorForma As Single = proyecto.Elementos.Muros.Factor_Forma
-        If factorForma > 0 Then
-            Dim obsForma As String = If(factorForma > 2, "Planta alargada; mayor probabilidad de torsión en planta.", "Planta compacta.")
-            filas.Add({"Factor de forma (BL/BT)", FNum(factorForma), obsForma})
-        Else
-            filas.Add({"Factor de forma (BL/BT)", "N/D", "Ejecute ""Calcular"" en el módulo de Muros para obtener la geometría en planta."})
-        End If
-
-        Return filas
+        If v.Count = 0 Then v.Add("Pendiente de definir por el ingeniero revisor.")
+        Return v
     End Function
 
     ' =========================================================================
-    '  Análisis preliminar y recomendaciones
+    '  Contenido: imágenes de cada marcador (Nothing = no se pudo generar)
     ' =========================================================================
-    Private Sub EscribirRecomendaciones(body As Body, opciones As OpcionesInformeEstadoMuros)
-        If String.IsNullOrWhiteSpace(opciones.AnalisisPreliminarRecomendaciones) Then
-            body.Append(ParrafoNormal("Pendiente de definir por el ingeniero revisor."))
-            Return
-        End If
-        For Each linea In opciones.AnalisisPreliminarRecomendaciones.Split({vbCrLf, vbLf}, StringSplitOptions.None)
-            body.Append(ParrafoNormal(linea))
+    Private Shared Function Imagenes(proyecto As Proyecto, op As OpcionesInformeEstadoMuros,
+                                     d As DatosInformeEstado) As Dictionary(Of String, Byte())
+        Dim im As New Dictionary(Of String, Byte())(StringComparer.OrdinalIgnoreCase)
+        im("Figura_Proyecto") = BytesDeImagen(op.ImagenProyecto)
+        im("Grafico_Derivas") = Grafico(Function() InformeEstadoMurosGraficos.Derivas(d), "Derivas")
+        im("Grafico_ALR_Muros") = Grafico(Function() InformeEstadoMurosGraficos.ALRMuros(d), "ALRMuros")
+        im("Grafico_EspesorMurosAltura") = Grafico(Function() InformeEstadoMurosGraficos.EspesorAltura(d), "EspesorAltura")
+        im("Grafico_PorcentajeMurosEspesor") = Grafico(Function() InformeEstadoMurosGraficos.EspesoresPorcentaje(d), "EspesoresPct")
+        im("Grafico_ALR_Grupos") = Grafico(Function() InformeEstadoMurosGraficos.ALRGrupos(d), "ALRGrupos")
+        im("Grafico_FactorForma") = Grafico(Function() InformeEstadoMurosGraficos.FactorForma(d), "FactorForma")
+
+        im("Grafico_ALR_Todos") = Grafico(Function() InformeEstadoMurosGraficos.ALRTodos(d), "ALRTodos")
+        im("Grafico_MurosProtagonicosPlanta") = Grafico(Function() InformeEstadoMurosGraficos.PlantaProtagonicos(d), "PlantaProtagonicos")
+        im("Grafico_EspesorMurosPlanta") = Grafico(Function() InformeEstadoMurosGraficos.PlantaEspesores(d), "PlantaEspesores")
+        im("Grafico_SeleccionMurosProtagonicos") = Grafico(Function() InformeEstadoMurosGraficos.Protagonicos(d), "Protagonicos")
+        Return im
+    End Function
+
+    Private Shared Function Grafico(f As Func(Of Byte()), nombre As String) As Byte()
+        Try
+            Return f()
+        Catch ex As Exception
+            Logger.Error(ex, "InformeEstadoMurosService.Grafico", nombre)
+            Return Nothing
+        End Try
+    End Function
+
+    Private Shared Function MensajeSinImagen(clave As String) As String
+        Select Case clave.ToUpperInvariant()
+            Case "FIGURA_PROYECTO" : Return ""
+            Case "GRAFICO_DERIVAS" : Return "(Sin derivas cargadas en el proyecto)"
+            Case "GRAFICO_ALR_MUROS", "GRAFICO_ALR_GRUPOS", "GRAFICO_ALR_TODOS" : Return "(Sin ALR calculado)"
+            Case "GRAFICO_SELECCIONMUROSPROTAGONICOS" : Return "(Sin muros protagónicos clasificados en ambas direcciones)"
+            Case Else : Return "(Figura no disponible)"
+        End Select
+    End Function
+
+    ' =========================================================================
+    '  Motor de la plantilla
+    ' =========================================================================
+
+    ''' <summary>Párrafos "hoja" (sin otros párrafos dentro: los cuadros de texto de las casillas
+    ''' viven dentro del párrafo de su celda).</summary>
+    Private Shared Function ParrafosHoja(raiz As OpenXmlElement) As List(Of Paragraph)
+        Return raiz.Descendants(Of Paragraph)().Where(Function(p) Not p.Descendants(Of Paragraph)().Any()).ToList()
+    End Function
+
+    Private Shared Function TextoDe(p As Paragraph) As String
+        Return String.Concat(p.Descendants(Of Text)().Select(Function(x) x.Text))
+    End Function
+
+    Private Shared Sub RepetirVinetas(body As Body, vinetas As List(Of String))
+        Dim base = ParrafosHoja(body).FirstOrDefault(Function(p) TextoDe(p).Contains("{Recomendaciones}"))
+        If base Is Nothing Then Return
+        Dim anterior As OpenXmlElement = base
+        For Each v In vinetas
+            Dim copia = DirectCast(base.CloneNode(True), Paragraph)
+            ReemplazarEnParrafo(copia, New Dictionary(Of String, String) From {{"Recomendaciones", v}})
+            anterior.InsertAfterSelf(copia)
+            anterior = copia
+        Next
+        base.Remove()
+    End Sub
+
+    Private Sub ColocarImagenes(main As MainDocumentPart, body As Body, imagenes As Dictionary(Of String, Byte()))
+        For Each p In ParrafosHoja(body)
+            Dim m = RxMarcador.Match(TextoDe(p).Trim())
+            If Not m.Success OrElse m.Value <> TextoDe(p).Trim() Then Continue For
+            Dim clave = m.Groups(1).Value
+            If Not imagenes.ContainsKey(clave) Then Continue For
+
+            Dim png = imagenes(clave)
+            Dim rPr = p.Descendants(Of Run)().FirstOrDefault()?.RunProperties?.CloneNode(True)
+            For Each r In p.Elements(Of Run)().ToList() : r.Remove() : Next
+            For Each h In p.Elements(Of Hyperlink)().ToList() : h.Remove() : Next
+
+            If png Is Nothing OrElse png.Length = 0 Then
+                Dim msg = MensajeSinImagen(clave)
+                If msg <> "" Then
+                    Dim r As New Run()
+                    If rPr IsNot Nothing Then r.Append(rPr)
+                    r.Append(New Text(msg) With {.Space = SpaceProcessingModeValues.Preserve})
+                    p.Append(r)
+                End If
+                Continue For
+            End If
+
+            Dim anchoMax = AnchoDisponibleCm(p)
+            Dim altoMax = If(p.Ancestors(Of TableCell)().Any(), 11.0, 23.5)
+            Dim ancho As Double, alto As Double
+            Using bmp As New Bitmap(New MemoryStream(png))
+                Dim ratio = bmp.Height / CDbl(bmp.Width)
+                If bmp.HorizontalResolution >= 150 Then
+                    ' Figuras de ARCO: dibujadas al tamaño final (200 ppp) → se insertan a ese tamaño.
+                    ancho = bmp.Width / bmp.HorizontalResolution * 2.54
+                    If ancho > anchoMax Then ancho = anchoMax
+                Else
+                    ancho = anchoMax                       ' imágenes externas (foto del proyecto)
+                End If
+                alto = ancho * ratio
+                If alto > altoMax Then alto = altoMax : ancho = alto / ratio
+            End Using
+            p.Append(RunImagen(main, png, ancho, alto))
         Next
     End Sub
 
-    ' =========================================================================
-    '  Conversión de controles de graficación a PNG en memoria (sin archivos temporales en disco)
-    ' =========================================================================
+    Private Shared Sub ReemplazarTextos(body As Body, textos As Dictionary(Of String, String))
+        For Each p In ParrafosHoja(body)
+            If TextoDe(p).Contains("{") Then ReemplazarEnParrafo(p, textos)
+        Next
+    End Sub
+
+    ''' <summary>
+    ''' Reemplaza los marcadores conocidos aunque estén partidos en varias corridas: el valor queda
+    ''' en la corrida donde empieza el marcador (con su formato) y el resto del marcador se borra de
+    ''' las siguientes, sin tocar el texto que las acompaña (p. ej. el "m²" en superíndice).
+    ''' Los saltos de línea del valor se vuelven w:br.
+    ''' </summary>
+    Public Shared Sub ReemplazarEnParrafo(p As Paragraph, textos As Dictionary(Of String, String))
+        Dim nodos = p.Descendants(Of Text)().ToList()
+        If nodos.Count = 0 Then Return
+        Dim completo = String.Concat(nodos.Select(Function(x) x.Text))
+        Dim inicios As New List(Of Integer)
+        Dim acc = 0
+        For Each n In nodos : inicios.Add(acc) : acc += n.Text.Length : Next
+
+        Dim coincidencias = RxMarcador.Matches(completo).Cast(Of Match)().
+                            Where(Function(m) textos.ContainsKey(m.Groups(1).Value)).Reverse().ToList()
+        If coincidencias.Count = 0 Then Return
+
+        For Each m In coincidencias
+            Dim valor = If(textos(m.Groups(1).Value), "")
+            Dim ini = m.Index, fin = m.Index + m.Length
+            Dim i = inicios.FindLastIndex(Function(s) s <= ini)
+            Dim j = inicios.FindLastIndex(Function(s) s < fin)
+            If i = j Then
+                Dim tx = nodos(i).Text
+                nodos(i).Text = tx.Substring(0, ini - inicios(i)) & valor & tx.Substring(fin - inicios(i))
+            Else
+                nodos(i).Text = nodos(i).Text.Substring(0, ini - inicios(i)) & valor
+                For k = i + 1 To j - 1 : nodos(k).Text = "" : Next
+                nodos(j).Text = nodos(j).Text.Substring(fin - inicios(j))
+            End If
+        Next
+
+        For Each n In nodos
+            n.Space = SpaceProcessingModeValues.Preserve
+            If n.Text.Contains(vbLf) OrElse n.Text.Contains(vbCr) Then PartirEnLineas(n)
+        Next
+    End Sub
+
+    Private Shared Sub PartirEnLineas(n As Text)
+        Dim lineas = n.Text.Replace(vbCrLf, vbLf).Replace(vbCr, vbLf).Split(ChrW(10))
+        n.Text = lineas(0)
+        Dim anterior As OpenXmlElement = n
+        For k = 1 To lineas.Length - 1
+            Dim br As New Break()
+            anterior.InsertAfterSelf(br)
+            Dim t As New Text(lineas(k)) With {.Space = SpaceProcessingModeValues.Preserve}
+            br.InsertAfterSelf(t)
+            anterior = t
+        Next
+    End Sub
+
+    ' ── Anchos ───────────────────────────────────────────────────────────────
+    Private Shared Function AnchoTexto(body As Body) As Double
+        Dim sp = body.Elements(Of SectionProperties)().LastOrDefault()
+        Dim pg = sp?.GetFirstChild(Of PageSize)(), mg = sp?.GetFirstChild(Of PageMargin)()
+        If pg Is Nothing OrElse mg Is Nothing OrElse pg.Width Is Nothing Then Return 20.3
+        Return (CDbl(pg.Width.Value) - CDbl(mg.Left.Value) - CDbl(mg.Right.Value)) / TWIPS_POR_CM
+    End Function
+
+    ''' <summary>Ancho útil para una imagen en el párrafo: el de su celda (menos márgenes) o el
+    ''' del texto, con un tope de 16 cm fuera de tablas para que no ocupe la página entera.</summary>
+    Private Function AnchoDisponibleCm(p As Paragraph) As Double
+        Dim celda = p.Ancestors(Of TableCell)().FirstOrDefault()
+        If celda Is Nothing Then Return System.Math.Min(18.0, _anchoTextoCm)
+        Dim tabla = celda.Ancestors(Of Table)().First()
+        Dim anchoTabla = _anchoTextoCm
+        Dim tw = tabla.GetFirstChild(Of TableProperties)()?.GetFirstChild(Of TableWidth)()
+        If tw IsNot Nothing Then anchoTabla = Ancho(tw.Type, tw.Width, _anchoTextoCm)
+        Dim cw = celda.TableCellProperties?.TableCellWidth
+        Dim anchoCelda = If(cw IsNot Nothing, Ancho(cw.Type, cw.Width, anchoTabla), anchoTabla / 3)
+        Return System.Math.Max(3.0, anchoCelda - 0.5)
+    End Function
+
+    Private Shared Function Ancho(tipo As EnumValue(Of TableWidthUnitValues), valor As StringValue, referenciaCm As Double) As Double
+        If valor Is Nothing OrElse String.IsNullOrEmpty(valor.Value) Then Return referenciaCm
+        Dim v = valor.Value.Trim()
+        Dim num As Double
+        If tipo IsNot Nothing AndAlso tipo.Value = TableWidthUnitValues.Pct Then
+            If v.EndsWith("%") Then
+                If Double.TryParse(v.TrimEnd("%"c), Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, num) Then Return referenciaCm * num / 100
+            ElseIf Double.TryParse(v, Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, num) Then
+                Return referenciaCm * num / 5000
+            End If
+        ElseIf tipo Is Nothing OrElse tipo.Value = TableWidthUnitValues.Dxa Then
+            If Double.TryParse(v, Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, num) AndAlso num > 0 Then Return num / TWIPS_POR_CM
+        End If
+        Return referenciaCm
+    End Function
+
+    ' ── Imagen en línea ──────────────────────────────────────────────────────
+    Private Function RunImagen(main As MainDocumentPart, png As Byte(), anchoCm As Double, altoCm As Double) As Run
+        Dim part = main.AddImagePart(ImagePartType.Png)
+        Using ms As New MemoryStream(png)
+            part.FeedData(ms)
+        End Using
+        Dim relId = main.GetIdOfPart(part)
+        _idDibujo += 1UI
+        Dim nombre = "ARCO_" & _idDibujo
+        Dim cx = CLng(anchoCm * EMU_POR_CM), cy = CLng(altoCm * EMU_POR_CM)
+
+        Dim grafico As New A.Graphic(
+            New A.GraphicData(
+                New PIC.Picture(
+                    New PIC.NonVisualPictureProperties(
+                        New PIC.NonVisualDrawingProperties() With {.Id = 0UI, .Name = nombre},
+                        New PIC.NonVisualPictureDrawingProperties()),
+                    New PIC.BlipFill(New A.Blip() With {.Embed = relId}, New A.Stretch(New A.FillRectangle())),
+                    New PIC.ShapeProperties(
+                        New A.Transform2D(New A.Offset() With {.X = 0L, .Y = 0L}, New A.Extents() With {.Cx = cx, .Cy = cy}),
+                        New A.PresetGeometry(New A.AdjustValueList()) With {.Preset = A.ShapeTypeValues.Rectangle}))
+            ) With {.Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture"})
+
+        Dim inline As New DW.Inline(
+            New DW.Extent() With {.Cx = cx, .Cy = cy},
+            New DW.EffectExtent() With {.LeftEdge = 0L, .TopEdge = 0L, .RightEdge = 0L, .BottomEdge = 0L},
+            New DW.DocProperties() With {.Id = _idDibujo, .Name = nombre},
+            New DW.NonVisualGraphicFrameDrawingProperties(New A.GraphicFrameLocks() With {.NoChangeAspect = True}),
+            grafico) With {.DistanceFromTop = 0UI, .DistanceFromBottom = 0UI, .DistanceFromLeft = 0UI, .DistanceFromRight = 0UI}
+        Return New Run(New Drawing(inline))
+    End Function
+
     Private Shared Function BytesDeChart(chart As Chart) As Byte()
         Using ms As New MemoryStream()
             chart.SaveImage(ms, ChartImageFormat.Png)

@@ -19,6 +19,56 @@ Imports ARCO.eNumeradores
 ' ════════════════════════════════════════════════════════════════════════════
 Public Module MurosMacroService
 
+    ''' <summary>
+    ''' Área de muros (ΣAg = tw·Lw) en la dirección dada, medida en la sección de BASE de cada
+    ''' muro (menor Coor_Z_Bot), con la geometría de planos (= la del modelo si no se editó).
+    ''' Hasta 2026-12-03 se usaba la última sección de la lista, que no siempre es la de base.
+    ''' </summary>
+    Public Function AreaMurosBase(muros As IEnumerable(Of Muro), dirr As eDireccion) As Double
+        If muros Is Nothing Then Return 0
+        Dim total As Double = 0
+        For Each m In muros.Where(Function(x) x IsNot Nothing AndAlso x.Direccion = dirr)
+            Dim b = MurosFichaService.SeccionBase(m)
+            If b Is Nothing Then Continue For
+            Dim tw = If(b.tw_Planos > 0, b.tw_Planos, b.tw_Model)
+            Dim lw = If(b.Lw_Planos > 0, b.Lw_Planos, b.Lw_Model)
+            total += CDbl(tw) * lw
+        Next
+        Return total
+    End Function
+
+    ''' <summary>
+    ''' Densidad = ΣAg base / área en planta; IM = densidad / pisos. ÚNICA definición: la usan
+    ''' los macroparámetros, la ficha del dashboard y el informe de estado. Se calcula con el
+    ''' área ACTUAL (antes quedaba guardada con el área que hubiera al pulsar Calcular, y si el
+    ''' área se escribía después la densidad seguía en 0).
+    ''' </summary>
+    Public Sub ActualizarDensidades(cm As cMuros, areaPlanta As Double)
+        If cm Is Nothing OrElse cm.Lista_Muros Is Nothing Then Return
+        Dim nPisos = NumeroPisos(cm.Lista_Muros)
+        cm.Densidad_X = Fraccion(CSng(AreaMurosBase(cm.Lista_Muros, eDireccion.X)), CSng(areaPlanta))
+        cm.Densidad_Y = Fraccion(CSng(AreaMurosBase(cm.Lista_Muros, eDireccion.Y)), CSng(areaPlanta))
+        cm.IM_X = Fraccion(cm.Densidad_X, nPisos)
+        cm.IM_Y = Fraccion(cm.Densidad_Y, nPisos)
+    End Sub
+
+    ''' <summary>
+    ''' Lee un número aceptando punto o coma decimal, sin depender de la configuración regional
+    ''' ("350.5" y "350,5" → 350.5). Con los dos separadores, el último es el decimal.
+    ''' </summary>
+    Public Function LeerNumero(texto As String, ByRef valor As Double) As Boolean
+        valor = 0
+        If String.IsNullOrWhiteSpace(texto) Then Return False
+        Dim t = texto.Trim().Replace(" ", "")
+        Dim iP = t.LastIndexOf("."c), iC = t.LastIndexOf(","c)
+        If iP >= 0 AndAlso iC >= 0 Then
+            If iC > iP Then t = t.Replace(".", "").Replace(","c, "."c) Else t = t.Replace(",", "")
+        Else
+            t = t.Replace(","c, "."c)
+        End If
+        Return Double.TryParse(t, Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, valor)
+    End Function
+
     ''' <summary>Pisos distintos que tienen al menos una sección de muro.</summary>
     Public Function NumeroPisos(muros As IEnumerable(Of Muro)) As Integer
         If muros Is Nothing Then Return 0

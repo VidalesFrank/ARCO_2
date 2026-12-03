@@ -39,8 +39,19 @@
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="ClosedXML">
       <HintPath>..\DiagramaInteracción\bin\x64\Debug\ClosedXML.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <!-- Plantilla del Informe de Estado (marcadores en párrafos de Word) -->
+    <Reference Include="DocumentFormat.OpenXml">
+      <HintPath>..\DiagramaInteracción\bin\x64\Debug\DocumentFormat.OpenXml.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="DocumentFormat.OpenXml.Framework">
+      <HintPath>..\DiagramaInteracción\bin\x64\Debug\DocumentFormat.OpenXml.Framework.dll</HintPath>
       <Private>true</Private>
     </Reference>
     <Reference Include="ARCO">

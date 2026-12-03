@@ -16,9 +16,12 @@ Public Class PagInfoGeneral
                 p.Info.Year = Convert.ToInt16(C_YearBuilding.Text)
             End If
 
-            Dim areaVal As Single
-            If Single.TryParse(T_AreaPlanta.Text, areaVal) Then
-                p.Info.Area = areaVal
+            ' Punto o coma decimal, sin depender de la configuración regional. Con el área nueva se
+            ' recalculan densidad e IM de muros (antes había que volver a pulsar Calcular).
+            Dim areaVal As Double
+            If MurosMacroService.LeerNumero(T_AreaPlanta.Text, areaVal) Then
+                p.Info.Area = CSng(areaVal)
+                MurosMacroService.ActualizarDensidades(p.Elementos?.Muros, areaVal)
             End If
 
             Dim seKvp = DirectorioSistemaEstructural.dSistemaEstructural.FirstOrDefault(Function(kv) kv.Value.NameSistema = C_SE.Text)

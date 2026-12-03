@@ -1202,12 +1202,7 @@ Public Class Form_11_Nervios
         _svc.CalcularFlexion(fn)
         _svc.CalcularCortante(fn)
 
-        ' Cumple: C/D Rel M ≥ 0.9 en todas las zonas con demanda
-        fn.Cumple = fn.CD_M_Sup_I >= 0.9 AndAlso
-                    fn.CD_M_Inf_C >= 0.9 AndAlso
-                    fn.CD_M_Sup_D >= 0.9 AndAlso
-                    fn.CD_Cortante_I >= 0.9 AndAlso
-                    fn.CD_Cortante_D >= 0.9
+        fn.Cumple = NervioService.CumpleTramo(fn)
     End Sub
 
     ''' <summary>Escribe las 3 columnas (Izq/Centro/Der) de resultados del tramo fi.</summary>

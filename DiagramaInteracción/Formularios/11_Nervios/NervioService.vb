@@ -712,15 +712,22 @@ Public Class NervioService
                 CalcularFlexion(fn)
                 CalcularCortante(fn)
 
-                ' Cumple: basado en C/D Rel M (φMn/Mu) y cortante — sin penalización As_min
-                fn.Cumple = fn.CD_M_Sup_I >= 0.9 AndAlso
-                            fn.CD_M_Inf_C >= 0.9 AndAlso
-                            fn.CD_M_Sup_D >= 0.9 AndAlso
-                            fn.CD_Cortante_I >= 0.9 AndAlso
-                            fn.CD_Cortante_D >= 0.9
+                fn.Cumple = CumpleTramo(fn)
             Next
         Next
     End Sub
+
+    ''' <summary>
+    ''' Veredicto del tramo: C/D Rel M (φMn/Mu) en las tres zonas y cortante en los dos
+    ''' extremos ≥ UMBRAL_CD (único del programa). Sin penalización por As_min.
+    ''' 99 (sin demanda) cumple; 0 (demanda sin refuerzo) no.
+    ''' Hasta 2026-12-03 se comparaba contra 0.9 fijo, en dos copias (aquí y en Form_11_Nervios).
+    ''' </summary>
+    Public Shared Function CumpleTramo(fn As cFrameNervio) As Boolean
+        Dim u = Funciones_00_Varias.UMBRAL_CD
+        Return fn.CD_M_Sup_I >= u AndAlso fn.CD_M_Inf_C >= u AndAlso fn.CD_M_Sup_D >= u AndAlso
+               fn.CD_Cortante_I >= u AndAlso fn.CD_Cortante_D >= u
+    End Function
 
     ' ──────────────────────────────────────────────────────────────────────────
     '  UTILIDADES

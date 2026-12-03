@@ -118,5 +118,15 @@ Namespace My.Resources
                 Return CType(obj,Byte())
             End Get
         End Property
+
+        '''<summary>
+        '''  Plantilla .docx del Informe de Estado del Proyecto (muros): formato de la empresa con marcadores.
+        '''</summary>
+        Friend ReadOnly Property PlantillaInformeEstadoMuros() As Byte()
+            Get
+                Dim obj As Object = ResourceManager.GetObject("PlantillaInformeEstadoMuros", resourceCulture)
+                Return CType(obj,Byte())
+            End Get
+        End Property
     End Module
 End Namespace

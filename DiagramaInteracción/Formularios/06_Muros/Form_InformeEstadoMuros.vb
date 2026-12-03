@@ -31,9 +31,22 @@ Public Class Form_InformeEstadoMuros
     Private _txtObsDensidad As TextBox
     Private _txtObsDerivas As TextBox
     Private _txtObsALR As TextBox
+    Private _txtObsProtagonicos As TextBox
+    Private _txtObsEspesores As TextBox
+    Private _txtObsResumenALR As TextBox
+    Private _txtObsFactorForma As TextBox
+    Private _datos As DatosInformeEstado
 
     ' Recomendaciones
     Private _txtRecomendaciones As TextBox
+
+    ' Derivas: el perfil que va al informe (editable)
+    Private _perfil As PerfilDerivasInforme
+    Private _gridDerivas As DataGridView
+    Private _picDerivas As PictureBox
+    Private _lblFuenteDerivas As Label
+    Private _cargandoDerivas As Boolean
+    Private _textoDerivasArco As String = ""
 
     Private _lblEstado As Label
 
@@ -58,7 +71,7 @@ Public Class Form_InformeEstadoMuros
     ' =========================================================================
     Private Sub BuildUI()
         Me.Text = "Informe de Estado del Proyecto — Muros"
-        Me.Size = New Size(720, 680)
+        Me.Size = New Size(760, 720)
         Me.MinimumSize = New Size(640, 520)
         Me.StartPosition = FormStartPosition.CenterParent
         Me.FormBorderStyle = FormBorderStyle.Sizable
@@ -80,6 +93,7 @@ Public Class Form_InformeEstadoMuros
         Dim tabs As New TabControl With {.Dock = DockStyle.Fill, .Font = New Font("Segoe UI", 9)}
         tabs.TabPages.Add(ConstruirTabGeneral())
         tabs.TabPages.Add(ConstruirTabChecklists())
+        tabs.TabPages.Add(ConstruirTabDerivas())
         tabs.TabPages.Add(ConstruirTabAnalisisConceptual())
         tabs.TabPages.Add(ConstruirTabRecomendaciones())
 
@@ -162,10 +176,19 @@ Public Class Form_InformeEstadoMuros
         controles.AddRange({_txtPisos, _txtArea, _dtpFecha})
         y += 32
 
+        controles.Add(New Label With {
+            .Text = "El área se guarda en Información General y recalcula la densidad de muros (vacía = densidad sin dato).",
+            .Location = New Point(0, y - 8), .AutoSize = True, .ForeColor = Color.FromArgb(120, 120, 120),
+            .Font = New Font("Segoe UI", 8, FontStyle.Italic)})
+        y += 14
+        AddHandler _txtArea.Leave, Sub(s2, e2) AplicarArea()
+
         _txtElaboradoPor = CrearCampo("Elaborado por", 300)
-        controles.Add(EtiquetaCampo("Revisado por", 320, y - 32))
-        _txtRevisadoPor = New TextBox With {.Location = New Point(320, y - 12), .Width = 300}
+        controles.Add(EtiquetaCampo("Revisado por (una persona por línea)", 320, y - 52))
+        _txtRevisadoPor = New TextBox With {.Location = New Point(320, y - 32), .Width = 300, .Height = 40,
+                                            .Multiline = True, .AcceptsReturn = True}
         controles.Add(_txtRevisadoPor)
+        y += 16
 
         controles.Add(EtiquetaCampo("Código de proyecto", 0, y))
         y += 20
@@ -220,6 +243,149 @@ Public Class Form_InformeEstadoMuros
         Return y
     End Function
 
+    Private Function ConstruirTabDerivas() As TabPage
+        Dim tab As New TabPage("Derivas") With {.BackColor = Color.White}
+        Dim arriba As New Panel With {.Dock = DockStyle.Top, .Height = 70, .Padding = New Padding(12, 8, 12, 4)}
+        _lblFuenteDerivas = New Label With {.Location = New Point(12, 8), .AutoSize = False, .Width = 700, .Height = 34,
+                                            .Font = New Font("Segoe UI", 9)}
+        Dim btnEtabs As New Button With {.Text = "Restablecer desde ETABS", .Location = New Point(12, 40), .Width = 180, .Height = 26,
+                                         .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
+        AddHandler btnEtabs.Click, Sub(s2, e2) RestablecerDerivas()
+        Dim nota As New Label With {.Text = "Derivas en %. Fisuradas sin el factor 0,7 (el informe lo aplica). Celda vacía = sin dato.",
+                                    .Location = New Point(205, 45), .AutoSize = True, .ForeColor = Color.FromArgb(120, 120, 120),
+                                    .Font = New Font("Segoe UI", 8, FontStyle.Italic)}
+        arriba.Controls.AddRange({_lblFuenteDerivas, btnEtabs, nota})
+
+        Dim split As New SplitContainer With {.Dock = DockStyle.Fill, .Orientation = Orientation.Vertical}
+        _gridDerivas = New DataGridView With {
+            .Dock = DockStyle.Fill, .AllowUserToAddRows = True, .AllowUserToDeleteRows = True, .RowHeadersWidth = 24,
+            .AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, .BackgroundColor = Color.White,
+            .BorderStyle = BorderStyle.None}
+        For Each c In {"Piso", "Z (m)", "Deriva X", "Deriva Y", "Fisurada X", "Fisurada Y"}
+            _gridDerivas.Columns.Add(c.Replace(" ", "").Replace("(", "").Replace(")", ""), c)
+        Next
+        _gridDerivas.Columns(0).FillWeight = 130
+        AddHandler _gridDerivas.CellValueChanged, Sub(s2, e2) DerivasEditadas()   ' también al pegar (GridCopiarPegar)
+        AddHandler _gridDerivas.UserDeletedRow, Sub(s2, e2) DerivasEditadas()
+        GridCopiarPegar.Activar(_gridDerivas)
+        _picDerivas = New PictureBox With {.Dock = DockStyle.Fill, .SizeMode = PictureBoxSizeMode.Zoom, .BackColor = Color.White}
+        split.Panel1.Controls.Add(_gridDerivas)
+        split.Panel2.Controls.Add(_picDerivas)
+        AddHandler tab.Layout, Sub(s2, e2)
+                                   If split.Width > 200 Then split.SplitterDistance = CInt(split.Width * 0.55)
+                               End Sub
+        tab.Controls.Add(split)
+        tab.Controls.Add(arriba)
+        Return tab
+    End Function
+
+    ''' <summary>Perfil inicial: el guardado en el proyecto si el ingeniero ya lo revisó; si no, el de ETABS.</summary>
+    Private Sub CargarPerfilInicial()
+        Dim guardado = _proyecto?.Elementos?.Muros?.PerfilDerivasInforme
+        If guardado IsNot Nothing AndAlso guardado.Filas.Count > 0 Then
+            _perfil = guardado.Clonar()
+            _perfil.AplicarA(_datos)
+        Else
+            _perfil = PerfilDerivasInforme.DesdeDatos(_datos)
+        End If
+        MostrarPerfil()
+    End Sub
+
+    Private Sub RestablecerDerivas()
+        If _proyecto?.Elementos?.Muros IsNot Nothing Then _proyecto.Elementos.Muros.PerfilDerivasInforme = Nothing
+        _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
+        _perfil = PerfilDerivasInforme.DesdeDatos(_datos)
+        MostrarPerfil()
+        ActualizarTextoDerivas()
+    End Sub
+
+    Private Shared Function Celda(v As Double) As String
+        Return If(Double.IsNaN(v), "", (v * 100).ToString("0.000"))
+    End Function
+
+    Private Sub MostrarPerfil()
+        _cargandoDerivas = True
+        _gridDerivas.Rows.Clear()
+        For Each f In _perfil.Filas.OrderByDescending(Function(x) x.Z)
+            _gridDerivas.Rows.Add(f.Piso, f.Z.ToString("0.00"), Celda(f.X), Celda(f.Y), Celda(f.CrX), Celda(f.CrY))
+        Next
+        _cargandoDerivas = False
+        Dim origen As String
+        If Not _perfil.TieneDatos Then
+            origen = "El proyecto NO tiene derivas cargadas. Importe la tabla de desplazamientos (con Pier Forces) o Story Drifts " &
+                     "en el menú Derivas, o escríbalas aquí."
+        ElseIf _perfil.Editado Then
+            origen = $"Perfil revisado por el ingeniero (guardado en el proyecto). Origen: {If(_perfil.Fuente = "", "ingresado a mano", _perfil.Fuente)}."
+        Else
+            origen = $"Leído del proyecto: {_perfil.Fuente}. Fisuradas: {If(_perfil.Filas.Any(Function(f) Not Double.IsNaN(f.CrX)), "menú Derivas (modelo fisurado)", "no cargadas")}."
+        End If
+        _lblFuenteDerivas.Text = origen
+        DibujarPerfil()
+    End Sub
+
+    Private Sub DibujarPerfil()
+        Dim img As Byte() = Nothing
+        Try
+            img = InformeEstadoMurosGraficos.Derivas(_datos)
+        Catch ex As Exception
+            Logger.Error(ex, "Form_InformeEstadoMuros.DibujarPerfil")
+        End Try
+        Dim anterior = _picDerivas.Image
+        _picDerivas.Image = If(img Is Nothing, Nothing, Image.FromStream(New IO.MemoryStream(img)))
+        anterior?.Dispose()
+    End Sub
+
+    Private Shared Function LeerCelda(v As Object) As Double
+        Dim x As Double
+        If v Is Nothing OrElse Not MurosMacroService.LeerNumero(v.ToString(), x) Then Return Double.NaN
+        Return x
+    End Function
+
+    Private Sub DerivasEditadas()
+        If _cargandoDerivas Then Return
+        If _perfil Is Nothing Then _perfil = New PerfilDerivasInforme()
+        If _datos Is Nothing Then _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
+        Dim filas As New List(Of FilaDerivaInforme)
+        For Each r As DataGridViewRow In _gridDerivas.Rows
+            If r.IsNewRow Then Continue For
+            Dim piso = If(r.Cells(0).Value, "").ToString().Trim()
+            Dim z = LeerCelda(r.Cells(1).Value)
+            If piso = "" AndAlso Double.IsNaN(z) Then Continue For
+            filas.Add(New FilaDerivaInforme With {
+                .Piso = piso, .Z = If(Double.IsNaN(z), 0, z),
+                .X = LeerCelda(r.Cells(2).Value) / 100, .Y = LeerCelda(r.Cells(3).Value) / 100,
+                .CrX = LeerCelda(r.Cells(4).Value) / 100, .CrY = LeerCelda(r.Cells(5).Value) / 100})
+        Next
+        _perfil.Filas = filas
+        _perfil.Editado = True
+        _perfil.AplicarA(_datos)
+        If _proyecto?.Elementos?.Muros IsNot Nothing Then _proyecto.Elementos.Muros.PerfilDerivasInforme = _perfil.Clonar()
+        _lblFuenteDerivas.Text = $"Perfil revisado por el ingeniero (se guarda con el proyecto). Origen: {If(_perfil.Fuente = "", "ingresado a mano", _perfil.Fuente)}."
+        DibujarPerfil()
+        ActualizarTextoDerivas()
+    End Sub
+
+    ''' <summary>Rehace el texto de derivas con el perfil nuevo, salvo que el ingeniero lo haya cambiado a mano.</summary>
+    Private Sub ActualizarTextoDerivas()
+        Dim nuevo = InformeEstadoMurosRedaccion.Derivas(_datos).Texto
+        If _txtObsDerivas.Text.Trim() = "" OrElse _txtObsDerivas.Text = _textoDerivasArco Then _txtObsDerivas.Text = nuevo
+        _textoDerivasArco = nuevo
+    End Sub
+
+    ''' <summary>Guarda el área en Información General y recalcula la densidad (y su texto).</summary>
+    Private Sub AplicarArea()
+        If _proyecto?.Info Is Nothing Then Return
+        Dim a As Double
+        If Not MurosMacroService.LeerNumero(_txtArea.Text, a) OrElse a <= 0 Then Return
+        If Math.Abs(a - _proyecto.Info.Area) < 0.001 Then Return
+        _proyecto.Info.Area = CSng(a)
+        MurosMacroService.ActualizarDensidades(_proyecto.Elementos?.Muros, a)
+        Dim perfil = _perfil
+        _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
+        If perfil IsNot Nothing AndAlso perfil.Editado Then perfil.AplicarA(_datos)
+        _txtObsDensidad.Text = InformeEstadoMurosRedaccion.Densidad(_datos).Texto
+    End Sub
+
     Private Function ConstruirTabAnalisisConceptual() As TabPage
         Dim tab As New TabPage("Análisis Conceptual") With {.BackColor = Color.White}
         Dim panel As New Panel With {.Dock = DockStyle.Fill, .Padding = New Padding(16), .AutoScroll = True}
@@ -227,12 +393,16 @@ Public Class Form_InformeEstadoMuros
         Dim controles As New List(Of Control)
 
         controles.Add(New Label With {
-            .Text = "Los gráficos (densidad, derivas, ALR, muros protagónicos, espesores y factor de forma) se generan " &
-                    "automáticamente a partir de los macroparámetros ya calculados en el módulo de Muros. " &
-                    "Complemente aquí la interpretación técnica que se incluirá junto a cada uno.",
-            .Location = New Point(0, y), .Width = 640, .Height = 44
+            .Text = "ARCO redacta cada observación a partir de los datos del proyecto (densidad, derivas, ALR, " &
+                    "muros protagónicos, espesores y factor de forma). Puede editar el texto; lo que quede aquí es lo que va al informe.",
+            .Location = New Point(0, y), .Width = 640, .Height = 36
         })
-        y += 52
+        y += 38
+        Dim btnRestablecer As New Button With {.Text = "Restablecer textos de ARCO", .Location = New Point(0, y), .Width = 200, .Height = 26,
+                                               .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
+        AddHandler btnRestablecer.Click, Sub(s, e) LlenarTextosDeArco()
+        controles.Add(btnRestablecer)
+        y += 36
 
         Dim CrearObservacion = Function(etiqueta As String, alto As Integer) As TextBox
                                    controles.Add(EtiquetaCampo(etiqueta, 0, y))
@@ -240,13 +410,17 @@ Public Class Form_InformeEstadoMuros
                                    Dim caja As New TextBox With {.Location = New Point(0, y), .Width = 640, .Height = alto,
                                                                   .Multiline = True, .ScrollBars = ScrollBars.Vertical}
                                    controles.Add(caja)
-                                   y += alto + 16
+                                   y += alto + 14
                                    Return caja
                                End Function
 
-        _txtObsDensidad = CrearObservacion("Observación — Densidad de muros", 60)
-        _txtObsDerivas = CrearObservacion("Observación — Variación de derivas en altura", 80)
-        _txtObsALR = CrearObservacion("Observación — Relación de carga axial (ALR)", 80)
+        _txtObsDensidad = CrearObservacion("Densidad de muros", 60)
+        _txtObsDerivas = CrearObservacion("Variación de derivas en altura", 90)
+        _txtObsALR = CrearObservacion("Relación de carga axial (ALR)", 90)
+        _txtObsProtagonicos = CrearObservacion("Anexos — Determinación de los muros protagónicos", 80)
+        _txtObsEspesores = CrearObservacion("Resumen — Espesor de muros", 70)
+        _txtObsResumenALR = CrearObservacion("Resumen — ALR máxima por grupo", 60)
+        _txtObsFactorForma = CrearObservacion("Resumen — Factor de forma", 50)
 
         panel.Controls.AddRange(controles.ToArray())
         tab.Controls.Add(panel)
@@ -256,7 +430,7 @@ Public Class Form_InformeEstadoMuros
     Private Function ConstruirTabRecomendaciones() As TabPage
         Dim tab As New TabPage("Recomendaciones") With {.BackColor = Color.White}
         Dim panel As New Panel With {.Dock = DockStyle.Fill, .Padding = New Padding(16), .AutoScroll = True}
-        Dim lbl = EtiquetaCampo("Análisis preliminar y recomendaciones (uno o más párrafos)", 0, 8)
+        Dim lbl = EtiquetaCampo("Análisis preliminar y recomendaciones (una viñeta por línea; ARCO propone las primeras)", 0, 8)
         _txtRecomendaciones = New TextBox With {
             .Location = New Point(0, 32), .Width = 640, .Height = 380,
             .Multiline = True, .ScrollBars = ScrollBars.Vertical, .AcceptsReturn = True
@@ -276,9 +450,11 @@ Public Class Form_InformeEstadoMuros
         _txtNombre.Text = info.Nombre
         _txtDireccion.Text = info.Direccion
         _txtPropietario.Text = info.Propietario
-        _txtPisos.Text = If(info.NPisos > 0, info.NPisos.ToString(), "")
+        ' Info.NPisos no se asigna en ningún lado: los pisos salen de los muros.
+        _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
+        _txtPisos.Text = If(_datos.NPisos > 0, _datos.NPisos.ToString(), "")
         _txtArea.Text = If(info.Area > 0, info.Area.ToString("0.##"), "")
-        _txtRevisadoPor.Text = "Ricardo León Bonett Díaz"
+        _txtRevisadoPor.Text = "Ricardo León Bonett Díaz" & Environment.NewLine & "Andrés Felipe Serna"
 
         Try
             _txtSistema.Text = DirectorioSistemaEstructural.dSistemaEstructural(info.SistemaEstructural).NameSistema
@@ -292,22 +468,24 @@ Public Class Form_InformeEstadoMuros
             _txtElaboradoPor.Text = ""
         End Try
 
-        If _proyecto.Elementos?.Muros IsNot Nothing Then
-            Dim muros = _proyecto.Elementos.Muros
-            Dim densX As Double = muros.Densidad_X * 100
-            Dim densY As Double = muros.Densidad_Y * 100
-            If densX > 0 OrElse densY > 0 Then
-                _txtObsDensidad.Text = "El proyecto presenta una densidad de muros de " & densX.ToString("0.00") &
-                    "% en X y " & densY.ToString("0.00") & "% en Y."
-            End If
+        CargarPerfilInicial()
+        LlenarTextosDeArco()
+    End Sub
 
-            Dim protagonicos = muros.Lista_Muros.Where(Function(m) m.TipoMuro = eNumeradores.eTipoMuro.Protagonico).ToList()
-            If protagonicos.Count > 0 Then
-                Dim alrMax As Double = protagonicos.Max(Function(m) m.ALR_D) * 100
-                _txtObsALR.Text = "La relación de carga axial (ALR) máxima entre los muros protagónicos, para condiciones últimas de diseño, es de " &
-                    alrMax.ToString("0.00") & "%."
-            End If
-        End If
+    ''' <summary>Pone en cada cuadro la redacción de ARCO (InformeEstadoMurosRedaccion).</summary>
+    Private Sub LlenarTextosDeArco()
+        If _datos Is Nothing Then _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
+        If _perfil IsNot Nothing Then _perfil.AplicarA(_datos)
+        Dim d = _datos
+        _txtObsDensidad.Text = InformeEstadoMurosRedaccion.Densidad(d).Texto
+        _txtObsDerivas.Text = InformeEstadoMurosRedaccion.Derivas(d).Texto
+        _textoDerivasArco = _txtObsDerivas.Text
+        _txtObsALR.Text = InformeEstadoMurosRedaccion.ALR(d).Texto
+        _txtObsProtagonicos.Text = InformeEstadoMurosRedaccion.Protagonicos(d)
+        _txtObsEspesores.Text = InformeEstadoMurosRedaccion.Espesores(d).Texto
+        _txtObsResumenALR.Text = InformeEstadoMurosRedaccion.ResumenALR(d).Texto
+        _txtObsFactorForma.Text = InformeEstadoMurosRedaccion.FactorForma(d).Texto
+        _txtRecomendaciones.Text = String.Join(Environment.NewLine, InformeEstadoMurosRedaccion.Recomendaciones(d))
     End Sub
 
     ' =========================================================================
@@ -327,6 +505,7 @@ Public Class Form_InformeEstadoMuros
         Try
             _lblEstado.Text = "Generando informe…"
             Me.Refresh()
+            AplicarArea()
 
             Dim opciones As New OpcionesInformeEstadoMuros With {
                 .Fecha = _dtpFecha.Value,
@@ -342,7 +521,13 @@ Public Class Form_InformeEstadoMuros
                 .ObservacionDensidad = _txtObsDensidad.Text.Trim(),
                 .ObservacionDerivas = _txtObsDerivas.Text.Trim(),
                 .ObservacionALR = _txtObsALR.Text.Trim(),
-                .AnalisisPreliminarRecomendaciones = _txtRecomendaciones.Text.Trim()
+                .ObservacionProtagonicos = _txtObsProtagonicos.Text.Trim(),
+                .ObservacionEspesores = _txtObsEspesores.Text.Trim(),
+                .ObservacionResumenALR = _txtObsResumenALR.Text.Trim(),
+                .ObservacionFactorForma = _txtObsFactorForma.Text.Trim(),
+                .AnalisisPreliminarRecomendaciones = _txtRecomendaciones.Text.Trim(),
+                .ImagenProyecto = _proyecto?.Info?.Imagen,
+                .PerfilDerivas = _perfil
             }
 
             Dim detallesInfoRecibida = {"Planos Arquitectónicos", "Planos Estructurales", "Memorias de cálculo", "Estudio de suelos"}

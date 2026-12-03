@@ -87,6 +87,9 @@ Public Class cMuros
     <OptionalField> Public Opt_fy_Diseno As Single
     <OptionalField> Public Opt_Validado_Usuario As Boolean
 
+    ''' <summary>Perfil de derivas revisado en el Informe de Estado (Nothing = leer de ETABS).</summary>
+    <OptionalField> Public PerfilDerivasInforme As PerfilDerivasInforme
+
     <OnDeserialized>
     Private Sub InicializarDefaults(ctx As StreamingContext)
         If Lista_Muros Is Nothing Then Lista_Muros = New List(Of Muro)

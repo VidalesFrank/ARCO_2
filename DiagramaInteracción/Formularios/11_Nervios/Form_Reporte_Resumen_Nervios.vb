@@ -1,33 +1,27 @@
 Imports System.Drawing
 Imports ClosedXML.Excel
+Imports Svc = ARCO.NervioReporteService
 
 ' ═══════════════════════════════════════════════════════════════════════════════
 '  Reporte de Revisión — Módulo 11 Nervios / Losas Nervadas
-'  Flexión (C/D por apoyo) + Cortante (φVn vs Vu por extremo)
-'  Sólo muestra frames que fueron calculados (PhiMn > 0 ó PhiVn > 0)
+'  Flexión (C/D por zona) + Cortante (φVn vs Vu por extremo) + Resumen Completo
+'  (una fila por nervio). Toda la decisión (qué entra, qué C/D, quién cumple)
+'  vive en NervioReporteService; aquí solo se pinta.
 ' ═══════════════════════════════════════════════════════════════════════════════
 Public Class Form_Reporte_Resumen_Nervios
     Inherits Form
 
     Public Property Nervios As cNervios
 
-    ' ── Paleta ────────────────────────────────────────────────────────────────
-    Private ReadOnly ColorEncabezado As Color = Color.FromArgb(87, 87, 87)
-    Private ReadOnly ColorOK As Color = ColorTranslator.FromHtml("#C6EFCE")
-    Private ReadOnly ColorOKTexto As Color = ColorTranslator.FromHtml("#006100")
-    Private ReadOnly ColorMal As Color = ColorTranslator.FromHtml("#FFC7CE")
-    Private ReadOnly ColorMalTexto As Color = ColorTranslator.FromHtml("#9C0006")
-
-    ' Colores ClosedXML
-    Private ReadOnly XlOKFondo As XLColor = XLColor.FromHtml("#C6EFCE")
-    Private ReadOnly XlOKTexto As XLColor = XLColor.FromHtml("#006100")
-    Private ReadOnly XlMalFondo As XLColor = XLColor.FromHtml("#FFC7CE")
-    Private ReadOnly XlMalTexto As XLColor = XLColor.FromHtml("#9C0006")
+    Private ReadOnly ColorEncabezado As Color = ReporteGridHelpers.ColorEncabezado
+    Private ReadOnly ColorFilaPar As Color = Color.FromArgb(248, 248, 248)
 
     ' ── Grids ─────────────────────────────────────────────────────────────────
     Private WithEvents DgvFlexion As New DataGridView()
     Private WithEvents DgvCortante As New DataGridView()
+    Private WithEvents DgvCompleto As New DataGridView()
     Private WithEvents _chkSoloObs As New CheckBox()
+    Private _lblResumenCompleto As Label
     Private _tabs As TabControl
 
     ' =========================================================================
@@ -40,7 +34,6 @@ Public Class Form_Reporte_Resumen_Nervios
         Me.BackColor = Color.White
         Me.Font = New Font("Segoe UI", 10)
 
-        ' ── TabControl ────────────────────────────────────────────────────────
         _tabs = New TabControl()
         _tabs.Dock = DockStyle.Fill
         _tabs.Font = New Font("Segoe UI", 10, FontStyle.Bold)
@@ -61,6 +54,23 @@ Public Class Form_Reporte_Resumen_Nervios
         EstilarGrid(DgvCortante)
         tabCor.Controls.Add(DgvCortante)
         _tabs.TabPages.Add(tabCor)
+
+        ' Tab 3: Resumen Completo (una fila por nervio)
+        Dim tabComp As New TabPage("  Resumen Completo  ") With {
+            .BackColor = Color.White, .UseVisualStyleBackColor = False}
+        DgvCompleto.Dock = DockStyle.Fill
+        EstilarGrid(DgvCompleto)
+        tabComp.Controls.Add(DgvCompleto)
+        Dim cabecera As New Panel() With {.Dock = DockStyle.Top, .Height = 36, .BackColor = Color.FromArgb(60, 60, 60)}
+        _lblResumenCompleto = New Label() With {
+            .Dock = DockStyle.Fill,
+            .ForeColor = Color.White,
+            .Font = New Font("Segoe UI", 10, FontStyle.Bold),
+            .TextAlign = ContentAlignment.MiddleLeft
+        }
+        cabecera.Controls.Add(_lblResumenCompleto)
+        tabComp.Controls.Add(cabecera)
+        _tabs.TabPages.Add(tabComp)
 
         Me.Controls.Add(_tabs)
 
@@ -125,154 +135,160 @@ Public Class Form_Reporte_Resumen_Nervios
         If Nervios Is Nothing Then Return
         CargarFlexion()
         CargarCortante()
+        CargarCompleto()
     End Sub
 
+    ''' <summary>Tramos calculados, en orden: (nervio, tramo).</summary>
+    Private Iterator Function TramosCalculados() As IEnumerable(Of Tuple(Of cNervio, cFrameNervio))
+        If Nervios Is Nothing OrElse Nervios.Elementos Is Nothing Then Return
+        For Each nerv In Nervios.Elementos
+            For Each fn In nerv.Frames
+                If Svc.TramoCalculado(fn) Then Yield Tuple.Create(nerv, fn)
+            Next
+        Next
+    End Function
+
     ' ── REVISIÓN FLEXIÓN ──────────────────────────────────────────────────────
-    '  Columnas: PISO | NERVIO | TRAMO |
-    '            As Col Sup I | As Req Sup I | C/D Sup I |
-    '            As Col Inf C | As Req Inf C | C/D Inf C |
-    '            As Col Sup D | As Req Sup D | C/D Sup D | OBSERVACIONES
 
     Private Sub CargarFlexion()
         Dim dgv = DgvFlexion
         dgv.Columns.Clear()
         dgv.Rows.Clear()
 
-        AgregarColumna(dgv, "Piso",      "Piso",                70)
-        AgregarColumna(dgv, "Nervio",    "Nervio",             140)
-        AgregarColumna(dgv, "Tramo",     "Tramo",               88)
-        AgregarColumna(dgv, "AcSupI",    "As Col Sup I (cm²)", 130)
-        AgregarColumna(dgv, "ArSupI",    "As Req Sup I (cm²)", 130)
-        AgregarColumna(dgv, "CdSupI",    "C/D Sup I",           80)
-        AgregarColumna(dgv, "AcInfC",    "As Col Inf C (cm²)", 130)
-        AgregarColumna(dgv, "ArInfC",    "As Req Inf C (cm²)", 130)
-        AgregarColumna(dgv, "CdInfC",    "C/D Inf C",           80)
-        AgregarColumna(dgv, "AcSupD",    "As Col Sup D (cm²)", 130)
-        AgregarColumna(dgv, "ArSupD",    "As Req Sup D (cm²)", 130)
-        AgregarColumna(dgv, "CdSupD",    "C/D Sup D",           80)
-        AgregarColumna(dgv, "Obs",       "Observaciones",       240)
+        AgregarColumna(dgv, "Piso", "Piso", 70)
+        AgregarColumna(dgv, "Nervio", "Nervio", 140)
+        AgregarColumna(dgv, "Tramo", "Tramo", 88)
+        AgregarColumna(dgv, "AcSupI", "As Col Sup I (cm²)", 130)
+        AgregarColumna(dgv, "ArSupI", "As Req Sup I (cm²)", 130)
+        AgregarColumna(dgv, "CdSupI", "C/D Sup I", 80)
+        AgregarColumna(dgv, "AcInfC", "As Col Inf C (cm²)", 130)
+        AgregarColumna(dgv, "ArInfC", "As Req Inf C (cm²)", 130)
+        AgregarColumna(dgv, "CdInfC", "C/D Inf C", 80)
+        AgregarColumna(dgv, "AcSupD", "As Col Sup D (cm²)", 130)
+        AgregarColumna(dgv, "ArSupD", "As Req Sup D (cm²)", 130)
+        AgregarColumna(dgv, "CdSupD", "C/D Sup D", 80)
+        AgregarColumna(dgv, "Obs", "Observaciones", 280)
 
         Dim idx As Integer = 0
-        Dim soloObs = _chkSoloObs.Checked
+        For Each t In TramosCalculados()
+            Dim nerv = t.Item1, fn = t.Item2
+            If _chkSoloObs.Checked AndAlso Svc.CumpleFlexionTramo(fn) Then Continue For
 
-        For Each nerv In Nervios.Elementos
-            For Each fn In nerv.Frames
-                If Not CalculadoFlex(fn) Then Continue For
+            Dim row = dgv.Rows(dgv.Rows.Add())
+            If idx Mod 2 = 1 Then row.DefaultCellStyle.BackColor = ColorFilaPar
 
-                Dim cdI = fn.CD_M_Sup_I
-                Dim cdC = fn.CD_M_Inf_C
-                Dim cdD = fn.CD_M_Sup_D
+            row.Cells("Piso").Value = nerv.Piso
+            row.Cells("Nervio").Value = Svc.NombreNervio(nerv)
+            row.Cells("Tramo").Value = Svc.TramoLabel(fn)
 
-                Dim tieneObs = (cdI > 0 AndAlso cdI < 0.9) OrElse
-                               (cdC > 0 AndAlso cdC < 0.9) OrElse
-                               (cdD > 0 AndAlso cdD < 0.9)
-                If soloObs AndAlso Not tieneObs Then Continue For
+            row.Cells("AcSupI").Value = TextoArea(fn.As_Prov_Sup_I)
+            row.Cells("ArSupI").Value = TextoArea(fn.As_Req_Sup_I)
+            AsignarCD(row.Cells("CdSupI"), Svc.CDNegI(fn))
+            row.Cells("AcInfC").Value = TextoArea(fn.As_Prov_Inf_C)
+            row.Cells("ArInfC").Value = TextoArea(fn.As_Req_Inf_C)
+            AsignarCD(row.Cells("CdInfC"), Svc.CDPosC(fn))
+            row.Cells("AcSupD").Value = TextoArea(fn.As_Prov_Sup_D)
+            row.Cells("ArSupD").Value = TextoArea(fn.As_Req_Sup_D)
+            AsignarCD(row.Cells("CdSupD"), Svc.CDNegD(fn))
 
-                Dim obs As New List(Of String)
-                If cdI > 0 AndAlso cdI < 0.9 Then obs.Add("apoyo I por M(-)")
-                If cdC > 0 AndAlso cdC < 0.9 Then obs.Add("centro por M(+)")
-                If cdD > 0 AndAlso cdD < 0.9 Then obs.Add("apoyo D por M(-)")
-                Dim obsStr = If(obs.Count > 0, "En " & String.Join(" y ", obs), "")
-
-                Dim r = dgv.Rows.Add()
-                Dim row = dgv.Rows(r)
-                If idx Mod 2 = 1 Then row.DefaultCellStyle.BackColor = Color.FromArgb(248, 248, 248)
-
-                row.Cells("Piso").Value   = nerv.Piso
-                row.Cells("Nervio").Value = NombreNervio(nerv)
-                row.Cells("Tramo").Value  = TramoLabel(fn)
-
-                row.Cells("AcSupI").Value = If(fn.As_Prov_Sup_I > 0, CObj(Math.Round(fn.As_Prov_Sup_I, 2)), "—")
-                row.Cells("ArSupI").Value = If(fn.As_Req_Sup_I  > 0, CObj(Math.Round(fn.As_Req_Sup_I,  2)), "—")
-                AsignarCD(row.Cells("CdSupI"), cdI)
-
-                row.Cells("AcInfC").Value = If(fn.As_Prov_Inf_C > 0, CObj(Math.Round(fn.As_Prov_Inf_C, 2)), "—")
-                row.Cells("ArInfC").Value = If(fn.As_Req_Inf_C  > 0, CObj(Math.Round(fn.As_Req_Inf_C,  2)), "—")
-                AsignarCD(row.Cells("CdInfC"), cdC)
-
-                row.Cells("AcSupD").Value = If(fn.As_Prov_Sup_D > 0, CObj(Math.Round(fn.As_Prov_Sup_D, 2)), "—")
-                row.Cells("ArSupD").Value = If(fn.As_Req_Sup_D  > 0, CObj(Math.Round(fn.As_Req_Sup_D,  2)), "—")
-                AsignarCD(row.Cells("CdSupD"), cdD)
-
-                row.Cells("Obs").Value = obsStr
-                row.Cells("Obs").Style.Alignment = DataGridViewContentAlignment.MiddleLeft
-                idx += 1
-            Next
+            row.Cells("Obs").Value = Svc.ObservacionFlexion(fn)
+            row.Cells("Obs").Style.Alignment = DataGridViewContentAlignment.MiddleLeft
+            idx += 1
         Next
     End Sub
 
     ' ── REVISIÓN CORTANTE ─────────────────────────────────────────────────────
-    '  Columnas: PISO | NERVIO | TRAMO |
-    '            Vu I (kN) | φVn I (kN) | C/D I |
-    '            Vu D (kN) | φVn D (kN) | C/D D | Estado
 
     Private Sub CargarCortante()
         Dim dgv = DgvCortante
         dgv.Columns.Clear()
         dgv.Rows.Clear()
 
-        AgregarColumna(dgv, "Piso",   "Piso",         70)
-        AgregarColumna(dgv, "Nervio", "Nervio",       140)
-        AgregarColumna(dgv, "Tramo",  "Tramo",         88)
-        AgregarColumna(dgv, "VuI",    "Vu I (kN)",     90)
-        AgregarColumna(dgv, "VnI",    "φVn I (kN)",    90)
-        AgregarColumna(dgv, "CdI",    "C/D I",         78)
-        AgregarColumna(dgv, "VuD",    "Vu D (kN)",     90)
-        AgregarColumna(dgv, "VnD",    "φVn D (kN)",    90)
-        AgregarColumna(dgv, "CdD",    "C/D D",         78)
-        AgregarColumna(dgv, "Estado", "Estado",        85)
+        AgregarColumna(dgv, "Piso", "Piso", 70)
+        AgregarColumna(dgv, "Nervio", "Nervio", 140)
+        AgregarColumna(dgv, "Tramo", "Tramo", 88)
+        AgregarColumna(dgv, "VuI", "Vu I (kN)", 90)
+        AgregarColumna(dgv, "VnI", "φVn I (kN)", 90)
+        AgregarColumna(dgv, "CdI", "C/D I", 78)
+        AgregarColumna(dgv, "VuD", "Vu D (kN)", 90)
+        AgregarColumna(dgv, "VnD", "φVn D (kN)", 90)
+        AgregarColumna(dgv, "CdD", "C/D D", 78)
+        AgregarColumna(dgv, "Estado", "Estado", 85)
 
         Dim idx As Integer = 0
-        Dim soloObs = _chkSoloObs.Checked
+        For Each t In TramosCalculados()
+            Dim nerv = t.Item1, fn = t.Item2
+            If Not Svc.CortanteCalculado(fn) Then Continue For
+            Dim cumple = Svc.CumpleCortanteTramo(fn)
+            If _chkSoloObs.Checked AndAlso cumple Then Continue For
 
-        For Each nerv In Nervios.Elementos
-            For Each fn In nerv.Frames
-                If Not CalculadoFlex(fn) OrElse Not CalculadoCortante(fn) Then Continue For
+            Dim row = dgv.Rows(dgv.Rows.Add())
+            If idx Mod 2 = 1 Then row.DefaultCellStyle.BackColor = ColorFilaPar
 
-                Dim cdI = fn.CD_Cortante_I
-                Dim cdD = fn.CD_Cortante_D
-                Dim cumpleI = (fn.PhiVn_I = 0 OrElse cdI >= 0.9)
-                Dim cumpleD = (fn.PhiVn_D = 0 OrElse cdD >= 0.9)
-                Dim cumple  = cumpleI AndAlso cumpleD
-
-                If soloObs AndAlso cumple Then Continue For
-
-                Dim r = dgv.Rows.Add()
-                Dim row = dgv.Rows(r)
-                If idx Mod 2 = 1 Then row.DefaultCellStyle.BackColor = Color.FromArgb(248, 248, 248)
-
-                row.Cells("Piso").Value   = nerv.Piso
-                row.Cells("Nervio").Value = NombreNervio(nerv)
-                row.Cells("Tramo").Value  = TramoLabel(fn)
-
-                row.Cells("VuI").Value = Math.Round(fn.Vu_I, 2).ToString("F2")
-                row.Cells("VnI").Value = If(fn.PhiVn_I > 0, Math.Round(fn.PhiVn_I, 2).ToString("F2"), "—")
-                AsignarCD(row.Cells("CdI"), If(fn.PhiVn_I > 0, cdI, Double.MaxValue))
-
-                row.Cells("VuD").Value = Math.Round(fn.Vu_D, 2).ToString("F2")
-                row.Cells("VnD").Value = If(fn.PhiVn_D > 0, Math.Round(fn.PhiVn_D, 2).ToString("F2"), "—")
-                AsignarCD(row.Cells("CdD"), If(fn.PhiVn_D > 0, cdD, Double.MaxValue))
-
-                row.Cells("Estado").Value = If(cumple, "OK", "Revisar")
-                row.Cells("Estado").Style.BackColor = If(cumple, ColorOK, ColorMal)
-                row.Cells("Estado").Style.ForeColor = If(cumple, ColorOKTexto, ColorMalTexto)
-                row.Cells("Estado").Style.Font = New Font("Segoe UI", 10, FontStyle.Bold)
-                idx += 1
-            Next
+            row.Cells("Piso").Value = nerv.Piso
+            row.Cells("Nervio").Value = Svc.NombreNervio(nerv)
+            row.Cells("Tramo").Value = Svc.TramoLabel(fn)
+            row.Cells("VuI").Value = Math.Round(fn.Vu_I, 2).ToString("F2")
+            row.Cells("VnI").Value = If(fn.PhiVn_I > 0, Math.Round(fn.PhiVn_I, 2).ToString("F2"), "—")
+            AsignarCD(row.Cells("CdI"), Svc.CDCorI(fn))
+            row.Cells("VuD").Value = Math.Round(fn.Vu_D, 2).ToString("F2")
+            row.Cells("VnD").Value = If(fn.PhiVn_D > 0, Math.Round(fn.PhiVn_D, 2).ToString("F2"), "—")
+            AsignarCD(row.Cells("CdD"), Svc.CDCorD(fn))
+            AsignarEstado(row.Cells("Estado"), If(cumple, Svc.EstadoRevision.OK, Svc.EstadoRevision.Revisar))
+            idx += 1
         Next
     End Sub
 
-    ' =========================================================================
-    ' FILTROS — un frame se incluye si fue calculado
-    ' =========================================================================
+    ' ── RESUMEN COMPLETO ──────────────────────────────────────────────────────
 
-    Private Function CalculadoFlex(fn As cFrameNervio) As Boolean
-        Return fn.PhiMn_Sup_I > 0 OrElse fn.PhiMn_Inf_C > 0 OrElse fn.PhiMn_Sup_D > 0
-    End Function
+    Private Sub CargarCompleto()
+        Dim dgv = DgvCompleto
+        dgv.Columns.Clear()
+        dgv.Rows.Clear()
 
-    Private Function CalculadoCortante(fn As cFrameNervio) As Boolean
-        Return fn.PhiVn_I > 0 OrElse fn.PhiVn_D > 0
-    End Function
+        AgregarColumna(dgv, "Piso", "Piso", 70)
+        AgregarColumna(dgv, "Nervio", "Nervio", 140)
+        AgregarColumna(dgv, "Frames", "Frames ETABS", 180)
+        AgregarColumna(dgv, "Tramos", "Tramos calc.", 90)
+        AgregarColumna(dgv, "CdNeg", "C/D M- mín", 95)
+        AgregarColumna(dgv, "CdPos", "C/D M+ mín", 95)
+        AgregarColumna(dgv, "CdCor", "C/D V mín", 95)
+        AgregarColumna(dgv, "Gobierna", "Gobierna", 200)
+        AgregarColumna(dgv, "EstFlex", "Flexión", 85)
+        AgregarColumna(dgv, "EstCor", "Cortante", 85)
+        AgregarColumna(dgv, "Estado", "Estado", 90)
+
+        Dim filas = Svc.ResumenCompleto(Nervios)
+        Dim idx As Integer = 0
+        For Each f In filas
+            If _chkSoloObs.Checked AndAlso f.Estado = Svc.EstadoRevision.OK Then Continue For
+
+            Dim row = dgv.Rows(dgv.Rows.Add())
+            If idx Mod 2 = 1 Then row.DefaultCellStyle.BackColor = ColorFilaPar
+
+            row.Cells("Piso").Value = f.Piso
+            row.Cells("Nervio").Value = f.Nombre
+            row.Cells("Frames").Value = f.FramesEtabs
+            row.Cells("Tramos").Value = f.TramosTexto
+            AsignarCD(row.Cells("CdNeg"), f.CDNegMin)
+            AsignarCD(row.Cells("CdPos"), f.CDPosMin)
+            AsignarCD(row.Cells("CdCor"), f.CDCortanteMin)
+            row.Cells("Gobierna").Value = If(f.Gobierna = "", "—", f.Gobierna)
+            row.Cells("Gobierna").Style.Alignment = DataGridViewContentAlignment.MiddleLeft
+            AsignarEstado(row.Cells("EstFlex"), f.EstadoFlexion)
+            AsignarEstado(row.Cells("EstCor"), f.EstadoCortante)
+            AsignarEstado(row.Cells("Estado"), f.Estado)
+            idx += 1
+        Next
+
+        Dim nOK = filas.Where(Function(f) f.Estado = Svc.EstadoRevision.OK).Count()
+        Dim nRev = filas.Where(Function(f) f.Estado = Svc.EstadoRevision.Revisar).Count()
+        Dim nPend = filas.Where(Function(f) f.Estado = Svc.EstadoRevision.Pendiente).Count()
+        Dim nSinCalc = Nervios.Elementos.Count - filas.Count
+        Dim txt = $"  {filas.Count} nervios revisados · OK: {nOK} · Revisar: {nRev} · Pendiente: {nPend}"
+        If nSinCalc > 0 Then txt &= $" · Sin calcular (no listados): {nSinCalc}"
+        _lblResumenCompleto.Text = txt
+    End Sub
 
     ' =========================================================================
     ' EXPORTAR EXCEL — ClosedXML
@@ -286,9 +302,9 @@ Public Class Form_Reporte_Resumen_Nervios
         End If
 
         Dim dlg As New SaveFileDialog() With {
-            .Filter   = "Excel (*.xlsx)|*.xlsx",
+            .Filter = "Excel (*.xlsx)|*.xlsx",
             .FileName = $"ARCO_Nervios_Reporte_{DateTime.Now:yyyyMMdd}",
-            .Title    = "Exportar Reporte de Nervios"
+            .Title = "Exportar Reporte de Nervios"
         }
         If dlg.ShowDialog() <> DialogResult.OK Then Return
 
@@ -297,6 +313,7 @@ Public Class Form_Reporte_Resumen_Nervios
             Using wb As New XLWorkbook()
                 ExportarHojaFlexion(wb)
                 ExportarHojaCortante(wb)
+                ExportarHojaCompleto(wb)
                 wb.SaveAs(dlg.FileName)
             End Using
             Me.Cursor = Cursors.Default
@@ -304,166 +321,176 @@ Public Class Form_Reporte_Resumen_Nervios
                             "Exportar", MessageBoxButtons.OK, MessageBoxIcon.Information)
         Catch ex As Exception
             Me.Cursor = Cursors.Default
+            Logger.Error(ex, "Form_Reporte_Resumen_Nervios.Exportar", dlg.FileName)
             MessageBox.Show("Error al exportar: " & ex.Message, "Error",
                             MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
-    ' ── Hoja Flexión ──────────────────────────────────────────────────────────
+    ' El Excel siempre lleva todo (no aplica el filtro "solo con observaciones"),
+    ' igual que antes: es el registro de la revisión.
 
     Private Sub ExportarHojaFlexion(wb As XLWorkbook)
-        Dim ws  = wb.Worksheets.Add("Revisión Flexión")
+        Dim ws = wb.Worksheets.Add("Revisión Flexión")
         Dim enc = {"Piso", "Nervio", "Tramo",
                    "As Col Sup I (cm2)", "As Req Sup I (cm2)", "C/D Sup I",
                    "As Col Inf C (cm2)", "As Req Inf C (cm2)", "C/D Inf C",
                    "As Col Sup D (cm2)", "As Req Sup D (cm2)", "C/D Sup D",
                    "Observaciones"}
-        EscribirEncabezados(ws, 1, enc)
+        ReporteHelpers.EscribirEncabezados(ws, 1, enc)
         Dim fila As Integer = 2
 
-        For Each nerv In Nervios.Elementos
-            For Each fn In nerv.Frames
-                If Not CalculadoFlex(fn) Then Continue For
+        For Each t In TramosCalculados()
+            Dim nerv = t.Item1, fn = t.Item2
+            ws.Cell(fila, 1).Value = nerv.Piso
+            ws.Cell(fila, 2).Value = Svc.NombreNervio(nerv)
+            ws.Cell(fila, 3).Value = Svc.TramoLabel(fn)
+            EscribirArea(ws.Cell(fila, 4), fn.As_Prov_Sup_I)
+            EscribirArea(ws.Cell(fila, 5), fn.As_Req_Sup_I)
+            EscribirFactor(ws.Cell(fila, 6), Svc.CDNegI(fn))
+            EscribirArea(ws.Cell(fila, 7), fn.As_Prov_Inf_C)
+            EscribirArea(ws.Cell(fila, 8), fn.As_Req_Inf_C)
+            EscribirFactor(ws.Cell(fila, 9), Svc.CDPosC(fn))
+            EscribirArea(ws.Cell(fila, 10), fn.As_Prov_Sup_D)
+            EscribirArea(ws.Cell(fila, 11), fn.As_Req_Sup_D)
+            EscribirFactor(ws.Cell(fila, 12), Svc.CDNegD(fn))
+            ws.Cell(fila, 13).Value = Svc.ObservacionFlexion(fn)
+            ws.Cell(fila, 13).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left
 
-                Dim cdI = fn.CD_M_Sup_I
-                Dim cdC = fn.CD_M_Inf_C
-                Dim cdD = fn.CD_M_Sup_D
-                Dim obs As New List(Of String)
-                If cdI > 0 AndAlso cdI < 0.9 Then obs.Add("apoyo I por M(-)")
-                If cdC > 0 AndAlso cdC < 0.9 Then obs.Add("centro por M(+)")
-                If cdD > 0 AndAlso cdD < 0.9 Then obs.Add("apoyo D por M(-)")
-
-                ws.Cell(fila, 1).Value  = nerv.Piso
-                ws.Cell(fila, 2).Value  = NombreNervio(nerv)
-                ws.Cell(fila, 3).Value  = TramoLabel(fn)
-                ' ClosedXML 0.100+: .Value es XLCellValue, no acepta Object.
-                ' If(cond, CObj(Double), "-") devuelve Object → InvalidCastException al asignar.
-                If fn.As_Prov_Sup_I > 0 Then ws.Cell(fila, 4).Value = Math.Round(fn.As_Prov_Sup_I, 2) Else ws.Cell(fila, 4).Value = "-"
-                If fn.As_Req_Sup_I  > 0 Then ws.Cell(fila, 5).Value = Math.Round(fn.As_Req_Sup_I,  2) Else ws.Cell(fila, 5).Value = "-"
-                If cdI > 0 Then EscribirFactor(ws.Cell(fila, 6), cdI)  Else ws.Cell(fila, 6).Value  = "-"
-                If fn.As_Prov_Inf_C > 0 Then ws.Cell(fila, 7).Value = Math.Round(fn.As_Prov_Inf_C, 2) Else ws.Cell(fila, 7).Value = "-"
-                If fn.As_Req_Inf_C  > 0 Then ws.Cell(fila, 8).Value = Math.Round(fn.As_Req_Inf_C,  2) Else ws.Cell(fila, 8).Value = "-"
-                If cdC > 0 Then EscribirFactor(ws.Cell(fila, 9), cdC)  Else ws.Cell(fila, 9).Value  = "-"
-                If fn.As_Prov_Sup_D > 0 Then ws.Cell(fila, 10).Value = Math.Round(fn.As_Prov_Sup_D, 2) Else ws.Cell(fila, 10).Value = "-"
-                If fn.As_Req_Sup_D  > 0 Then ws.Cell(fila, 11).Value = Math.Round(fn.As_Req_Sup_D,  2) Else ws.Cell(fila, 11).Value = "-"
-                If cdD > 0 Then EscribirFactor(ws.Cell(fila, 12), cdD) Else ws.Cell(fila, 12).Value = "-"
-                ws.Cell(fila, 13).Value = If(obs.Count > 0, "En " & String.Join(" y ", obs), "")
-                ws.Cell(fila, 13).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left
-
-                EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1)
-                fila += 1
-            Next
+            EstilarFilaDatos(ws, fila, enc.Length)
+            fila += 1
         Next
 
-        AjustarColumnas(ws, enc.Length)
-        AgregarBordesTabla(ws, 1, fila - 1, enc.Length)
+        CerrarHoja(ws, fila, enc.Length)
     End Sub
 
-    ' ── Hoja Cortante ─────────────────────────────────────────────────────────
-
     Private Sub ExportarHojaCortante(wb As XLWorkbook)
-        Dim ws  = wb.Worksheets.Add("Revisión Cortante")
+        Dim ws = wb.Worksheets.Add("Revisión Cortante")
         Dim enc = {"Piso", "Nervio", "Tramo",
                    "Vu I (kN)", "φVn I (kN)", "C/D I",
                    "Vu D (kN)", "φVn D (kN)", "C/D D",
                    "Estado"}
-        EscribirEncabezados(ws, 1, enc)
+        ReporteHelpers.EscribirEncabezados(ws, 1, enc)
         Dim fila As Integer = 2
 
-        For Each nerv In Nervios.Elementos
-            For Each fn In nerv.Frames
-                If Not CalculadoFlex(fn) OrElse Not CalculadoCortante(fn) Then Continue For
+        For Each t In TramosCalculados()
+            Dim nerv = t.Item1, fn = t.Item2
+            If Not Svc.CortanteCalculado(fn) Then Continue For
 
-                Dim cdI    = fn.CD_Cortante_I
-                Dim cdD    = fn.CD_Cortante_D
-                Dim cumple = (fn.PhiVn_I = 0 OrElse cdI >= 0.9) AndAlso
-                             (fn.PhiVn_D = 0 OrElse cdD >= 0.9)
+            ws.Cell(fila, 1).Value = nerv.Piso
+            ws.Cell(fila, 2).Value = Svc.NombreNervio(nerv)
+            ws.Cell(fila, 3).Value = Svc.TramoLabel(fn)
+            ws.Cell(fila, 4).Value = Math.Round(fn.Vu_I, 2)
+            EscribirArea(ws.Cell(fila, 5), fn.PhiVn_I)
+            EscribirFactor(ws.Cell(fila, 6), Svc.CDCorI(fn))
+            ws.Cell(fila, 7).Value = Math.Round(fn.Vu_D, 2)
+            EscribirArea(ws.Cell(fila, 8), fn.PhiVn_D)
+            EscribirFactor(ws.Cell(fila, 9), Svc.CDCorD(fn))
+            EscribirEstado(ws.Cell(fila, 10),
+                           If(Svc.CumpleCortanteTramo(fn), Svc.EstadoRevision.OK, Svc.EstadoRevision.Revisar))
 
-                ws.Cell(fila, 1).Value  = nerv.Piso
-                ws.Cell(fila, 2).Value  = NombreNervio(nerv)
-                ws.Cell(fila, 3).Value  = TramoLabel(fn)
-                ws.Cell(fila, 4).Value  = Math.Round(fn.Vu_I, 2)
-                If fn.PhiVn_I > 0 Then ws.Cell(fila, 5).Value = Math.Round(fn.PhiVn_I, 2) Else ws.Cell(fila, 5).Value = "-"
-                If fn.PhiVn_I > 0 Then EscribirFactor(ws.Cell(fila, 6), cdI) Else ws.Cell(fila, 6).Value = "-"
-                ws.Cell(fila, 7).Value  = Math.Round(fn.Vu_D, 2)
-                If fn.PhiVn_D > 0 Then ws.Cell(fila, 8).Value = Math.Round(fn.PhiVn_D, 2) Else ws.Cell(fila, 8).Value = "-"
-                If fn.PhiVn_D > 0 Then EscribirFactor(ws.Cell(fila, 9), cdD) Else ws.Cell(fila, 9).Value = "-"
-                EscribirEstado(ws.Cell(fila, 10), If(cumple, "OK", "Revisar"),
-                               If(cumple, XlOKFondo, XlMalFondo),
-                               If(cumple, XlOKTexto, XlMalTexto))
-
-                EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1)
-                fila += 1
-            Next
+            EstilarFilaDatos(ws, fila, enc.Length)
+            fila += 1
         Next
 
-        AjustarColumnas(ws, enc.Length)
-        AgregarBordesTabla(ws, 1, fila - 1, enc.Length)
+        CerrarHoja(ws, fila, enc.Length)
+    End Sub
+
+    Private Sub ExportarHojaCompleto(wb As XLWorkbook)
+        Dim ws = wb.Worksheets.Add("Resumen Completo")
+        Dim enc = {"Piso", "Nervio", "Frames ETABS", "Tramos calc.",
+                   "C/D M- mín", "C/D M+ mín", "C/D V mín", "Gobierna",
+                   "Flexión", "Cortante", "Estado"}
+        ReporteHelpers.EscribirEncabezados(ws, 1, enc)
+        Dim fila As Integer = 2
+
+        For Each f In Svc.ResumenCompleto(Nervios)
+            ws.Cell(fila, 1).Value = f.Piso
+            ws.Cell(fila, 2).Value = f.Nombre
+            ws.Cell(fila, 3).Value = f.FramesEtabs
+            ws.Cell(fila, 4).Value = f.TramosTexto
+            EscribirFactor(ws.Cell(fila, 5), f.CDNegMin)
+            EscribirFactor(ws.Cell(fila, 6), f.CDPosMin)
+            EscribirFactor(ws.Cell(fila, 7), f.CDCortanteMin)
+            ws.Cell(fila, 8).Value = If(f.Gobierna = "", "-", f.Gobierna)
+            EscribirEstado(ws.Cell(fila, 9), f.EstadoFlexion)
+            EscribirEstado(ws.Cell(fila, 10), f.EstadoCortante)
+            EscribirEstado(ws.Cell(fila, 11), f.Estado)
+
+            EstilarFilaDatos(ws, fila, enc.Length)
+            ws.Cell(fila, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left
+            fila += 1
+        Next
+
+        CerrarHoja(ws, fila, enc.Length)
     End Sub
 
     ' =========================================================================
     ' HELPERS
     ' =========================================================================
 
-    Private Function TramoLabel(fn As cFrameNervio) As String
-        If Not String.IsNullOrWhiteSpace(fn.EjeApoyo_I) OrElse
-           Not String.IsNullOrWhiteSpace(fn.EjeApoyo_D) Then
-            Return $"{fn.EjeApoyo_I}-{fn.EjeApoyo_D}"
-        End If
-        Return fn.ObjectLabel
+    Private Shared Function TextoArea(v As Double) As Object
+        Return If(v > 0, CObj(Math.Round(v, 2)), "—")
     End Function
-
-    Private Function NombreNervio(nerv As cNervio) As String
-        Return If(String.IsNullOrWhiteSpace(nerv.NombrePlano), nerv.Nombre, nerv.NombrePlano)
-    End Function
-
-    ' ── UI helpers ────────────────────────────────────────────────────────────
 
     Private Sub EstilarGrid(dgv As DataGridView)
-        ' Delega en los helpers compartidos de reporte.
         ReporteGridHelpers.EstilarGrid(dgv)
     End Sub
 
     Private Sub AgregarColumna(dgv As DataGridView, nombre As String, header As String, ancho As Integer)
-        ' Delega en los helpers compartidos de reporte.
         ReporteGridHelpers.AgregarColumna(dgv, nombre, header, ancho)
     End Sub
 
+    ''' <summary>NaN = no aplica ("—"); 0.00 se muestra en rojo (demanda sin refuerzo).</summary>
     Private Sub AsignarCD(cell As DataGridViewCell, cd As Double)
-        ' Delega en los helpers compartidos de reporte.
-        ReporteGridHelpers.AsignarCD(cell, cd, guionSinDato:=True)
+        ReporteGridHelpers.AsignarCD(cell, cd)
     End Sub
 
-    ' ── ClosedXML helpers ─────────────────────────────────────────────────────
-
-    Private Sub EscribirEncabezados(ws As IXLWorksheet, fila As Integer, enc As String())
-        ' Delega en ReporteHelpers: el cuerpo estaba duplicado en varios reportes.
-        ReporteHelpers.EscribirEncabezados(ws, fila, enc)
+    Private Sub AsignarEstado(cell As DataGridViewCell, e As Svc.EstadoRevision)
+        Dim fondo As Color, texto As Color
+        Select Case e
+            Case Svc.EstadoRevision.OK
+                fondo = ReporteGridHelpers.ColorOK : texto = ReporteGridHelpers.ColorOKTexto
+            Case Svc.EstadoRevision.Revisar
+                fondo = ReporteGridHelpers.ColorMal : texto = ReporteGridHelpers.ColorMalTexto
+            Case Else
+                fondo = ReporteGridHelpers.ColorAlerta : texto = ReporteGridHelpers.ColorAlertaTexto
+        End Select
+        ReporteGridHelpers.AsignarEstado(cell, Svc.TextoEstado(e), fondo, texto)
+        cell.Style.Font = New Font("Segoe UI", 10, FontStyle.Bold)
     End Sub
 
-    Private Sub EscribirFactor(cell As IXLCell, valor As Double)
-        ' Delega en ReporteHelpers: el cuerpo estaba duplicado en varios reportes.
-        ReporteHelpers.EscribirFactor(cell, valor, ReporteHelpers.SinDato.MaxValue)
+    ' ── ClosedXML ─────────────────────────────────────────────────────────────
+
+    ' ClosedXML 0.100+: .Value es XLCellValue y no acepta Object; por eso
+    ' número y guion van por ramas separadas.
+    Private Shared Sub EscribirArea(cell As IXLCell, v As Double)
+        If v > 0 Then cell.Value = Math.Round(v, 2) Else cell.Value = "-"
     End Sub
 
-    Private Sub EscribirEstado(cell As IXLCell, texto As String, fondo As XLColor, textoColor As XLColor)
-        ' Delega en ReporteHelpers: el cuerpo estaba duplicado en varios reportes.
-        ReporteHelpers.EscribirEstado(cell, texto, fondo, textoColor)
+    Private Shared Sub EscribirFactor(cell As IXLCell, cd As Double)
+        ' NaN → "-" (lo resuelve EscribirFactor); 0 se escribe y queda en rojo.
+        ReporteHelpers.EscribirFactor(cell, cd)
     End Sub
 
-    Private Sub EstilarFilaDatos(ws As IXLWorksheet, fila As Integer, numCols As Integer, esPar As Boolean)
-        ' Delega en los helpers compartidos de reporte.
-        ReporteHelpers.EstilarFilaDatos(ws, fila, numCols, esPar, columnasIzquierda:=3)
+    Private Shared Sub EscribirEstado(cell As IXLCell, e As Svc.EstadoRevision)
+        Select Case e
+            Case Svc.EstadoRevision.OK
+                ReporteHelpers.EscribirEstado(cell, Svc.TextoEstado(e), ReporteHelpers.XlOKFondo, ReporteHelpers.XlOKTexto)
+            Case Svc.EstadoRevision.Revisar
+                ReporteHelpers.EscribirEstado(cell, Svc.TextoEstado(e), ReporteHelpers.XlMalFondo, ReporteHelpers.XlMalTexto)
+            Case Else
+                ReporteHelpers.EscribirEstado(cell, Svc.TextoEstado(e), ReporteHelpers.XlAlertaFondo, ReporteHelpers.XlAlertaTexto)
+        End Select
     End Sub
 
-    Private Sub AgregarBordesTabla(ws As IXLWorksheet, filaIni As Integer, filaFin As Integer, numCols As Integer)
-        ' Delega en ReporteHelpers: el cuerpo estaba duplicado en varios reportes.
-        ReporteHelpers.AgregarBordesTabla(ws, filaIni, filaFin, numCols)
+    Private Shared Sub EstilarFilaDatos(ws As IXLWorksheet, fila As Integer, numCols As Integer)
+        ReporteHelpers.EstilarFilaDatos(ws, fila, numCols, fila Mod 2 = 1, columnasIzquierda:=3)
     End Sub
 
-    Private Sub AjustarColumnas(ws As IXLWorksheet, numCols As Integer)
-        ' Delega en ReporteHelpers: el cuerpo estaba duplicado en varios reportes.
+    Private Shared Sub CerrarHoja(ws As IXLWorksheet, fila As Integer, numCols As Integer)
         ReporteHelpers.AjustarColumnas(ws, numCols, columnaAncha:=3, anchoMinimo:=20)
+        ReporteHelpers.AgregarBordesTabla(ws, 1, fila - 1, numCols)
     End Sub
 
 End Class
