@@ -60,4 +60,12 @@
     </Reference>
   </ItemGroup>
 
+  <!-- Fixtures: se copian al directorio de salida para que las pruebas los lean
+       por ruta relativa sin depender del cwd del test runner. -->
+  <ItemGroup>
+    <None Include="Fixtures\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

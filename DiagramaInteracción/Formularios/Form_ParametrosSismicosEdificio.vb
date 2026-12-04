@@ -108,6 +108,20 @@ Public Class Form_ParametrosSismicosEdificio
         Dim c As New List(Of Control)
         Dim y = 10
 
+        ' --- Importación opcional ---
+        Dim btnImportar As New Button With {.Text = "Importar desde ETABS (JSON)…",
+                                             .Location = New Point(0, y), .Size = New Size(230, 30),
+                                             .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand,
+                                             .Font = New Font("Segoe UI Semibold", 9, FontStyle.Bold),
+                                             .BackColor = Color.FromArgb(230, 238, 245)}
+        AddHandler btnImportar.Click, AddressOf ImportarJSON_Click
+        c.Add(btnImportar)
+        c.Add(New Label With {.Text = "Carga un *.nsr10.arco.json del plugin NSR-10 para ETABS.",
+                               .Location = New Point(240, y + 7), .AutoSize = True,
+                               .ForeColor = Color.FromArgb(120, 120, 120),
+                               .Font = New Font("Segoe UI", 8, FontStyle.Italic)})
+        y += 42
+
         ' --- Amenaza sísmica ---
         c.Add(SubtituloGrupo("Amenaza sísmica (NSR-10 A.2)", y)) : y += 28
         c.Add(Etiqueta("Zona amenaza sísmica (ZAS)", 0, y))
@@ -448,6 +462,57 @@ Public Class Form_ParametrosSismicosEdificio
         _lblEstado.Text = "Guardado."
         Me.DialogResult = DialogResult.OK
         Me.Close()
+    End Sub
+
+    ' =========================================================================
+    '  Importar desde plugin NSR-10 para ETABS (JSON)
+    ' =========================================================================
+    Private Sub ImportarJSON_Click(sender As Object, e As EventArgs)
+        If _proyecto?.ParametrosSismicos Is Nothing Then Return
+
+        Using dlg As New OpenFileDialog() With {
+            .Title = "Importar parámetros sísmicos desde ETABS",
+            .Filter = "JSON NSR-10 (*.nsr10.arco.json)|*.nsr10.arco.json|Archivos JSON (*.json)|*.json",
+            .CheckFileExists = True
+        }
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+
+            Dim dto As ParametrosSismicosImportDTO
+            Try
+                dto = ParametrosSismicosImportService.Leer(dlg.FileName)
+            Catch ex As Exception
+                Logger.Error(ex, "Form_ParametrosSismicosEdificio.ImportarJSON", dlg.FileName)
+                MessageBox.Show("No se pudo leer el archivo:" & Environment.NewLine & ex.Message,
+                                 "Importación cancelada", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End Try
+
+            Dim sobrescribir As Boolean = True
+            If ParametrosSismicosImportService.TieneDatosPrevios(_proyecto.ParametrosSismicos) Then
+                Dim r = MessageBox.Show(
+                    "Este proyecto ya tiene parámetros sísmicos cargados." & Environment.NewLine & Environment.NewLine &
+                    "¿Desea sobrescribir TODOS los campos?" & Environment.NewLine &
+                    "Sí = reemplaza todo con el archivo." & Environment.NewLine &
+                    "No = llena solo los campos que estén vacíos.",
+                    "Parámetros sísmicos existentes", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question)
+                Select Case r
+                    Case DialogResult.Yes : sobrescribir = True
+                    Case DialogResult.No : sobrescribir = False
+                    Case Else : Return   ' Cancel o cerrar
+                End Select
+            End If
+
+            Dim n = ParametrosSismicosImportService.Aplicar(_proyecto.ParametrosSismicos, _proyecto.Info, dto, sobrescribir)
+            Logger.Info("Form_ParametrosSismicosEdificio.ImportarJSON",
+                         $"Fuente: {dlg.FileName} · {n} campos aplicados · sobrescribirTodo={sobrescribir}")
+
+            ' Refrescar los controles (Ta / CuTa / R / I se recalculan solos al tocar los campos).
+            PrellenarDesdeProyecto()
+
+            Dim origen = ParametrosSismicosImportService.DescribirOrigen(dto)
+            MessageBox.Show($"Importados {n} campos desde {origen}.",
+                             "Importación completada", MessageBoxButtons.OK, MessageBoxIcon.Information)
+        End Using
     End Sub
 
 End Class

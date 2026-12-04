@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "1.0",
+  "origen": {
+    "plugin": "NSR10Etabs",
+    "pluginVersion": "0.8.0",
+    "modeloEtabs": "Ruta\\Edificio.EDB",
+    "fechaExport": "2026-12-04T15:30:00"
+  },
+  "localizacion": {
+    "municipio": "Medellín",
+    "codigoDane": "05001",
+    "zonaAmenaza": "INTERMEDIA"
+  },
+  "zonificacion": {
+    "Aa": 0.15,
+    "Av": 0.20,
+    "Fa": 1.50,
+    "Fv": 2.00,
+    "tipoSuelo": "D",
+    "coefI": 1.00,
+    "grupoUso": "I"
+  },
+  "sistema": {
+    "nde": "DMO",
+    "descripcion": "Muros estructurales de concreto reforzado",
+    "R0": 5.0,
+    "phiA": 1.0,
+    "phiP": 0.9,
+    "phiR": 1.0,
+    "R": 4.5
+  },
+  "altura": {
+    "H": 61.62,
+    "unidad": "m",
+    "fuente": "max(Z) - min(Z) de pisos"
+  },
+  "periodoAproximado": {
+    "Ct": 0.049,
+    "alpha": 0.75,
+    "Ta": 1.07767,
+    "Cu": 1.27,
+    "CuTa": 1.36865
+  },
+  "periodosAnaliticos": {
+    "T_el_X": 1.42,
+    "T_el_Y": 1.38,
+    "T_cr_X": 1.85,
+    "T_cr_Y": 1.79,
+    "fuenteElastico": "Modal del modelo sin fisurar",
+    "fuenteAgrietado": "Modal con modificadores C.8.6"
+  }
+}

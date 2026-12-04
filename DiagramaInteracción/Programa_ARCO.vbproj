@@ -202,6 +202,7 @@
     <Reference Include="Microsoft.VisualStudio.OLE.Interop, Version=7.1.40304.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" />
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
+    <Reference Include="System.Runtime.Serialization" />
     <Reference Include="WindowsFormsIntegration" />
     <Reference Include="RBush, Version=4.0.0.0, Culture=neutral, PublicKeyToken=c77e27b81f4d0187, processorArchitecture=MSIL">
       <HintPath>..\packages\RBush.Signed.4.0.0\lib\net47\RBush.dll</HintPath>
@@ -613,6 +614,7 @@
     <Compile Include="Formularios\03_Losas\LosaService.vb" />
     <Compile Include="Funciones\ZapataService.vb" />
     <Compile Include="Funciones\GeometriaPlantasService.vb" />
+    <Compile Include="Funciones\ParametrosSismicosImport.vb" />
     <Compile Include="Formularios\Form_Planta_Zapatas.vb">
       <SubType>Form</SubType>
     </Compile>

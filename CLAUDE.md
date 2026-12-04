@@ -293,6 +293,17 @@ viene horneado en la plantilla y se reemplaza al vuelo en `InformeEstadoMurosSer
   texto de "Densidad de muros" (`InformeEstadoMurosRedaccion.Densidad`) ahora muestra en la columna
   Resultado `X = x,xx % (IM = y,yyy %)`.
 
+### Importador JSON (desde 2026-12-04) — plugin NSR-10 para ETABS
+`ParametrosSismicosImportService.Leer(path)` parsea `*.nsr10.arco.json` (schemaVersion 1.0) con
+**`DataContractJsonSerializer`** del GAC (no agrega paquetes). Decidido porque el facade net462 de
+`System.Text.Json` no exponía sus tipos al compilador de VB en el pre-pass de WPF: `JsonSerializerOptions`
+no se veía (BC30002). DTOs decorados con `<DataContract>` + `<DataMember(Name:="…")>` preservando las
+claves camelCase del plugin. `FechaExport` queda como `String` (el serializer solo entiende el formato
+`/Date(…)/` de Microsoft) y `FechaExportParsed` hace `DateTime.TryParse` con InvariantCulture.
+`Aplicar(ps, info, dto, sobrescribirTodo)` emparejado con el checkbox Sí/No/Cancelar del diálogo:
+`sobrescribirTodo = False` llena solo los campos que estén en 0 (preserva lo capturado a mano). Enums
+`[Enum].Parse(..., ignoreCase:=True)`. Fixture + 5 tests en `ARCO.Tests/Fixtures/edificio_demo.nsr10.arco.json`.
+
 ### Parámetros Sísmicos del Edificio (desde 2026-12-04)
 `cParametrosSismicos` expandido con zonificación (Aa, Av, Fa, Fv, I), sistema (R₀, φa/p/r → derivado `R`),
 altura `H`, periodo aproximado (Ct, α, Cu → derivados `Ta`, `CuTa`, `TDiseno(dir)`) y **periodos
