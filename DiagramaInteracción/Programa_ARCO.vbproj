@@ -694,6 +694,9 @@
       <DependentUpon>Form_00_PaginaPrincipal.vb</DependentUpon>
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Formularios\Form_ParametrosSismicosEdificio.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Formularios\01_Pilas\Form_01_00_PagInfoPilas.Designer.vb">
       <DependentUpon>Form_01_00_PagInfoPilas.vb</DependentUpon>
     </Compile>

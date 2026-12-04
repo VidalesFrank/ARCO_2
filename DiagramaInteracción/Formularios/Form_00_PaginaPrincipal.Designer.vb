@@ -48,6 +48,7 @@ Partial Class Form_00_PaginaPrincipal
         Me.SalirToolStripMenuItem = New System.Windows.Forms.ToolStripMenuItem()
         Me.DefinirToolStripMenuItem = New System.Windows.Forms.ToolStripMenuItem()
         Me.InformaciónGeneralToolStripMenuItem = New System.Windows.Forms.ToolStripMenuItem()
+        Me.ParametrosSismicosToolStripMenuItem = New System.Windows.Forms.ToolStripMenuItem()
         Me.MaterialesToolStripMenuItem = New System.Windows.Forms.ToolStripMenuItem()
         Me.OpcionesToolStripMenuItem = New System.Windows.Forms.ToolStripMenuItem()
         Me.RefuerzoToolStripMenuItem = New System.Windows.Forms.ToolStripMenuItem()
@@ -314,7 +315,7 @@ Partial Class Form_00_PaginaPrincipal
         '
         'DefinirToolStripMenuItem
         '
-        Me.DefinirToolStripMenuItem.DropDownItems.AddRange(New System.Windows.Forms.ToolStripItem() {Me.InformaciónGeneralToolStripMenuItem, Me.MaterialesToolStripMenuItem})
+        Me.DefinirToolStripMenuItem.DropDownItems.AddRange(New System.Windows.Forms.ToolStripItem() {Me.InformaciónGeneralToolStripMenuItem, Me.ParametrosSismicosToolStripMenuItem, Me.MaterialesToolStripMenuItem})
         Me.DefinirToolStripMenuItem.Font = New System.Drawing.Font("Segoe UI", 9.75!, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, CType(0, Byte))
         Me.DefinirToolStripMenuItem.ForeColor = System.Drawing.Color.White
         Me.DefinirToolStripMenuItem.Name = "DefinirToolStripMenuItem"
@@ -329,6 +330,14 @@ Partial Class Form_00_PaginaPrincipal
         Me.InformaciónGeneralToolStripMenuItem.Size = New System.Drawing.Size(250, 28)
         Me.InformaciónGeneralToolStripMenuItem.Text = "Información General"
         Me.InformaciónGeneralToolStripMenuItem.Visible = False
+        '
+        'ParametrosSismicosToolStripMenuItem
+        '
+        Me.ParametrosSismicosToolStripMenuItem.BackColor = System.Drawing.Color.FromArgb(CType(CType(87, Byte), Integer), CType(CType(87, Byte), Integer), CType(CType(87, Byte), Integer))
+        Me.ParametrosSismicosToolStripMenuItem.ForeColor = System.Drawing.Color.White
+        Me.ParametrosSismicosToolStripMenuItem.Name = "ParametrosSismicosToolStripMenuItem"
+        Me.ParametrosSismicosToolStripMenuItem.Size = New System.Drawing.Size(250, 28)
+        Me.ParametrosSismicosToolStripMenuItem.Text = "Parámetros Sísmicos del Edificio…"
         '
         'MaterialesToolStripMenuItem
         '
@@ -972,6 +981,7 @@ Partial Class Form_00_PaginaPrincipal
     Friend WithEvents OpcionesToolStripMenuItem As ToolStripMenuItem
     Friend WithEvents RefuerzoToolStripMenuItem As ToolStripMenuItem
     Friend WithEvents InformaciónGeneralToolStripMenuItem As ToolStripMenuItem
+    Friend WithEvents ParametrosSismicosToolStripMenuItem As ToolStripMenuItem
     Friend WithEvents Imag_Col As PictureBox
     Friend WithEvents Boton_Pilas As Button
     Friend WithEvents Imag_Pilas As PictureBox

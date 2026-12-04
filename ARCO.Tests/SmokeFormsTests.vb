@@ -62,6 +62,7 @@ Public Class SmokeFormsTests
             "ARCO.Form_Reporte_Revision",
             "ARCO.Form_Reporte_Proyecto_Completo",
             "ARCO.Form_InformeEstadoMuros",
+            "ARCO.Form_ParametrosSismicosEdificio",
             "ARCO.Form_Informe_Tecnico"
         }
 

@@ -15,6 +15,11 @@ Public Class Form_00_PaginaPrincipal
         SeccionR.WindowState = FormWindowState.Maximized
         Form_01_PagPilas.Hide()
     End Sub
+
+    Private Sub ParametrosSismicosToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles ParametrosSismicosToolStripMenuItem.Click
+        Form_ParametrosSismicosEdificio.Mostrar(proyecto)
+    End Sub
+
     Private Sub MaterialesToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles MaterialesToolStripMenuItem.Click
         PagMateriales.Ec.Text = Math.Round(4700 * Math.Sqrt(Convert.ToDouble(PagMateriales.Fc.Text)), 3)
         PagMateriales.Show()
