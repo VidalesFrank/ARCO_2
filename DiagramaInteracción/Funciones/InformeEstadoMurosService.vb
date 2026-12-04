@@ -223,7 +223,7 @@ Public Class InformeEstadoMurosService
                                      d As DatosInformeEstado) As Dictionary(Of String, Byte())
         Dim im As New Dictionary(Of String, Byte())(StringComparer.OrdinalIgnoreCase)
         im("Figura_Proyecto") = BytesDeImagen(op.ImagenProyecto)
-        im("Grafico_Derivas") = Grafico(Function() InformeEstadoMurosGraficos.Derivas(d), "Derivas")
+        im("Grafico_Derivas") = Grafico(Function() InformeEstadoMurosGraficos.Derivas(d, proyecto?.ParametrosSismicos), "Derivas")
         im("Grafico_ALR_Muros") = Grafico(Function() InformeEstadoMurosGraficos.ALRMuros(d), "ALRMuros")
         im("Grafico_EspesorMurosAltura") = Grafico(Function() InformeEstadoMurosGraficos.EspesorAltura(d), "EspesorAltura")
         im("Grafico_PorcentajeMurosEspesor") = Grafico(Function() InformeEstadoMurosGraficos.EspesoresPorcentaje(d), "EspesoresPct")

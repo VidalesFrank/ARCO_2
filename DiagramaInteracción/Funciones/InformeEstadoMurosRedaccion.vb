@@ -362,7 +362,11 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
             Return s
         End If
         s.Verificacion = VerificacionInforme.Informativo
-        s.Resultado = $"X = {Pct(d.DensidadX)} · Y = {Pct(d.DensidadY)}"
+        If d.NPisos > 0 Then
+            s.Resultado = $"X = {Pct(d.DensidadX)} (IM = {Pct(d.IMX, 3)}) · Y = {Pct(d.DensidadY)} (IM = {Pct(d.IMY, 3)})"
+        Else
+            s.Resultado = $"X = {Pct(d.DensidadX)} · Y = {Pct(d.DensidadY)}"
+        End If
         Dim txt = $"El proyecto presenta una densidad de muros (área de muros sobre área en planta típica de {N(d.AreaPlanta, 1)} m²) " &
                   $"de {Pct(d.DensidadX)} en la dirección X y {Pct(d.DensidadY)} en la dirección Y"
         If d.NPisos > 0 Then

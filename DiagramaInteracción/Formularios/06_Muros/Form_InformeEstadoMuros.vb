@@ -46,6 +46,8 @@ Public Class Form_InformeEstadoMuros
     Private _gridDerivas As DataGridView
     Private _picDerivas As PictureBox
     Private _lblFuenteDerivas As Label
+    Private _chkIncluirElastica As CheckBox
+    Private _chkIncluirAgrietada As CheckBox
     Private _cargandoDerivas As Boolean
     Private _textoDerivasArco As String = ""
 
@@ -246,16 +248,24 @@ Public Class Form_InformeEstadoMuros
 
     Private Function ConstruirTabDerivas() As TabPage
         Dim tab As New TabPage("Derivas") With {.BackColor = Color.White}
-        Dim arriba As New Panel With {.Dock = DockStyle.Top, .Height = 70, .Padding = New Padding(12, 8, 12, 4)}
+        Dim arriba As New Panel With {.Dock = DockStyle.Top, .Height = 102, .Padding = New Padding(12, 8, 12, 4)}
         _lblFuenteDerivas = New Label With {.Location = New Point(12, 8), .AutoSize = False, .Width = 700, .Height = 34,
                                             .Font = New Font("Segoe UI", 9)}
         Dim btnEtabs As New Button With {.Text = "Restablecer desde ETABS", .Location = New Point(12, 40), .Width = 180, .Height = 26,
                                          .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
         AddHandler btnEtabs.Click, Sub(s2, e2) RestablecerDerivas()
-        Dim nota As New Label With {.Text = "Derivas en %. Fisuradas sin el factor 0,7 (el reporte lo aplica). Celda vacía = sin dato.",
+        Dim nota As New Label With {.Text = "Derivas en %. Valores crudos (el reporte muestra el límite 1 % elástico y 1/0,7 ≈ 1,43 % agrietado). Celda vacía = sin dato.",
                                     .Location = New Point(205, 45), .AutoSize = True, .ForeColor = Color.FromArgb(120, 120, 120),
                                     .Font = New Font("Segoe UI", 8, FontStyle.Italic)}
-        arriba.Controls.AddRange({_lblFuenteDerivas, btnEtabs, nota})
+        _chkIncluirElastica = New CheckBox With {.Text = "Incluir modelo elástico (límite 1 %)",
+                                                   .Location = New Point(12, 72), .AutoSize = True, .Checked = True,
+                                                   .Font = New Font("Segoe UI", 9)}
+        _chkIncluirAgrietada = New CheckBox With {.Text = "Incluir modelo agrietado (límite 1/0,7 ≈ 1,43 %)",
+                                                    .Location = New Point(280, 72), .AutoSize = True, .Checked = True,
+                                                    .Font = New Font("Segoe UI", 9)}
+        AddHandler _chkIncluirElastica.CheckedChanged, Sub(s2, e2) PersistirFlagsDerivas()
+        AddHandler _chkIncluirAgrietada.CheckedChanged, Sub(s2, e2) PersistirFlagsDerivas()
+        arriba.Controls.AddRange({_lblFuenteDerivas, btnEtabs, nota, _chkIncluirElastica, _chkIncluirAgrietada})
 
         Dim split As New SplitContainer With {.Dock = DockStyle.Fill, .Orientation = Orientation.Vertical}
         _gridDerivas = New DataGridView With {
@@ -290,6 +300,29 @@ Public Class Form_InformeEstadoMuros
             _perfil = PerfilDerivasInforme.DesdeDatos(_datos)
         End If
         MostrarPerfil()
+        CargarFlagsDerivas()
+    End Sub
+
+    ''' <summary>Vuelca las flags IncluirDerivaElastica/Agrietada de cParametrosSismicos
+    ''' a los checkboxes, protegiéndose de disparar PersistirFlagsDerivas durante la carga.</summary>
+    Private Sub CargarFlagsDerivas()
+        _cargandoDerivas = True
+        Try
+            Dim ps = _proyecto?.ParametrosSismicos
+            _chkIncluirElastica.Checked = If(ps Is Nothing, True, ps.IncluirDerivaElastica)
+            _chkIncluirAgrietada.Checked = If(ps Is Nothing, True, ps.IncluirDerivaAgrietada)
+        Finally
+            _cargandoDerivas = False
+        End Try
+    End Sub
+
+    Private Sub PersistirFlagsDerivas()
+        If _cargandoDerivas Then Return
+        Dim ps = _proyecto?.ParametrosSismicos
+        If ps Is Nothing Then Return
+        ps.IncluirDerivaElastica = _chkIncluirElastica.Checked
+        ps.IncluirDerivaAgrietada = _chkIncluirAgrietada.Checked
+        DibujarPerfil()
     End Sub
 
     Private Sub RestablecerDerivas()
@@ -327,7 +360,7 @@ Public Class Form_InformeEstadoMuros
     Private Sub DibujarPerfil()
         Dim img As Byte() = Nothing
         Try
-            img = InformeEstadoMurosGraficos.Derivas(_datos)
+            img = InformeEstadoMurosGraficos.Derivas(_datos, _proyecto?.ParametrosSismicos)
         Catch ex As Exception
             Logger.Error(ex, "Form_InformeEstadoMuros.DibujarPerfil")
         End Try

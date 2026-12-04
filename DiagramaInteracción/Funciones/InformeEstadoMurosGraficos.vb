@@ -242,78 +242,194 @@ Public NotInheritable Class InformeEstadoMurosGraficos
     '  DERIVAS (celda del análisis conceptual)
     ' ═════════════════════════════════════════════════════════════════════════
     ''' <summary>
-    ''' Perfil de derivas X/Y (y fisuradas × 0.7 si hay) con el eje vertical rotulado por PISO,
-    ''' la máxima de cada dirección marcada con su valor y el límite de la NSR-10. Nothing sin datos.
+    ''' Umbrales empíricos del índice de rigidez H/Tcr (confirmados por el ingeniero 2026-12-04):
+    ''' flexible ≤ 20, rígido ≥ 40. Entre ambos es zona de transición.
+    Public Const RIGIDEZ_FLEXIBLE As Double = 20
+    Public Const RIGIDEZ_RIGIDO As Double = 40
+    Public Const DERIVA_LIMITE_ELASTICA As Double = 0.01     ' NSR-10 A.6.4.1 (1 %).
+    Public Const DERIVA_LIMITE_AGRIETADA As Double = 0.01 / InformeEstadoMurosRedaccion.FACTOR_FISURADO
+
+    ''' <summary>
+    ''' Imagen compuesta del análisis conceptual de rigidez y desplazamientos:
+    '''  — Panel superior (opcional): Índice de rigidez H/Tcr vs sDR_max. Solo si hay T_cr y altura.
+    '''  — Panel inferior: perfiles de deriva por dirección, con las series y los límites que
+    '''    correspondan a los modelos marcados (elástico = 1 %, agrietado = 1/0.7 ≈ 1.43 %).
+    ''' Nothing si no hay nada que dibujar. <paramref name="ps"/> = Nothing conserva el
+    ''' comportamiento previo (ambos perfiles, sin índice de rigidez).
     ''' </summary>
-    Public Shared Function Derivas(d As DatosInformeEstado) As Byte()
-        If d.DerivasX.Count = 0 AndAlso d.DerivasY.Count = 0 Then Return Nothing
-        Using c = NuevoChart(ANCHO_CELDA_CM, 9.5)
-            Dim a = c.ChartAreas(0)
-            Dim maxV As Double = 0
-            Dim agregar = Sub(nombre As String, l As List(Of DerivaInforme), factor As Double, col As Color, guiones As Boolean, marcarMax As Boolean)
-                              If l.Count = 0 Then Return
-                              Dim s As New Series(nombre) With {.ChartType = SeriesChartType.Line, .Color = col, .BorderWidth = Trazo(1.6F),
-                                                                .MarkerStyle = If(guiones, MarkerStyle.None, MarkerStyle.Circle),
-                                                                .MarkerSize = Trazo(3.5F), .MarkerColor = col,
-                                                                .BorderDashStyle = If(guiones, ChartDashStyle.Dash, ChartDashStyle.Solid)}
-                              Dim orden = l.OrderBy(Function(p) p.Z).ToList()
-                              Dim iMax = orden.IndexOf(orden.OrderByDescending(Function(p) p.Deriva).First())
-                              For i = 0 To orden.Count - 1
-                                  Dim v = orden(i).Deriva * factor * 100
-                                  Dim pt = s.Points(s.Points.AddXY(v, orden(i).Z))
-                                  maxV = Math.Max(maxV, v)
-                                  If marcarMax AndAlso i = iMax Then
-                                      ' El valor va en la leyenda: con X e Y máximas en el mismo piso los rótulos se enciman.
-                                      s.Name = $"{nombre}: máx. {InformeEstadoMurosRedaccion.N(v)} % ({orden(i).Piso})"
-                                      pt.MarkerSize = Trazo(6)
-                                      pt.MarkerBorderColor = Color.White
-                                      pt.MarkerBorderWidth = Trazo(1)
-                                  End If
-                              Next
-                              c.Series.Add(s)
-                          End Sub
-            agregar("Deriva X", d.DerivasX, 1, ColX, False, True)
-            agregar("Deriva Y", d.DerivasY, 1, ColY, False, True)
-            Dim fis = InformeEstadoMurosRedaccion.N(InformeEstadoMurosRedaccion.FACTOR_FISURADO, 1)
-            agregar($"X fisurada × {fis}", d.DerivasCrX, InformeEstadoMurosRedaccion.FACTOR_FISURADO, ColX, True, False)
-            agregar($"Y fisurada × {fis}", d.DerivasCrY, InformeEstadoMurosRedaccion.FACTOR_FISURADO, ColY, True, False)
+    Public Shared Function Derivas(d As DatosInformeEstado, Optional ps As cParametrosSismicos = Nothing) As Byte()
+        Dim incE As Boolean = True, incA As Boolean = True
+        Dim tcrX As Single = 0, tcrY As Single = 0, h As Single = 0
+        If ps IsNot Nothing Then
+            incE = ps.IncluirDerivaElastica
+            incA = ps.IncluirDerivaAgrietada
+            tcrX = ps.T_cr_X : tcrY = ps.T_cr_Y : h = ps.H
+        End If
+        Dim hayE = incE AndAlso (d.DerivasX.Count > 0 OrElse d.DerivasY.Count > 0)
+        Dim hayA = incA AndAlso (d.DerivasCrX.Count > 0 OrElse d.DerivasCrY.Count > 0)
+        If Not hayE AndAlso Not hayA Then Return Nothing
+        Dim hayRigidez = h > 0 AndAlso (tcrX > 0 OrElse tcrY > 0)
 
-            Dim lim = InformeEstadoMurosRedaccion.DerivaLimite * 100
-            a.AxisX.Title = "Deriva (%)"
-            Dim paso = If(Math.Max(maxV, lim) <= 1.6, 0.2, 0.5)
-            a.AxisX.Minimum = 0
-            a.AxisX.Interval = paso
-            a.AxisX.Maximum = Math.Ceiling(Math.Max(maxV, lim) * 1.18 / paso) * paso
-            a.AxisX.LabelStyle.Format = "0.0"
-            a.AxisX.MajorGrid.LineDashStyle = ChartDashStyle.Dot
-
-            ' Eje vertical por piso: un rótulo cada k pisos (siempre el último), en su cota.
-            Dim puntos = {d.DerivasX, d.DerivasY, d.DerivasCrX, d.DerivasCrY}.SelectMany(Function(l) l).
-                         GroupBy(Function(p) p.Piso).Select(Function(gp) gp.OrderByDescending(Function(p) p.Z).First()).
-                         OrderBy(Function(p) p.Z).ToList()
-            Dim zMax = puntos.Max(Function(p) p.Z)
-            a.AxisY.Minimum = 0
-            a.AxisY.Maximum = zMax * 1.04
-            a.AxisY.Title = "Piso"
-            a.AxisY.MajorGrid.Enabled = False
-            a.AxisY.MajorTickMark.Enabled = False
-            Dim k = Math.Max(1, CInt(Math.Ceiling(puntos.Count / 14.0)))
-            Dim tolerancia = zMax * 0.012
-            For i = puntos.Count - 1 To 0 Step -1
-                If (puntos.Count - 1 - i) Mod k <> 0 Then Continue For
-                Dim z = puntos(i).Z
-                a.AxisY.CustomLabels.Add(New CustomLabel(z - tolerancia, z + tolerancia, puntos(i).Piso, 0, LabelMarkStyle.None, GridTickTypes.Gridline))
-            Next
-            a.AxisY.MajorGrid.Enabled = True
-            a.AxisY.MajorGrid.LineColor = ColRejilla
-
-            Dim sl As New Series($"Límite NSR-10 ({InformeEstadoMurosRedaccion.N(lim, 1)} %)") With {
-                .ChartType = SeriesChartType.Line, .Color = ColLimite, .BorderWidth = Trazo(1.4F), .BorderDashStyle = ChartDashStyle.Dash}
-            sl.Points.AddXY(lim, 0) : sl.Points.AddXY(lim, a.AxisY.Maximum)
-            c.Series.Add(sl)
+        Using c = NuevoChart(ANCHO_CELDA_CM, If(hayRigidez, 10.5, 9.5))
+            Dim aDer = c.ChartAreas(0)
+            aDer.Name = "Derivas"
+            If hayRigidez Then
+                Dim aRig As New ChartArea("Rigidez")
+                EstilarArea(aRig)
+                ' Posiciones relativas en %; dejamos espacio para la leyenda inferior.
+                aRig.Position = New ElementPosition(3, 2, 94, 28)
+                aDer.Position = New ElementPosition(3, 34, 94, 56)
+                c.ChartAreas.Add(aRig)
+                DibujarIndiceRigidez(c, aRig, d, tcrX, tcrY, h)
+            End If
+            DibujarPerfilesDeDeriva(c, aDer, d, hayE, hayA)
             Return Png(c)
         End Using
     End Function
+
+    ''' <summary>Panel "Índice de rigidez": x = H/Tcr, y = sDR_max (%). Un marcador por dirección
+    ''' con T_cr disponible. Líneas de referencia en 20 (flexible) y 40 (rígido) con etiquetas.</summary>
+    Private Shared Sub DibujarIndiceRigidez(c As Chart, a As ChartArea, d As DatosInformeEstado,
+                                             tcrX As Single, tcrY As Single, h As Single)
+        a.AxisX.Title = "H / T_cr"
+        a.AxisY.Title = "sDR máx (%)"
+        a.AxisX.LabelStyle.Format = "0"
+        a.AxisY.LabelStyle.Format = "0.00"
+        Dim serieX As New Series("Dirección X (rigidez)") With {.ChartType = SeriesChartType.Point,
+                                                                .MarkerStyle = MarkerStyle.Circle, .MarkerSize = Trazo(8),
+                                                                .Color = ColX, .MarkerColor = ColX,
+                                                                .MarkerBorderColor = Color.White, .MarkerBorderWidth = Trazo(1)}
+        Dim serieY As New Series("Dirección Y (rigidez)") With {.ChartType = SeriesChartType.Point,
+                                                                .MarkerStyle = MarkerStyle.Square, .MarkerSize = Trazo(8),
+                                                                .Color = ColY, .MarkerColor = ColY,
+                                                                .MarkerBorderColor = Color.White, .MarkerBorderWidth = Trazo(1)}
+        Dim maxX As Double = 50, maxY As Double = 0.5
+        Dim agregarPunto = Sub(serie As Series, tcr As Single, sdr As Double)
+                               If tcr <= 0 Then Return
+                               Dim ratio = h / tcr
+                               serie.Points.AddXY(ratio, sdr * 100)
+                               maxX = Math.Max(maxX, ratio)
+                               maxY = Math.Max(maxY, sdr * 100)
+                               serie.Name = $"{serie.Name.Replace(" (rigidez)", "")}: H/Tcr = {InformeEstadoMurosRedaccion.N(ratio, 1)}, sDR = {InformeEstadoMurosRedaccion.N(sdr * 100)} %"
+                           End Sub
+        agregarPunto(serieX, tcrX, SDRMax(d.DerivasX, d.DerivasCrX))
+        agregarPunto(serieY, tcrY, SDRMax(d.DerivasY, d.DerivasCrY))
+        If serieX.Points.Count > 0 Then
+            serieX.ChartArea = a.Name : c.Series.Add(serieX)
+        End If
+        If serieY.Points.Count > 0 Then
+            serieY.ChartArea = a.Name : c.Series.Add(serieY)
+        End If
+
+        a.AxisX.Minimum = 0
+        a.AxisX.Maximum = Math.Max(RIGIDEZ_RIGIDO + 10, Math.Ceiling(maxX * 1.12 / 10) * 10)
+        a.AxisX.Interval = 10
+        a.AxisY.Minimum = 0
+        a.AxisY.Maximum = Math.Max(0.5, Math.Ceiling(maxY * 1.3 * 10) / 10)
+        a.AxisY.Interval = If(a.AxisY.Maximum <= 1.0, 0.2, 0.5)
+        a.AxisX.MajorGrid.LineDashStyle = ChartDashStyle.Dot
+
+        LineaVertical(c, a, RIGIDEZ_FLEXIBLE, $"Flexible (H/Tcr = {RIGIDEZ_FLEXIBLE:0})", ColLimite)
+        LineaVertical(c, a, RIGIDEZ_RIGIDO, $"Rígido (H/Tcr = {RIGIDEZ_RIGIDO:0})", Color.FromArgb(50, 110, 70))
+    End Sub
+
+    Private Shared Sub LineaVertical(c As Chart, a As ChartArea, x As Double, nombre As String, col As Color)
+        Dim s As New Series(nombre) With {.ChartType = SeriesChartType.Line, .Color = col,
+                                           .BorderWidth = Trazo(1.2F), .BorderDashStyle = ChartDashStyle.Dash,
+                                           .ChartArea = a.Name}
+        s.Points.AddXY(x, a.AxisY.Minimum) : s.Points.AddXY(x, a.AxisY.Maximum)
+        c.Series.Add(s)
+    End Sub
+
+    ''' <summary>sDR max de la dirección: max elástica si hay; si no, max agrietada × 0.7.</summary>
+    Private Shared Function SDRMax(elast As List(Of DerivaInforme), agr As List(Of DerivaInforme)) As Double
+        If elast IsNot Nothing AndAlso elast.Count > 0 Then
+            Return elast.Max(Function(p) p.Deriva)
+        End If
+        If agr IsNot Nothing AndAlso agr.Count > 0 Then
+            Return agr.Max(Function(p) p.Deriva) * InformeEstadoMurosRedaccion.FACTOR_FISURADO
+        End If
+        Return 0
+    End Function
+
+    Private Shared Sub DibujarPerfilesDeDeriva(c As Chart, a As ChartArea, d As DatosInformeEstado,
+                                                 incE As Boolean, incA As Boolean)
+        Dim maxV As Double = 0
+        Dim agregar = Sub(nombre As String, l As List(Of DerivaInforme), col As Color, guiones As Boolean)
+                          If l.Count = 0 Then Return
+                          Dim s As New Series(nombre) With {.ChartType = SeriesChartType.Line, .Color = col,
+                                                            .BorderWidth = Trazo(1.6F),
+                                                            .MarkerStyle = If(guiones, MarkerStyle.Triangle, MarkerStyle.Circle),
+                                                            .MarkerSize = Trazo(3.5F), .MarkerColor = col,
+                                                            .BorderDashStyle = If(guiones, ChartDashStyle.Dash, ChartDashStyle.Solid),
+                                                            .ChartArea = a.Name}
+                          Dim orden = l.OrderBy(Function(p) p.Z).ToList()
+                          Dim iMax = orden.IndexOf(orden.OrderByDescending(Function(p) p.Deriva).First())
+                          For i = 0 To orden.Count - 1
+                              Dim v = orden(i).Deriva * 100
+                              Dim pt = s.Points(s.Points.AddXY(v, orden(i).Z))
+                              maxV = Math.Max(maxV, v)
+                              If i = iMax Then
+                                  s.Name = $"{nombre}: máx. {InformeEstadoMurosRedaccion.N(v)} % ({orden(i).Piso})"
+                                  pt.MarkerSize = Trazo(6)
+                                  pt.MarkerBorderColor = Color.White
+                                  pt.MarkerBorderWidth = Trazo(1)
+                              End If
+                          Next
+                          c.Series.Add(s)
+                      End Sub
+        If incE Then
+            agregar("Modelo elástico X", d.DerivasX, ColX, False)
+            agregar("Modelo elástico Y", d.DerivasY, ColY, False)
+        End If
+        If incA Then
+            agregar("Modelo agrietado X", d.DerivasCrX, ColX, True)
+            agregar("Modelo agrietado Y", d.DerivasCrY, ColY, True)
+        End If
+
+        Dim limE = DERIVA_LIMITE_ELASTICA * 100
+        Dim limA = DERIVA_LIMITE_AGRIETADA * 100
+        Dim limMax = If(incA, limA, limE)
+        a.AxisX.Title = "Deriva (%)"
+        Dim paso = If(Math.Max(maxV, limMax) <= 1.6, 0.2, 0.5)
+        a.AxisX.Minimum = 0
+        a.AxisX.Interval = paso
+        a.AxisX.Maximum = Math.Ceiling(Math.Max(maxV, limMax) * 1.18 / paso) * paso
+        a.AxisX.LabelStyle.Format = "0.0"
+        a.AxisX.MajorGrid.LineDashStyle = ChartDashStyle.Dot
+
+        ' Eje vertical por piso: un rótulo cada k pisos (siempre el último), en su cota.
+        Dim puntos = {d.DerivasX, d.DerivasY, d.DerivasCrX, d.DerivasCrY}.SelectMany(Function(l) l).
+                     GroupBy(Function(p) p.Piso).Select(Function(gp) gp.OrderByDescending(Function(p) p.Z).First()).
+                     OrderBy(Function(p) p.Z).ToList()
+        If puntos.Count = 0 Then Return
+        Dim zMax = puntos.Max(Function(p) p.Z)
+        a.AxisY.Minimum = 0
+        a.AxisY.Maximum = zMax * 1.04
+        a.AxisY.Title = "Piso"
+        a.AxisY.MajorGrid.Enabled = False
+        a.AxisY.MajorTickMark.Enabled = False
+        Dim k = Math.Max(1, CInt(Math.Ceiling(puntos.Count / 14.0)))
+        Dim tolerancia = zMax * 0.012
+        For i = puntos.Count - 1 To 0 Step -1
+            If (puntos.Count - 1 - i) Mod k <> 0 Then Continue For
+            Dim z = puntos(i).Z
+            a.AxisY.CustomLabels.Add(New CustomLabel(z - tolerancia, z + tolerancia, puntos(i).Piso, 0, LabelMarkStyle.None, GridTickTypes.Gridline))
+        Next
+        a.AxisY.MajorGrid.Enabled = True
+        a.AxisY.MajorGrid.LineColor = ColRejilla
+
+        If incE Then AgregarLimite(c, a, limE, $"Límite elástico ({InformeEstadoMurosRedaccion.N(limE, 1)} %)", ColLimite)
+        If incA Then AgregarLimite(c, a, limA, $"Límite agrietado ({InformeEstadoMurosRedaccion.N(limA, 2)} %)", Color.FromArgb(50, 110, 70))
+    End Sub
+
+    Private Shared Sub AgregarLimite(c As Chart, a As ChartArea, x As Double, nombre As String, col As Color)
+        Dim s As New Series(nombre) With {.ChartType = SeriesChartType.Line, .Color = col,
+                                           .BorderWidth = Trazo(1.4F), .BorderDashStyle = ChartDashStyle.Dash,
+                                           .ChartArea = a.Name}
+        s.Points.AddXY(x, 0) : s.Points.AddXY(x, a.AxisY.Maximum)
+        c.Series.Add(s)
+    End Sub
 
     ' ═════════════════════════════════════════════════════════════════════════
     '  ALR

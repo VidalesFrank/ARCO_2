@@ -284,6 +284,25 @@ viene horneado en la plantilla y se reemplaza al vuelo en `InformeEstadoMurosSer
   emparejando por `Detalle` y se guardan en vivo (SelectedIndexChanged + TextChanged) como `PerfilDerivasInforme`.
 - **Código del proyecto** persiste en `cInfoProyecto.Codigo` (`<OptionalField>`); el diálogo lo carga y lo
   escribe. Se usa como prefijo del nombre de archivo propuesto; el ingeniero puede ajustarlo al guardar.
+- **Índice de rigidez e IM** (desde 2026-12-04): `InformeEstadoMurosGraficos.Derivas(d, ps)` arma una imagen
+  compuesta — panel superior **H/Tcr vs sDR_máx** (un marcador por dirección, líneas en 20 y 40 según los
+  umbrales empíricos de la empresa `RIGIDEZ_FLEXIBLE`/`RIGIDEZ_RIGIDO`) + panel inferior con los perfiles
+  de deriva **crudos** y sus límites: **1 %** elástico, **1/0.7 ≈ 1.43 %** agrietado (el factor va en el
+  límite, no en los valores). Las series que se dibujan dependen de los flags
+  `cParametrosSismicos.IncluirDerivaElastica/Agrietada` que el ingeniero marca en la pestaña Derivas. El
+  texto de "Densidad de muros" (`InformeEstadoMurosRedaccion.Densidad`) ahora muestra en la columna
+  Resultado `X = x,xx % (IM = y,yyy %)`.
+
+### Parámetros Sísmicos del Edificio (desde 2026-12-04)
+`cParametrosSismicos` expandido con zonificación (Aa, Av, Fa, Fv, I), sistema (R₀, φa/p/r → derivado `R`),
+altura `H`, periodo aproximado (Ct, α, Cu → derivados `Ta`, `CuTa`, `TDiseno(dir)`) y **periodos
+analíticos elástico/agrietado por dirección** (`T_el_X/Y`, `T_cr_X/Y`). Flags `IncluirDerivaElastica`,
+`IncluirDerivaAgrietada`. Todos nuevos son `<OptionalField>`. Se captura en
+**`Form_ParametrosSismicosEdificio`** (Form_00 → Definir → "Parámetros Sísmicos del Edificio…") con
+2 pestañas (Zonificación/sistema y Periodos). Sugerencias NSR-10: Ct/α por sistema estructural;
+`Cu = 1.75 − 1.2·Av·Fv` acotado en [1.2, 1.75]; altura "Del modelo" = máx Z − mín Z de los muros.
+Lo lee el Reporte Inicial (índice de rigidez) y será la base del espectro de diseño y del export JSON.
+
 
 Documento interno: **`docs/informe-estado-muros.md`** (marcadores, fuentes, criterios, criterios por confirmar).
 **Formato** = `Resources/PlantillaInformeEstadoMuros.docx` (= `Prueba_Reporte.docx` con marcadores en vez del texto

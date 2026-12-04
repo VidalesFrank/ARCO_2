@@ -192,6 +192,62 @@ Public Class InformeEstadoMurosTests
     End Sub
 
     <TestMethod>
+    Public Sub Derivas_RespetaFlagsDeIncluirElasticaYAgrietada()
+        Dim d = DatosBase()
+        d.DerivasX.Add(Deriva("P1", 3, 0.003)) : d.DerivasX.Add(Deriva("P2", 6, 0.005))
+        d.DerivasY.Add(Deriva("P1", 3, 0.004)) : d.DerivasY.Add(Deriva("P2", 6, 0.006))
+        d.DerivasCrX.Add(Deriva("P1", 3, 0.009)) : d.DerivasCrX.Add(Deriva("P2", 6, 0.013))
+        d.DerivasCrY.Add(Deriva("P1", 3, 0.008)) : d.DerivasCrY.Add(Deriva("P2", 6, 0.012))
+
+        ' Solo elástico: cracked apagado → el PNG se debe generar sin errores.
+        Dim soloE As New cParametrosSismicos With {.IncluirDerivaElastica = True, .IncluirDerivaAgrietada = False}
+        Assert.IsNotNull(InformeEstadoMurosGraficos.Derivas(d, soloE))
+
+        ' Solo agrietado: elastic apagado.
+        Dim soloA As New cParametrosSismicos With {.IncluirDerivaElastica = False, .IncluirDerivaAgrietada = True}
+        Assert.IsNotNull(InformeEstadoMurosGraficos.Derivas(d, soloA))
+
+        ' Ambos apagados y sin T_cr → no hay nada que dibujar.
+        Dim ninguno As New cParametrosSismicos With {.IncluirDerivaElastica = False, .IncluirDerivaAgrietada = False}
+        Assert.IsNull(InformeEstadoMurosGraficos.Derivas(d, ninguno),
+                      "Sin flags y sin T_cr no se debe generar imagen.")
+    End Sub
+
+    <TestMethod>
+    Public Sub Derivas_IncluyeIndiceRigidezSiHayTcrYAltura()
+        Dim d = DatosBase()
+        d.DerivasX.Add(Deriva("P1", 3, 0.003)) : d.DerivasX.Add(Deriva("P2", 6, 0.005))
+        d.DerivasY.Add(Deriva("P1", 3, 0.004))
+
+        Dim ps As New cParametrosSismicos With {.H = 60, .T_cr_X = 1.5F, .T_cr_Y = 1.3F,
+                                                 .IncluirDerivaElastica = True, .IncluirDerivaAgrietada = True}
+        Dim png = InformeEstadoMurosGraficos.Derivas(d, ps)
+        Assert.IsNotNull(png)
+        ' El panel de rigidez hace la figura más alta (10.5 cm vs 9.5 sin él).
+        Using bmp As New System.Drawing.Bitmap(New MemoryStream(png))
+            Dim altoCm = bmp.Height / bmp.VerticalResolution * 2.54
+            Assert.IsTrue(altoCm >= 10.0, $"Con T_cr la figura debe ser más alta; es {altoCm:0.00} cm.")
+        End Using
+
+        ' Sin T_cr la figura vuelve al alto base (9.5 cm).
+        Dim psSinT As New cParametrosSismicos With {.H = 60,
+                                                     .IncluirDerivaElastica = True, .IncluirDerivaAgrietada = True}
+        Dim png2 = InformeEstadoMurosGraficos.Derivas(d, psSinT)
+        Using bmp As New System.Drawing.Bitmap(New MemoryStream(png2))
+            Dim altoCm = bmp.Height / bmp.VerticalResolution * 2.54
+            Assert.IsTrue(altoCm < 10.0, $"Sin T_cr la figura no debe incluir panel de rigidez; es {altoCm:0.00} cm.")
+        End Using
+    End Sub
+
+    <TestMethod>
+    Public Sub Densidad_TextoIncluyeIndiceDeMuros()
+        Dim d = DatosBase()
+        Dim r = InformeEstadoMurosRedaccion.Densidad(d)
+        StringAssert.Contains(r.Resultado, "IM = ",
+                              "El resultado de Densidad debe mostrar el índice de muros (IM).")
+    End Sub
+
+    <TestMethod>
     Public Sub ColorEspesor_EsElMismoEnTodasLasFigurasYOscureceConElEspesor()
         Dim tws = New List(Of Double) From {0.15, 0.2, 0.25}
         Dim c15 = InformeEstadoMurosGraficos.ColorEspesor(0.15, tws), c25 = InformeEstadoMurosGraficos.ColorEspesor(0.25, tws)
