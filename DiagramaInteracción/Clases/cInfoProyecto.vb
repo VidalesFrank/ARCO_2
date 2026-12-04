@@ -17,6 +17,9 @@ Public Class cInfoProyecto
     Public Property Persona_Responsable As eNumeradores.eResponsables
     Public Property Imagen As Bitmap
     Public Property Ruta_Imagen As String
+    ''' <summary>Código interno del proyecto (p. ej. "P-2026-038"). Se usa como prefijo del nombre
+    ''' por defecto al exportar reportes. Se escribe desde cada reporte que lo capture.</summary>
+    <OptionalField> Public Codigo As String
 
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
@@ -27,6 +30,7 @@ Public Class cInfoProyecto
         If Propietario Is Nothing Then Propietario = ""
         If Designer Is Nothing Then Designer = ""
         If Ruta_Imagen Is Nothing Then Ruta_Imagen = ""
+        If Codigo Is Nothing Then Codigo = ""
     End Sub
 
 End Class

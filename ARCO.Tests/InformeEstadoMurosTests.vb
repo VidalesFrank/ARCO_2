@@ -346,6 +346,93 @@ Public Class InformeEstadoMurosTests
     End Sub
 
     <TestMethod>
+    Public Sub Checklists_SeGuardanEnElProyectoYSobrevivenAlSerializar()
+        ' cMuros.ChecklistInfoRecibida/DetallesAvance persisten el estado que el ingeniero
+        ' puso en el diálogo. Si no se serializan, al reabrir el proyecto se perdería todo.
+        Dim p As New Proyecto()
+        p.Elementos.Muros.ChecklistInfoRecibida = New List(Of ItemChecklistInforme) From {
+            New ItemChecklistInforme("Planos Arquitectónicos", "Recibido") With {.Observaciones = "Rev. 03"},
+            New ItemChecklistInforme("Estudio de suelos", "Parcial") With {.Observaciones = "Falta anexo B"}
+        }
+        p.Elementos.Muros.ChecklistDetallesAvance = New List(Of ItemChecklistInforme) From {
+            New ItemChecklistInforme("Modelo estructural", "Completo")
+        }
+
+        Dim bf As New System.Runtime.Serialization.Formatters.Binary.BinaryFormatter()
+        Dim buf As New MemoryStream()
+#Disable Warning SYSLIB0011
+        bf.Serialize(buf, p)
+        buf.Position = 0
+        Dim p2 = CType(bf.Deserialize(buf), Proyecto)
+#Enable Warning SYSLIB0011
+
+        Dim ir = p2.Elementos.Muros.ChecklistInfoRecibida
+        Assert.AreEqual(2, ir.Count)
+        Assert.AreEqual("Recibido", ir(0).Estado)
+        Assert.AreEqual("Rev. 03", ir(0).Observaciones)
+        Assert.AreEqual("Parcial", ir(1).Estado)
+        Assert.AreEqual("Completo", p2.Elementos.Muros.ChecklistDetallesAvance.Single().Estado)
+    End Sub
+
+    <TestMethod>
+    Public Sub NombreArchivoPorDefecto_IncluyeCodigoYNombre_YSaneaCaracteres()
+        Dim f = New Date(2026, 12, 4)
+        Assert.AreEqual("Reporte_Inicial_P-2026-038_La_Colina_20261204",
+                        Form_InformeEstadoMuros.NombreArchivoPorDefecto("P-2026-038", "La Colina", f))
+        Assert.AreEqual("Reporte_Inicial_La_Colina_20261204",
+                        Form_InformeEstadoMuros.NombreArchivoPorDefecto("", "La Colina", f))
+        Assert.AreEqual("Reporte_Inicial_20261204",
+                        Form_InformeEstadoMuros.NombreArchivoPorDefecto(Nothing, Nothing, f))
+        ' Caracteres inválidos del sistema de archivos se vuelven "_"
+        Assert.AreEqual("Reporte_Inicial_PRJ_42_Proyecto_Edificio_20261204",
+                        Form_InformeEstadoMuros.NombreArchivoPorDefecto("PRJ/42", "Proyecto:Edificio", f))
+    End Sub
+
+    <TestMethod>
+    Public Sub TituloDocx_ReemplazadoPorReporteInicialDeMuros()
+        ' El cuerpo del .docx no debe decir "Informe de estado del proyecto" (la plantilla lo trae
+        ' pero el servicio lo reemplaza al vuelo por "Reporte Inicial de Muros"). El estilo de la
+        ' plantilla sigue imprimiéndolo en mayúsculas (text-transform), así que al ingeniero le
+        ' llega "REPORTE INICIAL DE MUROS" como header.
+        Dim p As New Proyecto()
+        p.Info.Nombre = "Proy"
+        p.Info.Area = 400
+        p.Elementos.Muros.Lista_Muros.Add(MuroDe("MX1", eDireccion.X, True, 0.1F, 0.2F, 0.6F, 0.2F, 0.2F, 0.2F, 0.2F))
+        p.Elementos.Muros.Lista_Muros.Add(MuroDe("MY1", eDireccion.Y, True, 0.1F, 0.15F, 0.6F, 0.2F, 0.2F, 0.2F, 0.2F))
+
+        Dim ruta = Path.Combine(Path.GetTempPath(), "arco_reporte_test_" & Guid.NewGuid().ToString("N") & ".docx")
+        Try
+            InformeEstadoMurosService.GenerarInforme(p, New OpcionesInformeEstadoMuros With {.NombreProyecto = "Proy"}, ruta)
+            Dim body = TextoDe(ruta, "word/document.xml")
+            StringAssert.Contains(body, "Reporte Inicial de Muros", "El cuerpo del .docx debe traer el nuevo título.")
+            Assert.IsFalse(body.Contains("Informe de estado del proyecto"),
+                           "El título viejo quedó sin reemplazar en el cuerpo del .docx.")
+        Finally
+            If File.Exists(ruta) Then File.Delete(ruta)
+        End Try
+    End Sub
+
+    Private Shared Function TextoDe(ruta As String, entrada As String) As String
+        Using zip = ZipFile.OpenRead(ruta)
+            Dim e = zip.GetEntry(entrada)
+            If e Is Nothing Then Return ""
+            Using r As New StreamReader(e.Open())
+                Return r.ReadToEnd()
+            End Using
+        End Using
+    End Function
+
+    <TestMethod>
+    Public Sub Checklists_ProyectoViejoSinLista_QuedaEnNothing()
+        ' .esm guardados antes de 2026-12-04 no tienen el campo; OnDeserialized debe dejarlo
+        ' en Nothing (no inventar defaults) y el diálogo debe tratarlo como "usar Pendiente".
+        Dim p As New Proyecto()
+        ' No asignamos las listas: simulan proyecto viejo recién deserializado.
+        Assert.IsNull(p.Elementos.Muros.ChecklistInfoRecibida)
+        Assert.IsNull(p.Elementos.Muros.ChecklistDetallesAvance)
+    End Sub
+
+    <TestMethod>
     Public Sub Huella_FactorDeFormaNoIncluyeElOrigen()
         Dim p As New Proyecto()
         Dim mx = MuroDe("MX1", eDireccion.X, True, 0, 0, 0, 0.2F) : mx.Coor_X = 100 : mx.Coor_Y = 50   ' Lw 4 en X

@@ -271,7 +271,20 @@ con `Form_LaboratorioEB.Abrir(owner, proyecto)`, que crea **solo esa ventana** e
 modo mixto no confiar en los puntos. VB no distingue mayúsculas: un helper `E()` choca con el
 parámetro `e` de `OnPaint`, y `Byte − Byte` desborda (mezclar colores en `Integer`).
 
-### Informe de Estado del Proyecto (desde 2026-12-03) — plantilla de la empresa + redacción de ARCO
+### Reporte Inicial de Muros (desde 2026-12-03) — plantilla de la empresa + redacción de ARCO
+En el código y el documento sigue como **"Informe de Estado"** (archivos, clases, marcadores, plantilla,
+campo `cMuros.PerfilDerivasInforme`); el ingeniero y el `.docx` ven **"Reporte Inicial de Muros"**: los
+identificadores de BinaryFormatter no se tocan para no romper `.esm` ya guardados. El título del `.docx`
+viene horneado en la plantilla y se reemplaza al vuelo en `InformeEstadoMurosService.RenombrarTituloARReporteInicial`
+(a nivel de **párrafo**, no de Text, porque el header está partido en varias corridas; test
+`TituloDocx_ReemplazadoPorReporteInicialDeMuros`). Nombre por defecto del `.docx` =
+`Reporte_Inicial_[Codigo]_[Nombre]_yyyyMMdd` (`Form_InformeEstadoMuros.NombreArchivoPorDefecto`).
+- **Checklists "Info. Recibida" y "Detalles de Avance"** persisten en `cMuros.ChecklistInfoRecibida` /
+  `.ChecklistDetallesAvance` (`<OptionalField> List(Of ItemChecklistInforme)`, `<Serializable>`). Se cargan
+  emparejando por `Detalle` y se guardan en vivo (SelectedIndexChanged + TextChanged) como `PerfilDerivasInforme`.
+- **Código del proyecto** persiste en `cInfoProyecto.Codigo` (`<OptionalField>`); el diálogo lo carga y lo
+  escribe. Se usa como prefijo del nombre de archivo propuesto; el ingeniero puede ajustarlo al guardar.
+
 Documento interno: **`docs/informe-estado-muros.md`** (marcadores, fuentes, criterios, criterios por confirmar).
 **Formato** = `Resources/PlantillaInformeEstadoMuros.docx` (= `Prueba_Reporte.docx` con marcadores en vez del texto
 de ejemplo; se regenera con `docs/plantillas/hacer_plantilla_informe_estado.py`). **Contenido** =

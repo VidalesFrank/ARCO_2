@@ -90,6 +90,11 @@ Public Class cMuros
     ''' <summary>Perfil de derivas revisado en el Informe de Estado (Nothing = leer de ETABS).</summary>
     <OptionalField> Public PerfilDerivasInforme As PerfilDerivasInforme
 
+    ''' <summary>Checklists persistidos del Reporte Inicial de Muros (Nothing = usar defaults
+    ''' de la UI, todos en "Pendiente"). Se emparejan por Detalle al cargar el diálogo.</summary>
+    <OptionalField> Public ChecklistInfoRecibida As List(Of ItemChecklistInforme)
+    <OptionalField> Public ChecklistDetallesAvance As List(Of ItemChecklistInforme)
+
     <OnDeserialized>
     Private Sub InicializarDefaults(ctx As StreamingContext)
         If Lista_Muros Is Nothing Then Lista_Muros = New List(Of Muro)

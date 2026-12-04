@@ -1138,7 +1138,7 @@ Public Class Form_06_01_ResultadosMuros
                                                f.Show(Me)
                                            End If
                                        End Sub))
-        rep.DropDownItems.Add(ItemMenu("Informe de estado del proyecto…", "Documento con el estado del módulo de muros y observaciones",
+        rep.DropDownItems.Add(ItemMenu("Reporte Inicial de Muros…", "Revisión conceptual del edificio de muros: densidad, derivas, ALR, protagónicos y recomendaciones",
                                        Sub(s, ev)
                                            If HayMuros() Then Form_InformeEstadoMuros.Mostrar(Form_00_PaginaPrincipal.proyecto)
                                        End Sub))

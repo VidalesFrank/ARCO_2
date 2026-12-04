@@ -26,6 +26,7 @@ Public Class Form_InformeEstadoMuros
     ' Checklists
     Private _filasInfoRecibida As New List(Of (Estado As ComboBox, Observ As TextBox))
     Private _filasAvance As New List(Of (Estado As ComboBox, Observ As TextBox))
+    Private _cargandoChecklists As Boolean
 
     ' Análisis conceptual
     Private _txtObsDensidad As TextBox
@@ -52,6 +53,8 @@ Public Class Form_InformeEstadoMuros
 
     Private Shared ReadOnly OpcionesEstadoRecibida() As String = {"Recibido", "Parcial", "Pendiente"}
     Private Shared ReadOnly OpcionesEstadoAvance() As String = {"Completo", "En proceso", "Pendiente"}
+    Private Shared ReadOnly DetallesInfoRecibida() As String = {"Planos Arquitectónicos", "Planos Estructurales", "Memorias de cálculo", "Estudio de suelos"}
+    Private Shared ReadOnly DetallesAvance() As String = {"Modelo estructural", "Análisis dinámico", "Verificación de derivas", "Verificación de diseño de elementos estructurales"}
 
     ' =========================================================================
     Public Shared Sub Mostrar(proyecto As Proyecto)
@@ -70,7 +73,7 @@ Public Class Form_InformeEstadoMuros
     '  UI
     ' =========================================================================
     Private Sub BuildUI()
-        Me.Text = "Informe de Estado del Proyecto — Muros"
+        Me.Text = "Reporte Inicial de Muros"
         Me.Size = New Size(760, 720)
         Me.MinimumSize = New Size(640, 520)
         Me.StartPosition = FormStartPosition.CenterParent
@@ -81,7 +84,7 @@ Public Class Form_InformeEstadoMuros
         ' ── Encabezado ───────────────────────────────────────────────────────
         Dim panelTop As New Panel With {.Dock = DockStyle.Top, .Height = 60, .BackColor = Color.FromArgb(87, 87, 87)}
         Dim lblTit As New Label With {
-            .Text = "  Informe de Estado del Proyecto — EstrucMed",
+            .Text = "  Reporte Inicial de Muros — EstrucMed",
             .ForeColor = Color.White,
             .Font = New Font("Segoe UI Semibold", 12, FontStyle.Bold),
             .Dock = DockStyle.Fill,
@@ -107,7 +110,7 @@ Public Class Form_InformeEstadoMuros
             .Location = New Point(12, 18)
         }
         Dim btnGenerar As New Button With {
-            .Text = "  Generar informe…",
+            .Text = "  Generar reporte…",
             .Size = New Size(160, 32),
             .Font = New Font("Segoe UI Semibold", 9, FontStyle.Bold),
             .ForeColor = Color.White,
@@ -168,7 +171,7 @@ Public Class Form_InformeEstadoMuros
 
         controles.Add(EtiquetaCampo("Número de pisos", 0, y))
         controles.Add(EtiquetaCampo("Área en planta típica (m²)", 220, y))
-        controles.Add(EtiquetaCampo("Fecha del informe", 440, y))
+        controles.Add(EtiquetaCampo("Fecha del reporte", 440, y))
         y += 20
         _txtPisos = New TextBox With {.Location = New Point(0, y), .Width = 190}
         _txtArea = New TextBox With {.Location = New Point(220, y), .Width = 190}
@@ -209,15 +212,13 @@ Public Class Form_InformeEstadoMuros
         controles.Add(New Label With {.Text = "Información recibida", .Font = New Font("Segoe UI Semibold", 10, FontStyle.Bold),
                                        .ForeColor = Color.FromArgb(87, 87, 87), .Location = New Point(0, y), .AutoSize = True})
         y += 26
-        Dim detallesInfoRecibida = {"Planos Arquitectónicos", "Planos Estructurales", "Memorias de cálculo", "Estudio de suelos"}
-        y = ConstruirFilasChecklist(controles, y, detallesInfoRecibida, OpcionesEstadoRecibida, _filasInfoRecibida)
+        y = ConstruirFilasChecklist(controles, y, DetallesInfoRecibida, OpcionesEstadoRecibida, _filasInfoRecibida)
 
         y += 16
         controles.Add(New Label With {.Text = "Detalles de avance", .Font = New Font("Segoe UI Semibold", 10, FontStyle.Bold),
                                        .ForeColor = Color.FromArgb(87, 87, 87), .Location = New Point(0, y), .AutoSize = True})
         y += 26
-        Dim detallesAvance = {"Modelo estructural", "Análisis dinámico", "Verificación de derivas", "Verificación de diseño de elementos estructurales"}
-        y = ConstruirFilasChecklist(controles, y, detallesAvance, OpcionesEstadoAvance, _filasAvance)
+        y = ConstruirFilasChecklist(controles, y, DetallesAvance, OpcionesEstadoAvance, _filasAvance)
 
         panel.Controls.AddRange(controles.ToArray())
         tab.Controls.Add(panel)
@@ -251,7 +252,7 @@ Public Class Form_InformeEstadoMuros
         Dim btnEtabs As New Button With {.Text = "Restablecer desde ETABS", .Location = New Point(12, 40), .Width = 180, .Height = 26,
                                          .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
         AddHandler btnEtabs.Click, Sub(s2, e2) RestablecerDerivas()
-        Dim nota As New Label With {.Text = "Derivas en %. Fisuradas sin el factor 0,7 (el informe lo aplica). Celda vacía = sin dato.",
+        Dim nota As New Label With {.Text = "Derivas en %. Fisuradas sin el factor 0,7 (el reporte lo aplica). Celda vacía = sin dato.",
                                     .Location = New Point(205, 45), .AutoSize = True, .ForeColor = Color.FromArgb(120, 120, 120),
                                     .Font = New Font("Segoe UI", 8, FontStyle.Italic)}
         arriba.Controls.AddRange({_lblFuenteDerivas, btnEtabs, nota})
@@ -394,7 +395,7 @@ Public Class Form_InformeEstadoMuros
 
         controles.Add(New Label With {
             .Text = "ARCO redacta cada observación a partir de los datos del proyecto (densidad, derivas, ALR, " &
-                    "muros protagónicos, espesores y factor de forma). Puede editar el texto; lo que quede aquí es lo que va al informe.",
+                    "muros protagónicos, espesores y factor de forma). Puede editar el texto; lo que quede aquí es lo que va al reporte.",
             .Location = New Point(0, y), .Width = 640, .Height = 36
         })
         y += 38
@@ -450,6 +451,7 @@ Public Class Form_InformeEstadoMuros
         _txtNombre.Text = info.Nombre
         _txtDireccion.Text = info.Direccion
         _txtPropietario.Text = info.Propietario
+        _txtCodigo.Text = If(info.Codigo, "")
         ' Info.NPisos no se asigna en ningún lado: los pisos salen de los muros.
         _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
         _txtPisos.Text = If(_datos.NPisos > 0, _datos.NPisos.ToString(), "")
@@ -470,6 +472,62 @@ Public Class Form_InformeEstadoMuros
 
         CargarPerfilInicial()
         LlenarTextosDeArco()
+        CargarChecklistsGuardados()
+        EngancharPersistenciaChecklists()
+    End Sub
+
+    ''' <summary>Vuelca a los combos y textboxes el estado persistido en cMuros.Checklist*,
+    ''' emparejando por Detalle. Si el proyecto no tiene nada guardado, respeta los defaults
+    ''' que puso ConstruirFilasChecklist ("Pendiente"). Se ejecuta con _cargandoChecklists = True
+    ''' para no disparar la persistencia durante la carga.</summary>
+    Private Sub CargarChecklistsGuardados()
+        _cargandoChecklists = True
+        Try
+            AplicarGuardado(DetallesInfoRecibida, _filasInfoRecibida, _proyecto?.Elementos?.Muros?.ChecklistInfoRecibida)
+            AplicarGuardado(DetallesAvance, _filasAvance, _proyecto?.Elementos?.Muros?.ChecklistDetallesAvance)
+        Finally
+            _cargandoChecklists = False
+        End Try
+    End Sub
+
+    Private Shared Sub AplicarGuardado(detalles() As String,
+                                        filas As List(Of (Estado As ComboBox, Observ As TextBox)),
+                                        guardado As List(Of ItemChecklistInforme))
+        If guardado Is Nothing Then Return
+        Dim porDetalle = guardado.Where(Function(it) it IsNot Nothing AndAlso Not String.IsNullOrEmpty(it.Detalle)) _
+                                 .GroupBy(Function(it) it.Detalle) _
+                                 .ToDictionary(Function(g) g.Key, Function(g) g.First(), StringComparer.OrdinalIgnoreCase)
+        For i = 0 To detalles.Length - 1
+            Dim item As ItemChecklistInforme = Nothing
+            If Not porDetalle.TryGetValue(detalles(i), item) Then Continue For
+            Dim fila = filas(i)
+            Dim idx = fila.Estado.Items.IndexOf(If(item.Estado, ""))
+            If idx >= 0 Then fila.Estado.SelectedIndex = idx
+            fila.Observ.Text = If(item.Observaciones, "")
+        Next
+    End Sub
+
+    ''' <summary>Conecta los eventos de cambio (combo + observación) para que cualquier edición
+    ''' quede guardada en vivo en cMuros, igual que PerfilDerivasInforme.</summary>
+    Private Sub EngancharPersistenciaChecklists()
+        For Each fila In _filasInfoRecibida
+            AddHandler fila.Estado.SelectedIndexChanged, Sub(s, e) PersistirInfoRecibida()
+            AddHandler fila.Observ.TextChanged, Sub(s, e) PersistirInfoRecibida()
+        Next
+        For Each fila In _filasAvance
+            AddHandler fila.Estado.SelectedIndexChanged, Sub(s, e) PersistirAvance()
+            AddHandler fila.Observ.TextChanged, Sub(s, e) PersistirAvance()
+        Next
+    End Sub
+
+    Private Sub PersistirInfoRecibida()
+        If _cargandoChecklists OrElse _proyecto?.Elementos?.Muros Is Nothing Then Return
+        _proyecto.Elementos.Muros.ChecklistInfoRecibida = LeerChecklist(DetallesInfoRecibida, _filasInfoRecibida)
+    End Sub
+
+    Private Sub PersistirAvance()
+        If _cargandoChecklists OrElse _proyecto?.Elementos?.Muros Is Nothing Then Return
+        _proyecto.Elementos.Muros.ChecklistDetallesAvance = LeerChecklist(DetallesAvance, _filasAvance)
     End Sub
 
     ''' <summary>Pone en cada cuadro la redacción de ARCO (InformeEstadoMurosRedaccion).</summary>
@@ -488,22 +546,44 @@ Public Class Form_InformeEstadoMuros
         _txtRecomendaciones.Text = String.Join(Environment.NewLine, InformeEstadoMurosRedaccion.Recomendaciones(d))
     End Sub
 
+    ''' <summary>Nombre por defecto propuesto en el SaveFileDialog: código y nombre del
+    ''' proyecto + fecha. Quien analice ajusta el nombre final al exportar.</summary>
+    Public Shared Function NombreArchivoPorDefecto(codigo As String, nombreProyecto As String, fecha As Date) As String
+        Dim partes As New List(Of String) From {"Reporte_Inicial"}
+        If Not String.IsNullOrWhiteSpace(codigo) Then partes.Add(LimpiarNombreArchivo(codigo.Trim()))
+        If Not String.IsNullOrWhiteSpace(nombreProyecto) Then partes.Add(LimpiarNombreArchivo(nombreProyecto.Trim()))
+        partes.Add(fecha.ToString("yyyyMMdd"))
+        Return String.Join("_", partes)
+    End Function
+
+    Private Shared Function LimpiarNombreArchivo(s As String) As String
+        Dim invalidos = IO.Path.GetInvalidFileNameChars()
+        Dim sb As New Text.StringBuilder(s.Length)
+        For Each c In s
+            If Array.IndexOf(invalidos, c) >= 0 OrElse c = " "c Then
+                sb.Append("_"c)
+            Else
+                sb.Append(c)
+            End If
+        Next
+        Return sb.ToString()
+    End Function
+
     ' =========================================================================
     Private Sub Generar_Click(sender As Object, e As EventArgs)
-        Dim nombreArchivo As String = "Informe_Estado_" & DateTime.Now.ToString("yyyyMMdd")
-        If Not String.IsNullOrWhiteSpace(_txtNombre.Text) Then
-            nombreArchivo = "Informe_Estado_" & _txtNombre.Text & "_" & DateTime.Now.ToString("yyyyMMdd")
-        End If
+        ' Persistir el código al proyecto antes de proponer el nombre, para que el .esm
+        ' ya tenga el dato aunque el ingeniero cancele el SaveFileDialog.
+        If _proyecto?.Info IsNot Nothing Then _proyecto.Info.Codigo = _txtCodigo.Text.Trim()
 
         Dim dlg As New SaveFileDialog With {
-            .Title = "Guardar Informe de Estado del Proyecto",
+            .Title = "Guardar Reporte Inicial de Muros",
             .Filter = "Word (*.docx)|*.docx",
-            .FileName = nombreArchivo
+            .FileName = NombreArchivoPorDefecto(_txtCodigo.Text, _txtNombre.Text, _dtpFecha.Value)
         }
         If dlg.ShowDialog() <> DialogResult.OK Then Return
 
         Try
-            _lblEstado.Text = "Generando informe…"
+            _lblEstado.Text = "Generando reporte…"
             Me.Refresh()
             AplicarArea()
 
@@ -530,23 +610,20 @@ Public Class Form_InformeEstadoMuros
                 .PerfilDerivas = _perfil
             }
 
-            Dim detallesInfoRecibida = {"Planos Arquitectónicos", "Planos Estructurales", "Memorias de cálculo", "Estudio de suelos"}
-            opciones.InfoRecibida = LeerChecklist(detallesInfoRecibida, _filasInfoRecibida)
-
-            Dim detallesAvance = {"Modelo estructural", "Análisis dinámico", "Verificación de derivas", "Verificación de diseño de elementos estructurales"}
-            opciones.DetallesAvance = LeerChecklist(detallesAvance, _filasAvance)
+            opciones.InfoRecibida = LeerChecklist(DetallesInfoRecibida, _filasInfoRecibida)
+            opciones.DetallesAvance = LeerChecklist(DetallesAvance, _filasAvance)
 
             InformeEstadoMurosService.GenerarInforme(_proyecto, opciones, dlg.FileName)
 
-            _lblEstado.Text = "Informe generado correctamente."
-            Dim abrir = MessageBox.Show("¿Desea abrir el archivo ahora?", "Informe generado",
+            _lblEstado.Text = "Reporte generado correctamente."
+            Dim abrir = MessageBox.Show("¿Desea abrir el archivo ahora?", "Reporte generado",
                                         MessageBoxButtons.YesNo, MessageBoxIcon.Information)
             If abrir = DialogResult.Yes Then
                 Process.Start(New ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
             End If
 
         Catch ex As Exception
-            _lblEstado.Text = "Error al generar el informe."
+            _lblEstado.Text = "Error al generar el reporte."
             Logger.Error(ex, "Form_InformeEstadoMuros.Generar_Click")
             MessageBox.Show("Error: " & ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try

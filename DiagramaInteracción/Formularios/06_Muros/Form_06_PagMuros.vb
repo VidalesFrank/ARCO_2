@@ -1396,8 +1396,8 @@ Public Class Form_06_PagMuros
     Private Sub ReporteInicialToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles ReporteInicialToolStripMenuItem.Click
 
         If proyecto Is Nothing OrElse proyecto.Elementos.Muros.Lista_Muros Is Nothing OrElse proyecto.Elementos.Muros.Lista_Muros.Count = 0 Then
-            MessageBox.Show("Primero calcule los muros del proyecto (botón Calcular) para poder generar el informe.",
-                             "Informe de Estado del Proyecto", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            MessageBox.Show("Primero calcule los muros del proyecto (botón Calcular) para poder generar el reporte.",
+                             "Reporte Inicial de Muros", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
         End If
 

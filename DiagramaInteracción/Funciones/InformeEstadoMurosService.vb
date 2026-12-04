@@ -11,7 +11,9 @@ Imports PIC = DocumentFormat.OpenXml.Drawing.Pictures
 Imports DW = DocumentFormat.OpenXml.Drawing.Wordprocessing
 Imports ARCO.eNumeradores
 
-''' <summary>Una fila editable de las tablas "Información recibida" / "Detalles de avance".</summary>
+''' <summary>Una fila editable de las tablas "Información recibida" / "Detalles de avance".
+''' Serializable para persistir en cMuros vía BinaryFormatter.</summary>
+<Serializable>
 Public Class ItemChecklistInforme
     Public Property Detalle As String = ""
     Public Property Estado As String = ""
@@ -139,6 +141,7 @@ Public Class InformeEstadoMurosService
                 RepetirVinetas(body, lista)
                 ColocarImagenes(main, body, imgs)
                 ReemplazarTextos(body, txt)
+                RenombrarTituloARReporteInicial(wordDoc)
 
                 main.Document.Save()
             End Using
@@ -325,6 +328,52 @@ Public Class InformeEstadoMurosService
     Private Shared Sub ReemplazarTextos(body As Body, textos As Dictionary(Of String, String))
         For Each p In ParrafosHoja(body)
             If TextoDe(p).Contains("{") Then ReemplazarEnParrafo(p, textos)
+        Next
+    End Sub
+
+    ''' <summary>
+    ''' La plantilla trae horneado el encabezado "INFORME DE ESTADO DEL PROYECTO" (y la versión en
+    ''' minúsculas en el título de la ventana). Lo reemplazamos al vuelo por "REPORTE INICIAL DE
+    ''' MUROS" para no tener que regenerar el .docx. Si en el futuro se mete el marcador
+    ''' {Titulo_Reporte} en la plantilla, esta función queda inerte.
+    ''' </summary>
+    Private Shared Sub RenombrarTituloARReporteInicial(doc As WordprocessingDocument)
+        Dim pares As New List(Of KeyValuePair(Of String, String)) From {
+            New KeyValuePair(Of String, String)("INFORME DE ESTADO DEL PROYECTO", "REPORTE INICIAL DE MUROS"),
+            New KeyValuePair(Of String, String)("Informe de Estado del Proyecto", "Reporte Inicial de Muros"),
+            New KeyValuePair(Of String, String)("Informe de estado del proyecto", "Reporte Inicial de Muros")
+        }
+        RenombrarEn(doc.MainDocumentPart.Document.Body, pares)
+        For Each hp In doc.MainDocumentPart.HeaderParts
+            RenombrarEn(hp.Header, pares)
+        Next
+        For Each fp In doc.MainDocumentPart.FooterParts
+            RenombrarEn(fp.Footer, pares)
+        Next
+    End Sub
+
+    ''' <summary>Reemplaza el texto literal dentro de cada párrafo, manejando el caso de que
+    ''' quede partido en varias corridas (el header "INFORME DE ESTADO…" de la plantilla suele
+    ''' estar en 2 o 3 Runs). El texto queda consolidado en la primera corrida con su formato.</summary>
+    Private Shared Sub RenombrarEn(raiz As OpenXmlElement, pares As List(Of KeyValuePair(Of String, String)))
+        If raiz Is Nothing Then Return
+        For Each p In raiz.Descendants(Of Paragraph)().ToList()
+            Dim nodos = p.Descendants(Of Text)().ToList()
+            If nodos.Count = 0 Then Continue For
+            Dim completo = String.Concat(nodos.Select(Function(x) x.Text))
+            Dim reemplazado = completo
+            For Each par In pares
+                If reemplazado.IndexOf(par.Key, StringComparison.Ordinal) >= 0 Then
+                    reemplazado = reemplazado.Replace(par.Key, par.Value)
+                End If
+            Next
+            If reemplazado = completo Then Continue For
+            ' Volcar el texto consolidado en la primera corrida; vaciar las demás.
+            nodos(0).Text = reemplazado
+            nodos(0).Space = SpaceProcessingModeValues.Preserve
+            For k = 1 To nodos.Count - 1
+                nodos(k).Text = ""
+            Next
         Next
     End Sub
 
