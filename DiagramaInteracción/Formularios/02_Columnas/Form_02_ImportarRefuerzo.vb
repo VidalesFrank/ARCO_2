@@ -134,6 +134,10 @@ Public Class Form_02_ImportarRefuerzo
         modo.Controls.AddRange({_rdoSoloVacios, _rdoSobrescribir, _chkRespetarRefMod, _chkImportarRamas})
 
         Dim botones As New Panel With {.Dock = DockStyle.Bottom, .Height = 52, .BackColor = Color.FromArgb(240, 240, 244)}
+        Dim btnExportar As New Button With {.Text = "Exportar informe…", .Size = New Size(140, 32),
+                                             .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand,
+                                             .Location = New Point(12, 10)}
+        AddHandler btnExportar.Click, AddressOf Exportar_Click
         Dim btnAplicar As New Button With {.Text = "  Aplicar", .Size = New Size(110, 32),
                                             .Font = New Font("Segoe UI Semibold", 9, FontStyle.Bold),
                                             .ForeColor = Color.White, .BackColor = Color.FromArgb(87, 87, 87),
@@ -147,7 +151,7 @@ Public Class Form_02_ImportarRefuerzo
                                        btnAplicar.Location = New Point(botones.Width - 228, 10)
                                    End Sub
         AddHandler btnAplicar.Click, AddressOf Aplicar_Click
-        botones.Controls.AddRange({btnAplicar, btnCerrar})
+        botones.Controls.AddRange({btnExportar, btnAplicar, btnCerrar})
         Me.AcceptButton = btnAplicar
         Me.CancelButton = btnCerrar
 
@@ -250,6 +254,24 @@ Public Class Form_02_ImportarRefuerzo
                     fila.DefaultCellStyle.BackColor = Color.FromArgb(235, 244, 255)
                 End If
         End Select
+    End Sub
+
+    Private Sub Exportar_Click(sender As Object, e As EventArgs)
+        Using dlg As New SaveFileDialog() With {
+            .Title = "Exportar informe de importación de refuerzo",
+            .Filter = "Excel (*.xlsx)|*.xlsx",
+            .FileName = $"Refuerzo_Columnas_{If(_resultado?.Dto?.Estructura, "")}_{Date.Now:yyyyMMdd}.xlsx"
+        }
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            Try
+                RefuerzoImportExcelService.Exportar(_resultado, _rutaJson, dlg.FileName)
+                MessageBox.Show("Informe exportado a:" & Environment.NewLine & dlg.FileName,
+                                "Exportación completada", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Catch ex As Exception
+                Logger.Error(ex, "Form_02_ImportarRefuerzo.Exportar", dlg.FileName)
+                MessageBox.Show("No se pudo exportar: " & ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            End Try
+        End Using
     End Sub
 
     Private Sub Aplicar_Click(sender As Object, e As EventArgs)

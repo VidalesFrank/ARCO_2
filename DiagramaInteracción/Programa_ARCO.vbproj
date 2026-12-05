@@ -617,6 +617,7 @@
     <Compile Include="Funciones\ParametrosSismicosImport.vb" />
     <Compile Include="Funciones\RefuerzoImportDTO.vb" />
     <Compile Include="Funciones\RefuerzoImportService.vb" />
+    <Compile Include="Funciones\RefuerzoImportExcel.vb" />
     <Compile Include="Formularios\09_Vigas\Form_09_ImportarRefuerzo.vb">
       <SubType>Form</SubType>
     </Compile>

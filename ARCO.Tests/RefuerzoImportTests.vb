@@ -235,6 +235,37 @@ Public Class RefuerzoImportTests
     End Sub
 
     <TestMethod>
+    Public Sub ExportarExcel_ProduceArchivoConLasCuatroHojas()
+        Dim dto = LeerFixture("E-05")
+        Dim p As New Proyecto()
+        ' Agregamos un frame y un tramo para que emparejen algunos elementos del JSON.
+        Dim v As New cViga
+        If v.Frames Is Nothing Then v.Frames = New List(Of cFrame)
+        ' Tomamos la primera viga del JSON como anzuelo.
+        Dim vjs = dto.Vigas.First()
+        v.Frames.Add(New cFrame With {.Story = vjs.Story, .ObjectLabel = vjs.Label})
+        p.Elementos.Vigas.Vigas.Add(v)
+
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        Dim ruta As String = Path.Combine(Path.GetTempPath(), "arco_rfimp_" & Guid.NewGuid().ToString("N") & ".xlsx")
+        Try
+            RefuerzoImportExcelService.Exportar(res, "E-05_Refuerzo_ARCO.json", ruta)
+            Assert.IsTrue(File.Exists(ruta))
+            Using wb As New ClosedXML.Excel.XLWorkbook(ruta)
+                Assert.IsNotNull(wb.Worksheet("Resumen"))
+                Assert.IsNotNull(wb.Worksheet("Vigas"))
+                Assert.IsNotNull(wb.Worksheet("Columnas"))
+                Assert.IsNotNull(wb.Worksheet("No_Emparejados"))
+                ' La hoja Vigas debe tener al menos los 70 registros del JSON + encabezado.
+                Assert.IsTrue(wb.Worksheet("Vigas").LastRowUsed().RowNumber() >= dto.Vigas.Count,
+                              "Deben aparecer todas las vigas del JSON en el informe")
+            End Using
+        Finally
+            If File.Exists(ruta) Then File.Delete(ruta)
+        End Try
+    End Sub
+
+    <TestMethod>
     Public Sub YaTieneRefuerzoNoDefault_DetectaBarrasYTransversalCustom()
         ' La heurística que corre OnDeserialized en cFrame marca Ref_Modificado si el frame
         ' ya trae refuerzo capturado. Se prueba el método directamente porque el orden de

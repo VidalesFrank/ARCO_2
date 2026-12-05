@@ -304,6 +304,43 @@ claves camelCase del plugin. `FechaExport` queda como `String` (el serializer so
 `sobrescribirTodo = False` llena solo los campos que estén en 0 (preserva lo capturado a mano). Enums
 `[Enum].Parse(..., ignoreCase:=True)`. Fixture + 5 tests en `ARCO.Tests/Fixtures/edificio_demo.nsr10.arco.json`.
 
+### Importador de refuerzo existente (desde 2026-12-05) — plugin de planos para ETABS
+Formato **`arco-refuerzo/1.0`** (`schema.json`, fixture
+`ARCO.Tests/Fixtures/refuerzo/E-0X_Refuerzo_ARCO.json`). El JSON empareja por
+**`Story|Label`** los frames (vigas, `ObjectLabel` empieza por "B") y objetos
+de columna (`Columna.Name_Elemento`, NO `Name_Label` — el usuario lo renombra)
+que ARCO ya cargó de ETABS. **No modifica ETABS**; solo vuelca el refuerzo en
+los objetos en memoria.
+
+- **Servicio** `RefuerzoImportService` (`Funciones/RefuerzoImport*.vb`):
+  `Leer` (`DataContractJsonSerializer` del GAC con `UseSimpleDictionaryFormat`,
+  decorados con `<DataContract>` + `<DataMember(Name:="…")>`; DCJ ignora
+  silenciosamente las claves JSON no declaradas — `fuente`, `convenciones`,
+  `resumen`, `diametros_mm`, `origen_plano`, `conflictos`), `Emparejar`,
+  `Aplicar`.
+- **Ramas de columna** (decisión 2026-12-04): `ramas_largo → Num_Ramas_Largo`,
+  `ramas_corto → Num_Ramas_Corto` **pero** si `B_Plano > H_Plano` en el tramo
+  se giran para mantener la convención ARCO `B ≤ H` (bandera `RamasGiradas`).
+- **Reglas de sobrescritura**: `match_quality = ambiguo` nunca escribe;
+  `#9`/`#11` en columna se reportan como no importables y el resto sí se
+  aplica; `Ref_Modificado = True` se respeta salvo override explícito.
+- **Trazabilidad por elemento** (campos nuevos `<OptionalField>`): en `cFrame`
+  `Ref_Modificado`, `NombrePlano_Rotulo`, `MatchQuality`, `Confianza`; en
+  `Columna` `NombrePlano_Columna`, `MatchQuality`, `Confianza`. En `cFrame`
+  `OnDeserialized` corre la heurística `YaTieneRefuerzoNoDefault` (barras
+  longitudinales o estribos distintos del default 10/#3/2/0.10) para marcar
+  `Ref_Modificado` en `.esm` viejos.
+- **UI** (`Form_09/02_ImportarRefuerzo.vb`): resumen + grilla con decisión
+  por elemento + filtros (`por_coordenadas`/`parcial`/confianza baja) +
+  radio "Solo llenar vacíos" vs "Sobrescribir" + checkbox "Sobrescribir
+  incluso lo editado". En columnas, panel extra con `B×H (plano)`, ramas
+  del plano y ramas mapeadas con nota "(girado)" cuando aplica. Colores:
+  gris omitir, amber `ambiguo`, amarillo giro/no-importable, azul suave
+  `Ref_Modificado`. Botón "Exportar informe…" → XLSX con hojas Resumen,
+  Vigas, Columnas, No_Emparejados (`RefuerzoImportExcelService`).
+- **Entrada**: Form_09_Vigas → Opciones → "Cargar refuerzo (JSON)…";
+  Form_02_PagColumnas → Importar → "Cargar refuerzo (JSON)…".
+
 ### Parámetros Sísmicos del Edificio (desde 2026-12-04)
 `cParametrosSismicos` expandido con zonificación (Aa, Av, Fa, Fv, I), sistema (R₀, φa/p/r → derivado `R`),
 altura `H`, periodo aproximado (Ct, α, Cu → derivados `Ta`, `CuTa`, `TDiseno(dir)`) y **periodos
