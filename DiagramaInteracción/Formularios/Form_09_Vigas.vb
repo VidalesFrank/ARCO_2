@@ -1117,6 +1117,14 @@ Public Class Form_09_Vigas
         AddHandler menuEstribosGlobal.Click, AddressOf AjustarEstribosGlobal_Click
         OpcionesToolStripMenuItem.DropDownItems.Add(menuEstribosGlobal)
 
+        ' Importador de refuerzo desde JSON (arco-refuerzo/1.0, plugin NSR-10 para ETABS)
+        Dim menuImportarRefuerzo As New ToolStripMenuItem("Cargar refuerzo (JSON)…")
+        menuImportarRefuerzo.ForeColor = Color.White
+        menuImportarRefuerzo.BackColor = Color.FromArgb(87, 87, 87)
+        menuImportarRefuerzo.ToolTipText = "Carga el refuerzo existente de los planos desde un archivo *.nsr10.arco.json emparejado por Story|Label contra ETABS. Muestra vista previa antes de aplicar."
+        AddHandler menuImportarRefuerzo.Click, AddressOf ImportarRefuerzoJSON_Click
+        OpcionesToolStripMenuItem.DropDownItems.Add(menuImportarRefuerzo)
+
         Dim menuReportes As New ToolStripMenuItem("Reportes")
         menuReportes.ForeColor = Color.White
         menuReportes.BackColor = Color.FromArgb(87, 87, 87)
@@ -1730,6 +1738,23 @@ Public Class Form_09_Vigas
 
     Private Sub ActualizarNombresPorEje_Click(sender As Object, e As EventArgs)
         ActualizarNombresPorEje()
+    End Sub
+
+    Private Sub ImportarRefuerzoJSON_Click(sender As Object, e As EventArgs)
+        ' Arranca con validación mínima; Form_09_ImportarRefuerzo repite el chequeo
+        ' sobre proyecto.Elementos.Vigas.Vigas y muestra su propio aviso si falta.
+        If Form_09_ImportarRefuerzo.Mostrar(Proyecto, Me) Then
+            Try
+                ' Refrescar las dos grillas de refuerzo si hay una viga seleccionada.
+                If _vigaActual IsNot Nothing Then
+                    ConstruirTablaRefuerzo(_vigaActual, Ref_Superior)
+                    ConstruirTablaRefuerzo(_vigaActual, Ref_Inferior)
+                End If
+                RecalcularRevisionTodo(silencioso:=True)
+            Catch ex As Exception
+                Logger.Error(ex, "Form_09_Vigas.ImportarRefuerzoJSON_Click", "post-aplicar")
+            End Try
+        End If
     End Sub
 
     Private Sub AjustarEstribosGlobal_Click(sender As Object, e As EventArgs)

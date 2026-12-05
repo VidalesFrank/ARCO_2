@@ -1,0 +1,270 @@
+Imports System.IO
+
+''' <summary>
+''' Vista previa del importador de refuerzo para columnas (arco-refuerzo/1.0).
+''' Idéntica en estructura a <see cref="Form_09_ImportarRefuerzo"/> pero con
+''' columnas adicionales en la grilla para el mapeo de ramas (ramas_largo /
+''' ramas_corto del plano y el valor propuesto después de la normalización
+''' B ≤ H que hace el servicio). La marca "ramas giradas" se muestra en
+''' amarillo (banderas) para que el ingeniero pueda confirmar.
+'''
+''' Se abre desde el menú de importación de Form_02_PagColumnas cuando el
+''' ingeniero elige "Cargar refuerzo (JSON)…".
+''' </summary>
+Public Class Form_02_ImportarRefuerzo
+    Inherits Form
+
+    Private ReadOnly _proyecto As Proyecto
+    Private ReadOnly _resultado As RefuerzoImportResultado
+    Private ReadOnly _rutaJson As String
+
+    Private _grid As DataGridView
+    Private _lblResumen As Label
+    Private _chkPorCoord As CheckBox, _chkParcial As CheckBox, _chkBaja As CheckBox
+    Private _rdoSoloVacios As RadioButton, _rdoSobrescribir As RadioButton
+    Private _chkRespetarRefMod As CheckBox, _chkImportarRamas As CheckBox
+
+    Public ReadOnly Property Opciones As RefuerzoImportOpciones
+    Public Property Estadisticas As RefuerzoImportEstadisticas
+
+    ' =========================================================================
+    Public Shared Function Mostrar(proyecto As Proyecto, owner As IWin32Window) As Boolean
+        If proyecto?.Elementos?.Columnas?.Lista_Columnas Is Nothing OrElse proyecto.Elementos.Columnas.Lista_Columnas.Count = 0 Then
+            MessageBox.Show("Importe primero las tablas de ETABS (Importar todo) del mismo modelo.",
+                            "Cargar refuerzo", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return False
+        End If
+
+        Using dlg As New OpenFileDialog() With {
+            .Title = "Cargar refuerzo (JSON)",
+            .Filter = "JSON de refuerzo (*.nsr10.arco.json;*_Refuerzo_ARCO.json;*.json)|*.nsr10.arco.json;*_Refuerzo_ARCO.json;*.json",
+            .CheckFileExists = True
+        }
+            If dlg.ShowDialog(owner) <> DialogResult.OK Then Return False
+
+            Dim dto As RefuerzoImportRootDTO
+            Try
+                dto = RefuerzoImportService.Leer(dlg.FileName)
+            Catch ex As Exception
+                Logger.Error(ex, "Form_02_ImportarRefuerzo.Mostrar", dlg.FileName)
+                MessageBox.Show("No se pudo leer el archivo:" & Environment.NewLine & ex.Message,
+                                "Importación cancelada", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return False
+            End Try
+
+            Dim res = RefuerzoImportService.Emparejar(dto, proyecto)
+            Using frm As New Form_02_ImportarRefuerzo(proyecto, res, dlg.FileName)
+                If frm.ShowDialog(owner) <> DialogResult.OK Then Return False
+                Logger.Info("Form_02_ImportarRefuerzo",
+                            $"Fuente: {dlg.FileName} · columnas aplicadas={frm.Estadisticas?.ColumnasAplicadas}")
+                Return True
+            End Using
+        End Using
+    End Function
+
+    Public Sub New(proyecto As Proyecto, resultado As RefuerzoImportResultado, rutaJson As String)
+        _proyecto = proyecto
+        _resultado = resultado
+        _rutaJson = rutaJson
+        Me.Opciones = New RefuerzoImportOpciones()
+        BuildUI()
+        RefrescarResumen()
+        RefrescarGrilla()
+    End Sub
+
+    Public Sub New()
+        ' Constructor sin parámetros para smoke test.
+        _proyecto = New Proyecto()
+        _resultado = New RefuerzoImportResultado()
+        _rutaJson = ""
+        Me.Opciones = New RefuerzoImportOpciones()
+        BuildUI()
+    End Sub
+
+    ' =========================================================================
+    Private Sub BuildUI()
+        Me.Text = "Cargar refuerzo de columnas (JSON) — vista previa"
+        Me.Size = New Size(1150, 640)
+        Me.MinimumSize = New Size(920, 500)
+        Me.StartPosition = FormStartPosition.CenterParent
+        Me.FormBorderStyle = FormBorderStyle.Sizable
+        Me.Font = New Font("Segoe UI", 9)
+
+        Dim top As New Panel With {.Dock = DockStyle.Top, .Height = 90, .BackColor = Color.FromArgb(245, 245, 248),
+                                    .Padding = New Padding(12, 10, 12, 4)}
+        _lblResumen = New Label With {.Dock = DockStyle.Fill, .TextAlign = ContentAlignment.TopLeft,
+                                       .Font = New Font("Segoe UI", 9)}
+        top.Controls.Add(_lblResumen)
+
+        Dim filtros As New Panel With {.Dock = DockStyle.Top, .Height = 46, .Padding = New Padding(12, 8, 12, 8)}
+        _chkPorCoord = New CheckBox With {.Text = "Incluir ""por_coordenadas""", .AutoSize = True, .Location = New Point(0, 6)}
+        _chkParcial = New CheckBox With {.Text = "Incluir ""parcial""", .AutoSize = True, .Location = New Point(220, 6)}
+        _chkBaja = New CheckBox With {.Text = "Incluir confianza ""baja""", .AutoSize = True, .Location = New Point(380, 6)}
+        AddHandler _chkPorCoord.CheckedChanged, Sub(s, e) RefrescarGrilla()
+        AddHandler _chkParcial.CheckedChanged, Sub(s, e) RefrescarGrilla()
+        AddHandler _chkBaja.CheckedChanged, Sub(s, e) RefrescarGrilla()
+        filtros.Controls.AddRange({_chkPorCoord, _chkParcial, _chkBaja})
+
+        _grid = New DataGridView With {.Dock = DockStyle.Fill, .ReadOnly = True,
+                                        .SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                                        .AllowUserToAddRows = False, .AllowUserToDeleteRows = False,
+                                        .RowHeadersVisible = False, .BackgroundColor = Color.White,
+                                        .AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill}
+        _grid.Columns.Add("Story", "Piso")
+        _grid.Columns.Add("Label", "Label")
+        _grid.Columns.Add("Match", "Match")
+        _grid.Columns.Add("Conf", "Confianza")
+        _grid.Columns.Add("BxH", "B×H (plano)")
+        _grid.Columns.Add("RamasPlano", "Ramas largo/corto (plano)")
+        _grid.Columns.Add("RamasARCO", "Mapeado (ARCO B≤H)")
+        _grid.Columns.Add("Accion", "Acción")
+        _grid.Columns.Add("Motivo", "Motivo / Notas")
+        _grid.Columns("BxH").FillWeight = 90
+        _grid.Columns("RamasPlano").FillWeight = 150
+        _grid.Columns("RamasARCO").FillWeight = 150
+        _grid.Columns("Motivo").FillWeight = 230
+
+        Dim modo As New Panel With {.Dock = DockStyle.Bottom, .Height = 46, .Padding = New Padding(12, 8, 12, 4)}
+        _rdoSoloVacios = New RadioButton With {.Text = "Solo llenar vacíos", .Checked = True, .AutoSize = True, .Location = New Point(0, 6)}
+        _rdoSobrescribir = New RadioButton With {.Text = "Sobrescribir celdas con valor", .AutoSize = True, .Location = New Point(180, 6)}
+        _chkRespetarRefMod = New CheckBox With {.Text = "Sobrescribir incluso lo editado manualmente",
+                                                 .AutoSize = True, .Location = New Point(410, 6)}
+        _chkImportarRamas = New CheckBox With {.Text = "Importar ramas", .Checked = True,
+                                                .AutoSize = True, .Location = New Point(770, 6)}
+        modo.Controls.AddRange({_rdoSoloVacios, _rdoSobrescribir, _chkRespetarRefMod, _chkImportarRamas})
+
+        Dim botones As New Panel With {.Dock = DockStyle.Bottom, .Height = 52, .BackColor = Color.FromArgb(240, 240, 244)}
+        Dim btnAplicar As New Button With {.Text = "  Aplicar", .Size = New Size(110, 32),
+                                            .Font = New Font("Segoe UI Semibold", 9, FontStyle.Bold),
+                                            .ForeColor = Color.White, .BackColor = Color.FromArgb(87, 87, 87),
+                                            .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
+        btnAplicar.FlatAppearance.BorderSize = 0
+        Dim btnCerrar As New Button With {.Text = "Cancelar", .Size = New Size(90, 32),
+                                           .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand,
+                                           .DialogResult = DialogResult.Cancel}
+        AddHandler botones.Resize, Sub(s, e)
+                                       btnCerrar.Location = New Point(botones.Width - 106, 10)
+                                       btnAplicar.Location = New Point(botones.Width - 228, 10)
+                                   End Sub
+        AddHandler btnAplicar.Click, AddressOf Aplicar_Click
+        botones.Controls.AddRange({btnAplicar, btnCerrar})
+        Me.AcceptButton = btnAplicar
+        Me.CancelButton = btnCerrar
+
+        Me.Controls.Add(_grid)
+        Me.Controls.Add(modo)
+        Me.Controls.Add(botones)
+        Me.Controls.Add(filtros)
+        Me.Controls.Add(top)
+    End Sub
+
+    Private Sub RefrescarResumen()
+        If _resultado Is Nothing Then Return
+        Dim porMq = _resultado.Columnas.GroupBy(Function(c) If(c.Dto_MatchQuality, "").ToLowerInvariant()).ToDictionary(Function(g) g.Key, Function(g) g.Count())
+        Dim porConf = _resultado.Columnas.GroupBy(Function(c) If(c.Dto_Confianza, "").ToLowerInvariant()).ToDictionary(Function(g) g.Key, Function(g) g.Count())
+        Dim empareja = _resultado.Columnas.Where(Function(c) c.Tramo IsNot Nothing).Count()
+        Dim total = _resultado.Columnas.Count
+        Dim conBarraNoImp = _resultado.Columnas.Where(Function(c) c.BarrasNoImportables).Count()
+
+        Dim sb As New Text.StringBuilder()
+        sb.AppendLine($"Fuente: {Path.GetFileName(_rutaJson)}  ·  Estructura: {_resultado.Dto?.Estructura}  ·  ETABS: {Path.GetFileName(If(_resultado.Dto?.ModeloOrigen?.Etabs, ""))}")
+        sb.AppendLine($"Emparejadas: {empareja} de {total}   ·   en ARCO sin JSON: {_resultado.ColumnasEnARCOSinJSON.Count}   ·   con barras no importables (#9/#11): {conBarraNoImp}")
+        sb.AppendLine("Match: " & String.Join(" · ", {"exacto", "dividido", "compuesto", "por_coordenadas", "parcial", "ambiguo"}.
+                      Select(Function(k) $"{k} {ValorO(porMq, k)}")))
+        sb.AppendLine($"Confianza: alta {ValorO(porConf, "alta")} · media {ValorO(porConf, "media")} · baja {ValorO(porConf, "baja")}")
+        _lblResumen.Text = sb.ToString()
+    End Sub
+
+    Private Shared Function ValorO(d As Dictionary(Of String, Integer), k As String) As Integer
+        Dim n As Integer = 0
+        d.TryGetValue(k, n)
+        Return n
+    End Function
+
+    Private Sub RefrescarGrilla()
+        If _grid Is Nothing OrElse _resultado Is Nothing Then Return
+        _grid.Rows.Clear()
+        For Each c In _resultado.Columnas
+            If Not PasaFiltros(c) Then Continue For
+            Dim idx = _grid.Rows.Add(New Object() {
+                c.Dto?.Story, c.Dto?.Label, c.Dto_MatchQuality, c.Dto_Confianza,
+                BxHTexto(c), RamasPlanoTexto(c), RamasARCOTexto(c),
+                c.Accion.ToString(), ComponerMotivo(c)
+            })
+            TeñirFila(_grid.Rows(idx), c)
+        Next
+    End Sub
+
+    Private Function PasaFiltros(c As ColumnaMatchInfo) As Boolean
+        Dim mq = If(c.Dto_MatchQuality, "").ToLowerInvariant()
+        Dim conf = If(c.Dto_Confianza, "").ToLowerInvariant()
+        If mq = "por_coordenadas" AndAlso Not _chkPorCoord.Checked Then Return False
+        If mq = "parcial" AndAlso Not _chkParcial.Checked Then Return False
+        If conf = "baja" AndAlso Not _chkBaja.Checked Then Return False
+        Return True
+    End Function
+
+    Private Shared Function BxHTexto(c As ColumnaMatchInfo) As String
+        Dim sp = c.Dto?.SeccionPlano
+        If sp Is Nothing OrElse Not sp.BM.HasValue OrElse Not sp.HM.HasValue Then Return ""
+        Return $"{sp.BM.Value:0.00} × {sp.HM.Value:0.00}"
+    End Function
+
+    Private Shared Function RamasPlanoTexto(c As ColumnaMatchInfo) As String
+        Dim e = c.Dto?.Estribos
+        If e Is Nothing OrElse Not e.RamasLargo.HasValue OrElse Not e.RamasCorto.HasValue Then Return ""
+        Return $"{e.RamasLargo.Value} / {e.RamasCorto.Value}"
+    End Function
+
+    Private Shared Function RamasARCOTexto(c As ColumnaMatchInfo) As String
+        Dim e = c.Dto?.Estribos
+        If e Is Nothing OrElse Not e.RamasLargo.HasValue OrElse Not e.RamasCorto.HasValue Then Return ""
+        If c.Tramo Is Nothing Then Return ""
+        Dim largo = e.RamasLargo.Value, corto = e.RamasCorto.Value
+        If c.Tramo.B_Plano > 0 AndAlso c.Tramo.H_Plano > 0 AndAlso c.Tramo.B_Plano > c.Tramo.H_Plano Then
+            Dim tmp = largo : largo = corto : corto = tmp
+            Return $"{largo} / {corto}  (girado)"
+        End If
+        Return $"{largo} / {corto}"
+    End Function
+
+    Private Shared Function ComponerMotivo(c As ColumnaMatchInfo) As String
+        Dim partes As New List(Of String)
+        If Not String.IsNullOrWhiteSpace(c.Motivo) Then partes.Add(c.Motivo)
+        If c.Columna IsNot Nothing AndAlso c.Columna.Ref_Modificado Then partes.Add("ya editado en ARCO")
+        If c.BarrasNoImportables Then partes.Add("barras #9/#11 no importables (se omiten; el resto se aplica)")
+        If c.Dto?.Banderas IsNot Nothing AndAlso c.Dto.Banderas.Count > 0 Then partes.Add("banderas: " & String.Join(", ", c.Dto.Banderas))
+        If c.Dto?.Notas IsNot Nothing AndAlso c.Dto.Notas.Count > 0 Then partes.Add(String.Join("; ", c.Dto.Notas))
+        Return String.Join(" · ", partes)
+    End Function
+
+    Private Shared Sub TeñirFila(fila As DataGridViewRow, c As ColumnaMatchInfo)
+        Select Case c.Accion
+            Case AccionImport.Omitir : fila.DefaultCellStyle.BackColor = Color.FromArgb(245, 245, 245)
+            Case AccionImport.Revisar : fila.DefaultCellStyle.BackColor = Color.FromArgb(255, 243, 205)
+            Case AccionImport.Importar
+                Dim requirioGiro = c.Tramo IsNot Nothing AndAlso c.Tramo.B_Plano > c.Tramo.H_Plano
+                If c.BarrasNoImportables OrElse requirioGiro Then
+                    fila.DefaultCellStyle.BackColor = Color.FromArgb(255, 249, 220) ' amarillo pálido
+                ElseIf c.Columna IsNot Nothing AndAlso c.Columna.Ref_Modificado Then
+                    fila.DefaultCellStyle.BackColor = Color.FromArgb(235, 244, 255)
+                End If
+        End Select
+    End Sub
+
+    Private Sub Aplicar_Click(sender As Object, e As EventArgs)
+        Opciones.SobrescribirConValor = _rdoSobrescribir.Checked
+        Opciones.SobrescribirRefModificado = _chkRespetarRefMod.Checked
+        Opciones.IncluirPorCoordenadasYParcial = _chkPorCoord.Checked OrElse _chkParcial.Checked
+        Opciones.IncluirConfianzaBaja = _chkBaja.Checked
+        Opciones.ImportarRamasColumnas = _chkImportarRamas.Checked
+        Me.Estadisticas = RefuerzoImportService.Aplicar(_resultado, Opciones)
+        MessageBox.Show($"Columnas aplicadas: {Estadisticas.ColumnasAplicadas}" & Environment.NewLine &
+                        $"Celdas sobrescritas: {Estadisticas.CeldasSobrescritas}" & Environment.NewLine &
+                        $"Barras no importables: {Estadisticas.CeldasNoImportables}",
+                        "Importación completada", MessageBoxButtons.OK, MessageBoxIcon.Information)
+        Me.DialogResult = DialogResult.OK
+        Me.Close()
+    End Sub
+
+End Class

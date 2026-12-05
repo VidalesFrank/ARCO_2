@@ -42,6 +42,7 @@ Partial Class Form_02_PagColumnas
         Me.Secciones_Col_Pier = New System.Windows.Forms.ToolStripMenuItem()
         Me.Fuerzas_Col_Pier = New System.Windows.Forms.ToolStripMenuItem()
         Me.Importar_Todo_Col = New System.Windows.Forms.ToolStripMenuItem()
+        Me.Importar_Refuerzo_JSON_Col = New System.Windows.Forms.ToolStripMenuItem()
         Me.Insertar_Columnas = New System.Windows.Forms.ToolStripMenuItem()
         Me.Insertar_Secciones_Col = New System.Windows.Forms.ToolStripMenuItem()
         Me.Ver_Columnas = New System.Windows.Forms.ToolStripMenuItem()
@@ -192,7 +193,7 @@ Partial Class Form_02_PagColumnas
         '
         'Importar_Columnas
         '
-        Me.Importar_Columnas.DropDownItems.AddRange(New System.Windows.Forms.ToolStripItem() {Me.Importar_Col_Frame, Me.Importar_Col_Pier, Me.Importar_Todo_Col})
+        Me.Importar_Columnas.DropDownItems.AddRange(New System.Windows.Forms.ToolStripItem() {Me.Importar_Col_Frame, Me.Importar_Col_Pier, Me.Importar_Todo_Col, Me.Importar_Refuerzo_JSON_Col})
         Me.Importar_Columnas.ForeColor = System.Drawing.Color.White
         Me.Importar_Columnas.Name = "Importar_Columnas"
         Me.Importar_Columnas.Size = New System.Drawing.Size(71, 26)
@@ -277,6 +278,15 @@ Partial Class Form_02_PagColumnas
         Me.Importar_Todo_Col.Name = "Importar_Todo_Col"
         Me.Importar_Todo_Col.Size = New System.Drawing.Size(220, 22)
         Me.Importar_Todo_Col.Text = "Importar Todo (Frame + Pier)"
+        '
+        'Importar_Refuerzo_JSON_Col
+        '
+        Me.Importar_Refuerzo_JSON_Col.BackColor = System.Drawing.Color.FromArgb(CType(CType(87, Byte), Integer), CType(CType(87, Byte), Integer), CType(CType(86, Byte), Integer))
+        Me.Importar_Refuerzo_JSON_Col.ForeColor = System.Drawing.Color.White
+        Me.Importar_Refuerzo_JSON_Col.Name = "Importar_Refuerzo_JSON_Col"
+        Me.Importar_Refuerzo_JSON_Col.Size = New System.Drawing.Size(220, 22)
+        Me.Importar_Refuerzo_JSON_Col.Text = "Cargar refuerzo (JSON)…"
+        Me.Importar_Refuerzo_JSON_Col.ToolTipText = "Carga el refuerzo existente desde un archivo *.nsr10.arco.json emparejado por Story|Label contra ETABS."
         '
         'Insertar_Columnas
         '
@@ -978,6 +988,7 @@ Partial Class Form_02_PagColumnas
     Friend WithEvents Secciones_Col_Pier As ToolStripMenuItem
     Friend WithEvents Fuerzas_Col_Pier As ToolStripMenuItem
     Friend WithEvents Importar_Todo_Col As ToolStripMenuItem
+    Friend WithEvents Importar_Refuerzo_JSON_Col As ToolStripMenuItem
     Friend WithEvents Insertar_Columnas As ToolStripMenuItem
     Friend WithEvents Insertar_Secciones_Col As ToolStripMenuItem
     Friend WithEvents Ver_Columnas As ToolStripMenuItem

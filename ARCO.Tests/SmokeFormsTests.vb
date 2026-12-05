@@ -65,6 +65,8 @@ Public Class SmokeFormsTests
             "ARCO.Form_ParametrosSismicosEdificio",
             "ARCO.Form_Informe_Tecnico"
         }
+        ' Form_09/02_ImportarRefuerzo tienen constructor (Proyecto, Resultado, Ruta); los
+        ' cubre TodosLosFormsSeInstancianSinExcepcion vía su New() sin argumentos.
 
         Dim asm = GetType(ARCO.Proyecto).Assembly
         For Each nombre In tipos

@@ -709,6 +709,18 @@ SkipPierDiseno:
         End With
     End Sub
 
+    Private Sub ImportarRefuerzoJSON_Click(sender As Object, e As EventArgs) Handles Importar_Refuerzo_JSON_Col.Click
+        ' Importador de refuerzo existente desde JSON (arco-refuerzo/1.0). Form_02_ImportarRefuerzo
+        ' valida que haya columnas cargadas, abre el file dialog y aplica si el usuario confirma.
+        ' El ingeniero verá los cambios al re-seleccionar la columna en Form_02_00_PagInfoColumnas
+        ' (que repuebla la tabla desde el modelo cada vez).
+        Try
+            Form_02_ImportarRefuerzo.Mostrar(Form_00_PaginaPrincipal.proyecto, Me)
+        Catch ex As Exception
+            Logger.Error(ex, "Form_02_PagColumnas.ImportarRefuerzoJSON_Click", "")
+        End Try
+    End Sub
+
     Private Sub ImportarTodoToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles Importar_Todo_Col.Click
         ' -- 1. Selector de archivo
         Dim openFD As New OpenFileDialog() With {
