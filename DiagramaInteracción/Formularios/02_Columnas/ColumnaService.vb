@@ -1103,22 +1103,25 @@ Public Class ColumnaService
 
         tramo.Barra_Long_Min = BarraMinLongDe(rtop)
 
-        ' Área del estribo y Ash colocado. El modo "User" del formulario toma un área
-        ' desde celdas 16/17 de la grilla; el importador NUNCA produce "User" (el JSON
-        ' trae designación "#N"), así que aquí tratamos "User" como "sin área".
-        Dim areaEst As Single = 0
+        ' Área del estribo y Ash colocado. Dos modos:
+        '  - Numero_Barras_Estribo = "#N" (JSON del importador o la grilla cuando el usuario
+        '    elige una designación estándar): el área viene de AreaRefuerzo("#N") y se usa
+        '    la misma para Largo y Corto.
+        '  - Numero_Barras_Estribo = "User" (solo flujo manual): el caller UI ya escribió
+        '    tramo.As_Sent_Largo/Corto desde la grilla antes de invocarnos; no los pisamos.
         If Not String.IsNullOrEmpty(tramo.Numero_Barras_Estribo) AndAlso
            Not String.Equals(tramo.Numero_Barras_Estribo, "User", StringComparison.OrdinalIgnoreCase) Then
+            Dim areaEst As Single = 0
             Try
                 areaEst = AreaRefuerzo(tramo.Numero_Barras_Estribo)
             Catch
                 areaEst = 0
             End Try
+            tramo.As_Sent_Largo = areaEst
+            tramo.As_Sent_Corto = areaEst
         End If
-        tramo.As_Sent_Largo = areaEst
-        tramo.As_Sent_Corto = areaEst
-        tramo.Ash_Col_Largo = tramo.Num_Ramas_Largo * areaEst
-        tramo.Ash_Col_Corto = tramo.Num_Ramas_Corto * areaEst
+        tramo.Ash_Col_Largo = tramo.Num_Ramas_Largo * tramo.As_Sent_Largo
+        tramo.Ash_Col_Corto = tramo.Num_Ramas_Corto * tramo.As_Sent_Corto
     End Sub
 
     Private Shared Sub PoblarBarrasTramo(lista As List(Of Tramo_Columna.Detalles_Refuerzo_Longitudinal),
