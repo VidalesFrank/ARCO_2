@@ -41,6 +41,31 @@ Public Class cFrame
     <OptionalField>
     Public ControlPorSismoManual As Boolean
 
+    ' ── Trazabilidad del refuerzo (desde 2026-12-05, importador arco-refuerzo/1.0) ──
+
+    ''' <summary>
+    ''' True si el frame ya tiene refuerzo capturado (por la grilla manual o por el
+    ''' importador JSON). Lo usan los modos "solo vacíos" y "sobrescribir sin tocar lo
+    ''' editado" para preservar el trabajo del ingeniero. En .esm viejos lo decide una
+    ''' heurística en OnDeserialized (ver YaTieneRefuerzoNoDefault).
+    ''' </summary>
+    <OptionalField>
+    Public Ref_Modificado As Boolean
+
+    ''' <summary>Rótulo del plano estructural de donde salió el refuerzo (p. ej. "V-L").
+    ''' Lo pone el importador desde referencia_plano.rotulo cuando esté vacío.</summary>
+    <OptionalField>
+    Public NombrePlano_Rotulo As String
+
+    ''' <summary>Calidad del emparejamiento con el plano: "exacto" / "dividido" /
+    ''' "compuesto" / "por_coordenadas" / "parcial" / "ambiguo". Null = no importado.</summary>
+    <OptionalField>
+    Public MatchQuality As String
+
+    ''' <summary>Confianza del dato del plano: "alta" / "media" / "baja". Null = no importado.</summary>
+    <OptionalField>
+    Public Confianza As String
+
     ' Eje estructural más cercano al apoyo (GridID de ETABS, ej. "A", "1")
     <OptionalField>
     Private _ejeApoyoI As String
@@ -76,7 +101,37 @@ Public Class cFrame
         If RefuerzoTransversal Is Nothing Then RefuerzoTransversal = New List(Of cRefuerzoTransversalZona)
         If RevisionCortante Is Nothing Then RevisionCortante = New List(Of cRevisionCortanteZona)
         ' CortantePlastico puede ser Nothing en proyectos viejos — se deja null, el código lo verifica antes de usar
+
+        ' Trazabilidad del refuerzo: en .esm guardado antes del 2026-12-05 estos campos
+        ' llegan en default (False / Nothing). Para no "regalar" los frames al importador,
+        ' heurística: Ref_Modificado = True si ya hay barras longitudinales o si el
+        ' transversal se desvía del default automático (10 estribos / #3 / 2 ramas / 0.10 m).
+        If Not Ref_Modificado Then Ref_Modificado = YaTieneRefuerzoNoDefault()
     End Sub
+
+    ''' <summary>True si el frame tiene refuerzo capturado por encima del default: cualquier
+    ''' barra longitudinal o estribos que difieran del automático de ARCO. Se usa para la
+    ''' heurística de .esm viejos al deserializar.</summary>
+    Public Function YaTieneRefuerzoNoDefault() As Boolean
+        If RefuerzoSuperior IsNot Nothing Then
+            For Each tramo In RefuerzoSuperior
+                If tramo?.Barras IsNot Nothing AndAlso tramo.Barras.Values.Any(Function(c) c > 0) Then Return True
+            Next
+        End If
+        If RefuerzoInferior IsNot Nothing Then
+            For Each tramo In RefuerzoInferior
+                If tramo?.Barras IsNot Nothing AndAlso tramo.Barras.Values.Any(Function(c) c > 0) Then Return True
+            Next
+        End If
+        If RefuerzoTransversal IsNot Nothing Then
+            For Each z In RefuerzoTransversal
+                If z Is Nothing Then Continue For
+                If z.NumEstribos <> 10 OrElse z.NumeroBarra <> 3 OrElse z.CantEstribos <> 2 _
+                   OrElse Math.Abs(z.Separacion - 0.1) > 0.0001 Then Return True
+            Next
+        End If
+        Return False
+    End Function
 
     Public Overrides Function ToString() As String
         Return $"{Story} - {ElementLabel} - {ObjectLabel} ({JointI}, {JointJ})"

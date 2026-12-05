@@ -22,6 +22,15 @@ Public Class Columna
     ' ===== Estado y edición =====
     Public Ref_Modificado As Boolean
 
+    ' ===== Trazabilidad del refuerzo (desde 2026-12-05, importador arco-refuerzo/1.0) =====
+    ''' <summary>Rótulo de la columna en el plano estructural (p. ej. "L4'"). Lo pone el
+    ''' importador desde referencia_plano.columna cuando esté vacío.</summary>
+    <OptionalField> Public NombrePlano_Columna As String
+    ''' <summary>Calidad del emparejamiento con el plano. Ver cFrame.MatchQuality.</summary>
+    <OptionalField> Public MatchQuality As String
+    ''' <summary>Confianza del dato del plano. Ver cFrame.Confianza.</summary>
+    <OptionalField> Public Confianza As String
+
     ' ===== Tramos =====
     <OptionalField> Public Lista_Tramos_Columnas As New List(Of Tramo_Columna)
 

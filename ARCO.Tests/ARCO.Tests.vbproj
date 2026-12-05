@@ -61,7 +61,9 @@
   </ItemGroup>
 
   <!-- Fixtures: se copian al directorio de salida para que las pruebas los lean
-       por ruta relativa sin depender del cwd del test runner. -->
+       por ruta relativa sin depender del cwd del test runner. Incluye los JSON
+       de refuerzo (arco-refuerzo/1.0) copiados desde Dropbox; el servicio
+       nunca escribe al origen. -->
   <ItemGroup>
     <None Include="Fixtures\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

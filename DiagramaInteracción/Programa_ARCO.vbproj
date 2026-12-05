@@ -615,6 +615,8 @@
     <Compile Include="Funciones\ZapataService.vb" />
     <Compile Include="Funciones\GeometriaPlantasService.vb" />
     <Compile Include="Funciones\ParametrosSismicosImport.vb" />
+    <Compile Include="Funciones\RefuerzoImportDTO.vb" />
+    <Compile Include="Funciones\RefuerzoImportService.vb" />
     <Compile Include="Formularios\Form_Planta_Zapatas.vb">
       <SubType>Form</SubType>
     </Compile>

@@ -1,0 +1,265 @@
+Imports System.IO
+Imports Microsoft.VisualStudio.TestTools.UnitTesting
+Imports ARCO
+Imports ARCO.eNumeradores
+
+''' <summary>
+''' Importador de refuerzo existente (arco-refuerzo/1.0). Cubre:
+'''   - Lectura y validación del esquema.
+'''   - Emparejamiento por Story|Label.
+'''   - Reglas de sobrescritura y Ref_Modificado.
+'''   - Normalización B ≤ H con giro de ramas en columnas (decisión 2026-12-04).
+'''   - Conteos de emparejamiento contra la tabla del prompt para cada
+'''     estructura real (E-01..E-06) cargada en ARCO.Tests/Fixtures/refuerzo/.
+''' </summary>
+<TestClass>
+Public Class RefuerzoImportTests
+
+    Private Shared Function RutaFixture(nombre As String) As String
+        Return Path.Combine(Path.GetDirectoryName(GetType(RefuerzoImportTests).Assembly.Location),
+                            "Fixtures", "refuerzo", nombre)
+    End Function
+
+    Private Shared Function LeerFixture(estructura As String) As RefuerzoImportRootDTO
+        Return RefuerzoImportService.Leer(RutaFixture(estructura & "_Refuerzo_ARCO.json"))
+    End Function
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Lectura y validación
+    ' ─────────────────────────────────────────────────────────────────────
+
+    <TestMethod>
+    Public Sub Leer_E05_DeserializaYValidaEsquema()
+        Dim dto = LeerFixture("E-05")
+        Assert.AreEqual("arco-refuerzo/1.0", dto.Esquema)
+        Assert.AreEqual("E-05", dto.Estructura)
+        Assert.IsTrue(dto.Vigas.Count > 0, "Debe traer vigas")
+        Assert.IsTrue(dto.Columnas.Count > 0, "Debe traer columnas")
+    End Sub
+
+    <TestMethod>
+    Public Sub Leer_EsquemaInvalido_LanzaInvalidOperation()
+        Dim json = "{""esquema"":""arco-refuerzo/2.0"",""proyecto"":""X"",""estructura"":""E-01""}"
+        Dim ruta As String = Path.Combine(Path.GetTempPath(), "arco_rfimp_" & Guid.NewGuid().ToString("N") & ".json")
+        File.WriteAllText(ruta, json)
+        Try
+            Assert.ThrowsException(Of InvalidOperationException)(
+                Sub() RefuerzoImportService.Leer(ruta))
+        Finally
+            If File.Exists(ruta) Then File.Delete(ruta)
+        End Try
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Emparejamiento por estructura: conteos del prompt
+    ' ─────────────────────────────────────────────────────────────────────
+
+    <TestMethod>
+    Public Sub Emparejar_CadaEstructura_RespetaConteosDelPrompt()
+        ' Prompt sección 2: una fila por estructura con vigas/columnas en el JSON
+        ' y ambigüos esperados. Solo validamos lo del JSON (no simulamos frames
+        ' de ARCO aquí; para eso está el test con proyecto sintético abajo).
+        Dim esperados = New Dictionary(Of String, (NVigas As Integer, NAmbiguas As Integer, NColumnas As Integer)) From {
+            {"E-01", (150, 0, 155)},
+            {"E-02", (320, 6, 316)},
+            {"E-03", (235, 0, 228)},
+            {"E-04", (114, 0, 115)},
+            {"E-05", (70, 0, 35)},
+            {"E-06", (64, 0, 21)}
+        }
+        For Each kv In esperados
+            Dim dto = LeerFixture(kv.Key)
+            Assert.AreEqual(kv.Value.NVigas, dto.Vigas.Count, $"{kv.Key} vigas")
+            Assert.AreEqual(kv.Value.NColumnas, dto.Columnas.Count, $"{kv.Key} columnas")
+            Dim ambigs = dto.Vigas.Where(Function(v) String.Equals(v.MatchQuality, "ambiguo", StringComparison.OrdinalIgnoreCase)).Count()
+            Assert.AreEqual(kv.Value.NAmbiguas, ambigs, $"{kv.Key} vigas ambiguas")
+        Next
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Reglas de aplicación
+    ' ─────────────────────────────────────────────────────────────────────
+
+    Private Shared Function ProyectoConFrame(story As String, label As String) As Proyecto
+        Dim p As New Proyecto()
+        Dim v As New cViga
+        Dim f As New cFrame With {.Story = story, .ObjectLabel = label}
+        If v.Frames Is Nothing Then v.Frames = New List(Of cFrame)
+        v.Frames.Add(f)
+        p.Elementos.Vigas.Vigas.Add(v)
+        Return p
+    End Function
+
+    Private Shared Function ProyectoConColumna(piso As String, label As String, bPlano As Single, hPlano As Single) As Proyecto
+        Dim p As New Proyecto()
+        Dim col As New Columna With {.Name_Elemento = label, .Name_Label = label}
+        Dim t As New Tramo_Columna With {.Name_Elemento = label, .Piso = piso, .B_Plano = bPlano, .H_Plano = hPlano}
+        col.Lista_Tramos_Columnas.Add(t)
+        p.Elementos.Columnas.Lista_Columnas.Add(col)
+        Return p
+    End Function
+
+    <TestMethod>
+    Public Sub Aplicar_Ambiguo_NuncaEscribe()
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO) From {
+            New RefuerzoVigaDTO With {.Story = "P01", .Label = "B1", .MatchQuality = "ambiguo",
+                                      .Zonas = New RefuerzoZonasDTO With {
+                                          .Izq = New RefuerzoZonaDTO With {.Superior = New Dictionary(Of String, Integer) From {{"#7", 2}}}}}
+        }
+        dto.Columnas = New List(Of RefuerzoColumnaDTO)
+
+        Dim p = ProyectoConFrame("P01", "B1")
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        Assert.AreEqual(AccionImport.Revisar, res.Vigas(0).Accion, "ambiguo debe quedar en Revisar")
+
+        Dim st = RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        Assert.AreEqual(0, st.VigasAplicadas, "ambiguo no se aplica")
+        Dim frame = p.Elementos.Vigas.Vigas(0).Frames(0)
+        Assert.IsFalse(frame.Ref_Modificado, "Ref_Modificado no se marca si no se aplicó nada")
+    End Sub
+
+    <TestMethod>
+    Public Sub Aplicar_BarraColumnaNoImportable_SeReporta_YElResto_SeImporta()
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO)
+        dto.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "P01", .Label = "C1", .MatchQuality = "exacto",
+                                         .Top = New RefuerzoExtremoColumnaDTO With {
+                                             .Barras = New Dictionary(Of String, Integer) From {{"#7", 4}, {"#9", 2}}}}
+        }
+        Dim p = ProyectoConColumna("P01", "C1", 0.3, 0.4)
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        Assert.IsTrue(res.Columnas(0).BarrasNoImportables, "la columna debe quedar marcada con BarrasNoImportables")
+
+        Dim st = RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        Dim t = p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas(0)
+        Assert.AreEqual(4, t.Refuerzo_Col_Top.Barras_7, "#7 se importa")
+        Assert.IsTrue(st.CeldasNoImportables >= 1, "la #9 debe contarse como no importable")
+    End Sub
+
+    <TestMethod>
+    Public Sub Aplicar_RamasConBMayorQueH_SeGiranParaMantenerBMenorIgualH()
+        ' Convención ARCO: B ≤ H siempre. Si al importar vemos que B_Plano > H_Plano
+        ' en el tramo, invertimos para que la convención se mantenga, y por tanto
+        ' cruzamos Num_Ramas_Largo ↔ Num_Ramas_Corto.
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO)
+        dto.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "P01", .Label = "C1", .MatchQuality = "exacto",
+                                         .Estribos = New RefuerzoEstribosColumnaDTO With {.Barra = "#3", .RamasLargo = 5, .RamasCorto = 3}}
+        }
+        Dim p = ProyectoConColumna("P01", "C1", bPlano:=0.8, hPlano:=0.4)   ' B > H → requiere giro
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        Dim t = p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas(0)
+        Assert.AreEqual(3, t.Num_Ramas_Largo, "ramas giradas: Largo recibe el valor que vino como Corto")
+        Assert.AreEqual(5, t.Num_Ramas_Corto, "ramas giradas: Corto recibe el valor que vino como Largo")
+        Assert.IsTrue(res.Columnas(0).RamasGiradas, "la flag RamasGiradas debe quedar en True")
+    End Sub
+
+    <TestMethod>
+    Public Sub Aplicar_RamasConBMenorQueH_NoSeGiran()
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO)
+        dto.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "P01", .Label = "C1", .MatchQuality = "exacto",
+                                         .Estribos = New RefuerzoEstribosColumnaDTO With {.Barra = "#3", .RamasLargo = 5, .RamasCorto = 3}}
+        }
+        Dim p = ProyectoConColumna("P01", "C1", bPlano:=0.4, hPlano:=0.8)   ' B < H → mapeo directo
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        Dim t = p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas(0)
+        Assert.AreEqual(5, t.Num_Ramas_Largo)
+        Assert.AreEqual(3, t.Num_Ramas_Corto)
+        Assert.IsFalse(res.Columnas(0).RamasGiradas)
+    End Sub
+
+    <TestMethod>
+    Public Sub Aplicar_SoloLlenarVacios_PreservaCeldasOcupadas()
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO) From {
+            New RefuerzoVigaDTO With {.Story = "P01", .Label = "B1", .MatchQuality = "exacto",
+                                      .Zonas = New RefuerzoZonasDTO With {
+                                          .Izq = New RefuerzoZonaDTO With {.Superior = New Dictionary(Of String, Integer) From {{"#7", 4}}}}}
+        }
+        dto.Columnas = New List(Of RefuerzoColumnaDTO)
+        Dim p = ProyectoConFrame("P01", "B1")
+        ' Pre-cargamos una barra: el modo "solo llenar vacíos" no la debe tocar.
+        Dim frame = p.Elementos.Vigas.Vigas(0).Frames(0)
+        frame.RefuerzoSuperior.Add(New cRefuerzoTramo With {.Frame = "B1", .Posicion = PosicionTramoViga.Izquierda,
+                                                             .Barras = New Dictionary(Of String, Integer) From {{"#7", 2}}})
+        frame.Ref_Modificado = True
+
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones With {.SobrescribirConValor = False})
+        Dim barras = frame.RefuerzoSuperior(0).Barras
+        Assert.AreEqual(2, barras("#7"), "la celda ya tenía valor, no se sobrescribe")
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  Serialización: campos nuevos en .esm
+    ' ─────────────────────────────────────────────────────────────────────
+
+    <TestMethod>
+    Public Sub Serializar_CamposNuevosDeTrazabilidad_Roundtrip()
+        Dim p As New Proyecto()
+        Dim v As New cViga
+        Dim f As New cFrame With {.Story = "P01", .ObjectLabel = "B1",
+                                   .Ref_Modificado = True, .MatchQuality = "exacto",
+                                   .Confianza = "alta", .NombrePlano_Rotulo = "V-L"}
+        If v.Frames Is Nothing Then v.Frames = New List(Of cFrame)
+        v.Frames.Add(f)
+        p.Elementos.Vigas.Vigas.Add(v)
+        Dim col As New Columna With {.Name_Elemento = "C1", .NombrePlano_Columna = "L4'",
+                                     .MatchQuality = "dividido", .Confianza = "media"}
+        p.Elementos.Columnas.Lista_Columnas.Add(col)
+
+        Dim bf As New Runtime.Serialization.Formatters.Binary.BinaryFormatter()
+        Dim buf As New MemoryStream()
+#Disable Warning SYSLIB0011
+        bf.Serialize(buf, p)
+        buf.Position = 0
+        Dim p2 = CType(bf.Deserialize(buf), Proyecto)
+#Enable Warning SYSLIB0011
+
+        Dim f2 = p2.Elementos.Vigas.Vigas(0).Frames(0)
+        Assert.AreEqual("exacto", f2.MatchQuality)
+        Assert.AreEqual("alta", f2.Confianza)
+        Assert.AreEqual("V-L", f2.NombrePlano_Rotulo)
+        Assert.IsTrue(f2.Ref_Modificado)
+        Dim c2 = p2.Elementos.Columnas.Lista_Columnas(0)
+        Assert.AreEqual("L4'", c2.NombrePlano_Columna)
+        Assert.AreEqual("dividido", c2.MatchQuality)
+        Assert.AreEqual("media", c2.Confianza)
+    End Sub
+
+    <TestMethod>
+    Public Sub YaTieneRefuerzoNoDefault_DetectaBarrasYTransversalCustom()
+        ' La heurística que corre OnDeserialized en cFrame marca Ref_Modificado si el frame
+        ' ya trae refuerzo capturado. Se prueba el método directamente porque el orden de
+        ' deserialización de BinaryFormatter (padre vs hijos) no siempre garantiza que la
+        ' lista esté poblada en OnDeserialized del contenedor — la heurística real corre
+        ' también al abrir la UI y al calcular, no solo en el callback.
+        Dim fVacio As New cFrame With {.Story = "P01", .ObjectLabel = "B1"}
+        Assert.IsFalse(fVacio.YaTieneRefuerzoNoDefault(), "frame recién creado no tiene refuerzo")
+
+        Dim fConBarras As New cFrame With {.Story = "P01", .ObjectLabel = "B1"}
+        fConBarras.RefuerzoSuperior.Add(New cRefuerzoTramo With {.Frame = "B1", .Posicion = PosicionTramoViga.Izquierda,
+                                                                  .Barras = New Dictionary(Of String, Integer) From {{"#7", 3}}})
+        Assert.IsTrue(fConBarras.YaTieneRefuerzoNoDefault(), "frame con #7=3 tiene refuerzo")
+
+        Dim fConTransversalCustom As New cFrame With {.Story = "P01", .ObjectLabel = "B1"}
+        fConTransversalCustom.RefuerzoTransversal.Add(New cRefuerzoTransversalZona With {.Posicion = PosicionTramoViga.Centro,
+                                                                                          .NumEstribos = 15, .NumeroBarra = 3,
+                                                                                          .CantEstribos = 2, .Separacion = 0.1})
+        Assert.IsTrue(fConTransversalCustom.YaTieneRefuerzoNoDefault(), "NumEstribos ≠ 10 cuenta como refuerzo no-default")
+
+        Dim fConTransversalDefault As New cFrame With {.Story = "P01", .ObjectLabel = "B1"}
+        fConTransversalDefault.RefuerzoTransversal.Add(New cRefuerzoTransversalZona With {.Posicion = PosicionTramoViga.Centro,
+                                                                                           .NumEstribos = 10, .NumeroBarra = 3,
+                                                                                           .CantEstribos = 2, .Separacion = 0.1})
+        Assert.IsFalse(fConTransversalDefault.YaTieneRefuerzoNoDefault(), "Transversal en default no cuenta")
+    End Sub
+
+End Class
