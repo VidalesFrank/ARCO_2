@@ -198,6 +198,82 @@ Public Class RefuerzoImportTests
     End Sub
 
     <TestMethod>
+    Public Sub Aplicar_PropagaNombrePlanoRotuloALaViga_SiNoFueEditadoAMano()
+        ' La lista del módulo de vigas muestra cViga.NombreDisplay, que usa NombrePlano
+        ' antes que el Nombre autogenerado. Al importar, la viga debe quedar marcada
+        ' con el rótulo del plano (ej. "V-L") para que el ingeniero la reconozca.
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO) From {
+            New RefuerzoVigaDTO With {.Story = "P01", .Label = "B1", .MatchQuality = "exacto",
+                                      .Zonas = New RefuerzoZonasDTO With {
+                                          .Izq = New RefuerzoZonaDTO With {.Superior = New Dictionary(Of String, Integer) From {{"#7", 4}}}},
+                                      .ReferenciaPlano = New RefuerzoReferenciaPlanoVigaDTO With {.Rotulo = "V-L", .Plano = "E205170RV2"}}
+        }
+        dto.Columnas = New List(Of RefuerzoColumnaDTO)
+        Dim p = ProyectoConFrame("P01", "B1")
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        Dim viga = p.Elementos.Vigas.Vigas(0)
+        Assert.AreEqual("V-L", viga.NombrePlano, "La viga debe quedar marcada con el rótulo del plano")
+        StringAssert.Contains(viga.NombreDisplay, "V-L", "NombreDisplay debe usar NombrePlano")
+    End Sub
+
+    <TestMethod>
+    Public Sub Aplicar_NoPisaNombrePlanoSiEsNombreEditadoAMano()
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO) From {
+            New RefuerzoVigaDTO With {.Story = "P01", .Label = "B1", .MatchQuality = "exacto",
+                                      .Zonas = New RefuerzoZonasDTO With {
+                                          .Izq = New RefuerzoZonaDTO With {.Superior = New Dictionary(Of String, Integer) From {{"#7", 4}}}},
+                                      .ReferenciaPlano = New RefuerzoReferenciaPlanoVigaDTO With {.Rotulo = "V-L"}}
+        }
+        dto.Columnas = New List(Of RefuerzoColumnaDTO)
+        Dim p = ProyectoConFrame("P01", "B1")
+        Dim viga = p.Elementos.Vigas.Vigas(0)
+        viga.NombrePlano = "Mi nombre"
+        viga.NombreManualEditado = True
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        Assert.AreEqual("Mi nombre", viga.NombrePlano, "El nombre tipeado por el ingeniero debe preservarse")
+    End Sub
+
+    <TestMethod>
+    Public Sub Aplicar_PropagaNameLabelDeColumnaSiSigueIgualAETABS()
+        ' Columna.Name_Label es lo que el usuario puede renombrar; Name_Elemento es
+        ' la etiqueta de ETABS. Si Name_Label coincide con Name_Elemento (no renombrada),
+        ' el importador la pone al rótulo del plano ("L4'"). Si ya fue renombrada, no se toca.
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO)
+        dto.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "P01", .Label = "C7", .MatchQuality = "exacto",
+                                         .Top = New RefuerzoExtremoColumnaDTO With {
+                                             .Barras = New Dictionary(Of String, Integer) From {{"#7", 6}}},
+                                         .ReferenciaPlano = New RefuerzoReferenciaPlanoColumnaDTO With {.Columna = "L4'"}}
+        }
+        Dim p = ProyectoConColumna("P01", "C7", 0.6, 0.7)
+        ' Name_Label = Name_Elemento al crearlo (no renombrado)
+        p.Elementos.Columnas.Lista_Columnas(0).Name_Label = "C7"
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        Assert.AreEqual("L4'", p.Elementos.Columnas.Lista_Columnas(0).Name_Label)
+
+        ' Caso 2: ya renombrada por el usuario → NO se pisa
+        Dim p2 = ProyectoConColumna("P02", "C8", 0.6, 0.7)
+        p2.Elementos.Columnas.Lista_Columnas(0).Name_Label = "Col del hall"
+        Dim dto2 As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto2.Vigas = New List(Of RefuerzoVigaDTO)
+        dto2.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "P02", .Label = "C8", .MatchQuality = "exacto",
+                                         .Top = New RefuerzoExtremoColumnaDTO With {.Barras = New Dictionary(Of String, Integer) From {{"#7", 6}}},
+                                         .ReferenciaPlano = New RefuerzoReferenciaPlanoColumnaDTO With {.Columna = "M3"}}
+        }
+        Dim res2 = RefuerzoImportService.Emparejar(dto2, p2)
+        RefuerzoImportService.Aplicar(res2, New RefuerzoImportOpciones())
+        Assert.AreEqual("Col del hall", p2.Elementos.Columnas.Lista_Columnas(0).Name_Label,
+                        "El label ya renombrado debe preservarse")
+    End Sub
+
+    <TestMethod>
     Public Sub Aplicar_SoloLlenarVacios_PreservaCeldasOcupadas()
         Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
         dto.Vigas = New List(Of RefuerzoVigaDTO) From {

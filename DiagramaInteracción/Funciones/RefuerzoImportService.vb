@@ -121,9 +121,9 @@ Public NotInheritable Class RefuerzoImportService
                                                          .Motivo = "duplicado en el JSON"})
                     Continue For
                 End If
-                Dim f As cFrame = Nothing
-                framesPorClave.TryGetValue(clave, f)
-                r.Vigas.Add(ClasificarViga(v, clave, f))
+                Dim par As FrameVigaRef = Nothing
+                framesPorClave.TryGetValue(clave, par)
+                r.Vigas.Add(ClasificarViga(v, clave, par))
             Next
         End If
         r.VigasEnARCOSinJSON.AddRange(framesPorClave.Keys.Where(Function(k) Not clavesJsonV.Contains(k)).OrderBy(Function(k) k))
@@ -154,8 +154,8 @@ Public NotInheritable Class RefuerzoImportService
         Return If(story, "").Trim() & "|" & If(label, "").Trim()
     End Function
 
-    Private Shared Function IndexarFramesViga(proyecto As Proyecto) As Dictionary(Of String, cFrame)
-        Dim d As New Dictionary(Of String, cFrame)(StringComparer.OrdinalIgnoreCase)
+    Private Shared Function IndexarFramesViga(proyecto As Proyecto) As Dictionary(Of String, FrameVigaRef)
+        Dim d As New Dictionary(Of String, FrameVigaRef)(StringComparer.OrdinalIgnoreCase)
         Dim vigas = proyecto?.Elementos?.Vigas?.Vigas
         If vigas Is Nothing Then Return d
         For Each viga In vigas
@@ -164,7 +164,7 @@ Public NotInheritable Class RefuerzoImportService
                 If f Is Nothing OrElse String.IsNullOrWhiteSpace(f.ObjectLabel) Then Continue For
                 If Not f.ObjectLabel.StartsWith("B", StringComparison.OrdinalIgnoreCase) Then Continue For
                 Dim clave = NormalizarClave(f.Story, f.ObjectLabel)
-                If Not d.ContainsKey(clave) Then d(clave) = f
+                If Not d.ContainsKey(clave) Then d(clave) = New FrameVigaRef With {.Viga = viga, .Frame = f}
             Next
         Next
         Return d
@@ -185,9 +185,10 @@ Public NotInheritable Class RefuerzoImportService
         Return d
     End Function
 
-    Private Shared Function ClasificarViga(v As RefuerzoVigaDTO, clave As String, frame As cFrame) As VigaMatchInfo
-        Dim info As New VigaMatchInfo With {.Dto = v, .Clave = clave, .Frame = frame}
-        If frame Is Nothing Then
+    Private Shared Function ClasificarViga(v As RefuerzoVigaDTO, clave As String, par As FrameVigaRef) As VigaMatchInfo
+        Dim info As New VigaMatchInfo With {.Dto = v, .Clave = clave}
+        If par IsNot Nothing Then info.Viga = par.Viga : info.Frame = par.Frame
+        If par Is Nothing OrElse par.Frame Is Nothing Then
             info.Accion = AccionImport.Omitir
             info.Motivo = "no existe en ARCO"
             Return info
@@ -252,8 +253,17 @@ Public NotInheritable Class RefuerzoImportService
                 m.Frame.Ref_Modificado = True
                 m.Frame.MatchQuality = m.Dto?.MatchQuality
                 m.Frame.Confianza = m.Dto?.Confianza
-                If String.IsNullOrWhiteSpace(m.Frame.NombrePlano_Rotulo) Then
-                    m.Frame.NombrePlano_Rotulo = m.Dto?.ReferenciaPlano?.Rotulo
+                Dim rotulo = If(m.Dto?.ReferenciaPlano?.Rotulo, "")
+                If String.IsNullOrWhiteSpace(m.Frame.NombrePlano_Rotulo) AndAlso Not String.IsNullOrWhiteSpace(rotulo) Then
+                    m.Frame.NombrePlano_Rotulo = rotulo
+                End If
+                ' Propagar al nivel VIGA: NombrePlano es lo que la UI muestra en la lista
+                ' (cViga.NombreDisplay usa NombrePlano antes que el Nombre autogenerado).
+                ' Respetar NombreManualEditado — si el ingeniero ya tipeó un nombre, no pisarlo.
+                If m.Viga IsNot Nothing AndAlso Not m.Viga.NombreManualEditado AndAlso
+                   Not String.IsNullOrWhiteSpace(rotulo) AndAlso
+                   (String.IsNullOrWhiteSpace(m.Viga.NombrePlano) OrElse opciones.SobrescribirConValor) Then
+                    m.Viga.NombrePlano = rotulo
                 End If
                 st.VigasAplicadas += 1
             End If
@@ -266,8 +276,17 @@ Public NotInheritable Class RefuerzoImportService
                 m.Columna.Ref_Modificado = True
                 m.Columna.MatchQuality = m.Dto?.MatchQuality
                 m.Columna.Confianza = m.Dto?.Confianza
-                If String.IsNullOrWhiteSpace(m.Columna.NombrePlano_Columna) Then
-                    m.Columna.NombrePlano_Columna = m.Dto?.ReferenciaPlano?.Columna
+                Dim rotuloCol = If(m.Dto?.ReferenciaPlano?.Columna, "")
+                If String.IsNullOrWhiteSpace(m.Columna.NombrePlano_Columna) AndAlso Not String.IsNullOrWhiteSpace(rotuloCol) Then
+                    m.Columna.NombrePlano_Columna = rotuloCol
+                End If
+                ' Propagar al Name_Label de la columna (lo que la UI muestra en la lista) si el
+                ' usuario NO lo había renombrado todavía (sigue igual al Name_Elemento de ETABS).
+                If Not String.IsNullOrWhiteSpace(rotuloCol) AndAlso
+                   (String.IsNullOrEmpty(m.Columna.Name_Label) OrElse
+                    String.Equals(m.Columna.Name_Label, m.Columna.Name_Elemento, StringComparison.OrdinalIgnoreCase) OrElse
+                    opciones.SobrescribirConValor) Then
+                    m.Columna.Name_Label = rotuloCol
                 End If
                 st.ColumnasAplicadas += 1
             End If
@@ -530,6 +549,9 @@ Public NotInheritable Class VigaMatchInfo
     Inherits MatchInfoBase
     Public Property Dto As RefuerzoVigaDTO
     Public Property Frame As cFrame
+    ''' <summary>Viga padre que contiene al frame emparejado. Se usa para propagar el
+    ''' rótulo del plano al NombrePlano de la viga (lo que la UI muestra en la lista).</summary>
+    Public Property Viga As cViga
     Public Overrides ReadOnly Property Dto_MatchQuality As String
         Get
             Return If(Dto?.MatchQuality, "")
@@ -565,6 +587,11 @@ End Class
 Friend NotInheritable Class TramoColumnaRef
     Public Property Columna As Columna
     Public Property Tramo As Tramo_Columna
+End Class
+
+Friend NotInheritable Class FrameVigaRef
+    Public Property Viga As cViga
+    Public Property Frame As cFrame
 End Class
 
 ''' <summary>Resultado de emparejar el JSON con el proyecto. Lo consume la UI
