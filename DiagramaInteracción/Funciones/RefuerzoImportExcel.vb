@@ -94,7 +94,7 @@ Public NotInheritable Class RefuerzoImportExcelService
 
     Private Shared Sub EscribirColumnas(wb As XLWorkbook, r As RefuerzoImportResultado)
         Dim ws = wb.Worksheets.Add("Columnas")
-        Dim encabezados = {"Story", "Label", "Match", "Confianza", "Acción", "Ref_Modificado",
+        Dim encabezados = {"Story", "Label", "Match tipo", "Match", "Confianza", "Acción", "Ref_Modificado",
                            "B_Plano (ARCO)", "H_Plano (ARCO)", "Ramas largo (plano)", "Ramas corto (plano)",
                            "Ramas giradas", "Barras no importables", "Banderas", "Notas", "Motivo"}
         For i = 0 To encabezados.Length - 1
@@ -105,24 +105,25 @@ Public NotInheritable Class RefuerzoImportExcelService
         For Each c In r.Columnas
             ws.Cell(fila, 1).Value = If(c.Dto?.Story, "")
             ws.Cell(fila, 2).Value = If(c.Dto?.Label, "")
-            ws.Cell(fila, 3).Value = If(c.Dto_MatchQuality, "")
-            ws.Cell(fila, 4).Value = If(c.Dto_Confianza, "")
-            ws.Cell(fila, 5).Value = c.Accion.ToString()
-            ws.Cell(fila, 6).Value = If(c.Columna IsNot Nothing AndAlso c.Columna.Ref_Modificado, "sí", "no")
+            ws.Cell(fila, 3).Value = If(c.MatchTipo, "")
+            ws.Cell(fila, 4).Value = If(c.Dto_MatchQuality, "")
+            ws.Cell(fila, 5).Value = If(c.Dto_Confianza, "")
+            ws.Cell(fila, 6).Value = c.Accion.ToString()
+            ws.Cell(fila, 7).Value = If(c.Columna IsNot Nothing AndAlso c.Columna.Ref_Modificado, "sí", "no")
             If c.Tramo IsNot Nothing Then
-                ws.Cell(fila, 7).Value = c.Tramo.B_Plano
-                ws.Cell(fila, 8).Value = c.Tramo.H_Plano
+                ws.Cell(fila, 8).Value = c.Tramo.B_Plano
+                ws.Cell(fila, 9).Value = c.Tramo.H_Plano
             End If
             If c.Dto?.Estribos IsNot Nothing Then
-                If c.Dto.Estribos.RamasLargo.HasValue Then ws.Cell(fila, 9).Value = c.Dto.Estribos.RamasLargo.Value
-                If c.Dto.Estribos.RamasCorto.HasValue Then ws.Cell(fila, 10).Value = c.Dto.Estribos.RamasCorto.Value
+                If c.Dto.Estribos.RamasLargo.HasValue Then ws.Cell(fila, 10).Value = c.Dto.Estribos.RamasLargo.Value
+                If c.Dto.Estribos.RamasCorto.HasValue Then ws.Cell(fila, 11).Value = c.Dto.Estribos.RamasCorto.Value
             End If
             Dim requirioGiro = c.Tramo IsNot Nothing AndAlso c.Tramo.B_Plano > c.Tramo.H_Plano
-            ws.Cell(fila, 11).Value = If(requirioGiro, "sí", "no")
-            ws.Cell(fila, 12).Value = If(c.BarrasNoImportables, "sí", "no")
-            ws.Cell(fila, 13).Value = If(c.Dto?.Banderas Is Nothing, "", String.Join(", ", c.Dto.Banderas))
-            ws.Cell(fila, 14).Value = If(c.Dto?.Notas Is Nothing, "", String.Join(" | ", c.Dto.Notas))
-            ws.Cell(fila, 15).Value = If(c.Motivo, "")
+            ws.Cell(fila, 12).Value = If(requirioGiro, "sí", "no")
+            ws.Cell(fila, 13).Value = If(c.BarrasNoImportables, "sí", "no")
+            ws.Cell(fila, 14).Value = If(c.Dto?.Banderas Is Nothing, "", String.Join(", ", c.Dto.Banderas))
+            ws.Cell(fila, 15).Value = If(c.Dto?.Notas Is Nothing, "", String.Join(" | ", c.Dto.Notas))
+            ws.Cell(fila, 16).Value = If(c.Motivo, "")
             fila += 1
         Next
         ws.Columns().AdjustToContents()

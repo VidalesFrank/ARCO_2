@@ -121,6 +121,17 @@ Public Class RefuerzoImportTests
         Return p
     End Function
 
+    Private Shared Sub AgregarTramoColumna(p As Proyecto, piso As String, label As String, zi As Single, zf As Single)
+        Dim col = p.Elementos.Columnas.Lista_Columnas.FirstOrDefault(Function(k) k.Name_Elemento = label)
+        If col Is Nothing Then
+            col = New Columna With {.Name_Elemento = label, .Name_Label = label}
+            p.Elementos.Columnas.Lista_Columnas.Add(col)
+        End If
+        Dim t As New Tramo_Columna With {.Name_Elemento = label, .Piso = piso, .B_Plano = 0.6, .H_Plano = 0.7,
+                                          .Coordenadas = New Tramo_Columna.cCoordenadasElemento With {.Zi = zi, .Zf = zf}}
+        col.Lista_Tramos_Columnas.Add(t)
+    End Sub
+
     <TestMethod>
     Public Sub Aplicar_Ambiguo_NuncaEscribe()
         Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
@@ -271,6 +282,72 @@ Public Class RefuerzoImportTests
         RefuerzoImportService.Aplicar(res2, New RefuerzoImportOpciones())
         Assert.AreEqual("Col del hall", p2.Elementos.Columnas.Lista_Columnas(0).Name_Label,
                         "El label ya renombrado debe preservarse")
+    End Sub
+
+    <TestMethod>
+    Public Sub Emparejar_SegundaPasadaPorElevacion_RescataSubnivelARCOSinStoryEnJSON()
+        ' Caso real: la columna B3 del plano va de N-5.00 a N+0.00 (un solo entry en JSON),
+        ' pero ARCO la tiene partida en dos tramos por subniveles:
+        '   P00_(N-0.30)   Zi=-0.30  Zf= 0.00   (match directo por Story|Label con P00_(N-0.30))
+        '   N-5.00         Zi=-5.00  Zf=-0.30   (sin Story igual en el JSON)
+        ' La segunda pasada por elevación debe rescatar el segundo tramo porque el rango
+        ' del plano [-5.00, -0.30] contiene su elevación.
+        Dim p As New Proyecto()
+        AgregarTramoColumna(p, "P00_(N-0.30)", "B3", -0.3F, 0.0F)
+        AgregarTramoColumna(p, "N-5.00", "B3", -5.0F, -0.3F)
+
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO)
+        dto.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "P00_(N-0.30)", .Label = "B3", .MatchQuality = "exacto",
+                                         .Top = New RefuerzoExtremoColumnaDTO With {
+                                             .Barras = New Dictionary(Of String, Integer) From {{"#7", 4}, {"#8", 4}},
+                                             .TramoPlano = New RefuerzoTramoPlanoColumnaDTO With {.NivelInfM = -5.0, .NivelSupM = 0.0}},
+                                         .Bottom = New RefuerzoExtremoColumnaDTO With {
+                                             .Barras = New Dictionary(Of String, Integer) From {{"#7", 4}, {"#8", 4}},
+                                             .TramoPlano = New RefuerzoTramoPlanoColumnaDTO With {.NivelInfM = -5.0, .NivelSupM = 0.0}}}
+        }
+
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        Assert.AreEqual(2, res.Columnas.Count, "deben aparecer dos filas: Story|Label + Elevación")
+
+        Dim porStoryLabel = res.Columnas.First(Function(c) c.MatchTipo = "Story|Label")
+        Assert.AreEqual("P00_(N-0.30)", porStoryLabel.Dto.Story)
+
+        Dim porElev = res.Columnas.First(Function(c) c.MatchTipo = "Elevacion")
+        Assert.AreEqual("B3", porElev.Dto.Label, "mismo label, Story distinto")
+        Assert.AreEqual(AccionImport.Importar, porElev.Accion)
+
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        For Each t In p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas
+            Assert.AreEqual(4, t.Refuerzo_Col_Top.Barras_7, $"el subnivel {t.Piso} debe recibir #7=4")
+            Assert.AreEqual(4, t.Refuerzo_Col_Top.Barras_8, $"el subnivel {t.Piso} debe recibir #8=4")
+        Next
+
+        Assert.AreEqual(0, res.ColumnasEnARCOSinJSON.Count, "ningún subnivel debe quedar sin JSON tras el rescate")
+    End Sub
+
+    <TestMethod>
+    Public Sub Emparejar_PorElevacion_AmbiguedadQuedaEnRevisar()
+        ' Si dos entries del plano (misma etiqueta) cubren la misma elevación del subnivel ARCO,
+        ' no se puede decidir solo → acción Revisar para que el ingeniero confirme.
+        Dim p As New Proyecto()
+        AgregarTramoColumna(p, "N-5.00", "B3", -5.0F, -0.3F)
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO)
+        dto.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "SA", .Label = "B3", .MatchQuality = "exacto",
+                                         .Top = New RefuerzoExtremoColumnaDTO With {.Barras = New Dictionary(Of String, Integer) From {{"#7", 2}},
+                                                                                     .TramoPlano = New RefuerzoTramoPlanoColumnaDTO With {.NivelInfM = -5.0, .NivelSupM = 0.0}}},
+            New RefuerzoColumnaDTO With {.Story = "SB", .Label = "B3", .MatchQuality = "exacto",
+                                         .Top = New RefuerzoExtremoColumnaDTO With {.Barras = New Dictionary(Of String, Integer) From {{"#8", 2}},
+                                                                                     .TramoPlano = New RefuerzoTramoPlanoColumnaDTO With {.NivelInfM = -6.0, .NivelSupM = 0.0}}}
+        }
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        Dim porElev = res.Columnas.Where(Function(c) c.MatchTipo = "Elevacion").ToList()
+        Assert.AreEqual(1, porElev.Count)
+        Assert.AreEqual(AccionImport.Revisar, porElev(0).Accion)
+        StringAssert.Contains(porElev(0).Motivo, "ambigüedad por elevación")
     End Sub
 
     <TestMethod>

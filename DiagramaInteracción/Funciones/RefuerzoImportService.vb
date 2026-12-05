@@ -147,7 +147,100 @@ Public NotInheritable Class RefuerzoImportService
         End If
         r.ColumnasEnARCOSinJSON.AddRange(tramosPorClave.Keys.Where(Function(k) Not clavesJsonC.Contains(k)).OrderBy(Function(k) k))
 
+        ' ── Segunda pasada por ELEVACIÓN para columnas sin match (ARCO parte un
+        '    elemento del plano en varios subniveles). Toma los tramos ARCO que
+        '    no salieron en el primer pass y busca entries del JSON con MISMO
+        '    label cuyo tramo_plano [nivel_inf_m, nivel_sup_m] contenga la
+        '    elevación [Zi, Zf] del tramo ARCO. Marca MatchTipo = "Elevacion"
+        '    para que el preview los resalte y el ingeniero confirme.
+        EmparejarColumnasPorElevacion(r, tramosPorClave, dto.Columnas)
+
         Return r
+    End Function
+
+    Private Const TOLERANCIA_ELEVACION As Double = 0.01   ' 1 cm: cotas del plano suelen venir redondeadas
+
+    Private Shared Sub EmparejarColumnasPorElevacion(r As RefuerzoImportResultado,
+                                                      tramosPorClave As Dictionary(Of String, TramoColumnaRef),
+                                                      jsonColumnas As List(Of RefuerzoColumnaDTO))
+        If jsonColumnas Is Nothing OrElse r.ColumnasEnARCOSinJSON.Count = 0 Then Return
+        ' Marcar MatchTipo = "Story|Label" a las que SI matchearon en el primer pass,
+        ' para que la UI pueda distinguir las nuevas.
+        For Each c In r.Columnas
+            If String.IsNullOrEmpty(c.MatchTipo) AndAlso c.Tramo IsNot Nothing Then c.MatchTipo = "Story|Label"
+        Next
+
+        ' Agrupamos JSON por label (sin Story) para búsqueda rápida.
+        Dim porLabel = New Dictionary(Of String, List(Of RefuerzoColumnaDTO))(StringComparer.OrdinalIgnoreCase)
+        For Each cj In jsonColumnas
+            Dim lbl = If(cj?.Label, "").Trim()
+            If lbl = "" Then Continue For
+            Dim lista As List(Of RefuerzoColumnaDTO) = Nothing
+            If Not porLabel.TryGetValue(lbl, lista) Then
+                lista = New List(Of RefuerzoColumnaDTO)
+                porLabel(lbl) = lista
+            End If
+            lista.Add(cj)
+        Next
+
+        Dim claves = r.ColumnasEnARCOSinJSON.ToList()
+        Dim rescatadas As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For Each clave In claves
+            Dim par As TramoColumnaRef = Nothing
+            If Not tramosPorClave.TryGetValue(clave, par) OrElse par?.Tramo Is Nothing Then Continue For
+            Dim coord = par.Tramo.Coordenadas
+            If coord Is Nothing Then Continue For
+            Dim zMin = CDbl(Math.Min(coord.Zi, coord.Zf))
+            Dim zMax = CDbl(Math.Max(coord.Zi, coord.Zf))
+            If zMin = 0 AndAlso zMax = 0 Then Continue For   ' sin Z útil
+
+            Dim partes = clave.Split("|"c)
+            Dim label = If(partes.Length >= 2, partes(1), "")
+            If label = "" Then Continue For
+            Dim pool As List(Of RefuerzoColumnaDTO) = Nothing
+            If Not porLabel.TryGetValue(label, pool) Then Continue For
+
+            Dim candidatos = pool.Where(Function(cj) CubreElevacion(cj, zMin, zMax)).ToList()
+            If candidatos.Count = 0 Then Continue For
+
+            Dim info As New ColumnaMatchInfo With {.Dto = candidatos(0), .Clave = clave,
+                                                    .Columna = par.Columna, .Tramo = par.Tramo,
+                                                    .MatchTipo = "Elevacion"}
+            If TieneBarraNoImportable(info.Dto?.Top?.Barras) OrElse TieneBarraNoImportable(info.Dto?.Bottom?.Barras) Then
+                info.BarrasNoImportables = True
+            End If
+            If candidatos.Count = 1 Then
+                info.Accion = AccionImport.Importar
+            Else
+                info.Accion = AccionImport.Revisar
+                info.Motivo = $"ambigüedad por elevación: {candidatos.Count} tramos del plano cubren este subnivel"
+            End If
+            r.Columnas.Add(info)
+            rescatadas.Add(clave)
+        Next
+
+        ' Retirar de "sin JSON" las que ya se emparejaron por elevación.
+        If rescatadas.Count > 0 Then
+            Dim restantes = r.ColumnasEnARCOSinJSON.Where(Function(k) Not rescatadas.Contains(k)).ToList()
+            r.ColumnasEnARCOSinJSON.Clear()
+            r.ColumnasEnARCOSinJSON.AddRange(restantes)
+        End If
+    End Sub
+
+    ''' <summary>True si cualquiera de los tramos del plano (top/bottom) contiene el
+    ''' rango [zMin, zMax] del tramo ARCO, con tolerancia TOLERANCIA_ELEVACION.</summary>
+    Private Shared Function CubreElevacion(cj As RefuerzoColumnaDTO, zMin As Double, zMax As Double) As Boolean
+        If cj Is Nothing Then Return False
+        If Cubre(cj.Top?.TramoPlano, zMin, zMax) Then Return True
+        If Cubre(cj.Bottom?.TramoPlano, zMin, zMax) Then Return True
+        Return False
+    End Function
+
+    Private Shared Function Cubre(tp As RefuerzoTramoPlanoColumnaDTO, zMin As Double, zMax As Double) As Boolean
+        If tp Is Nothing OrElse Not tp.NivelInfM.HasValue OrElse Not tp.NivelSupM.HasValue Then Return False
+        Dim inf = Math.Min(tp.NivelInfM.Value, tp.NivelSupM.Value)
+        Dim sup = Math.Max(tp.NivelInfM.Value, tp.NivelSupM.Value)
+        Return (zMin >= inf - TOLERANCIA_ELEVACION) AndAlso (zMax <= sup + TOLERANCIA_ELEVACION)
     End Function
 
     Private Shared Function NormalizarClave(story As String, label As String) As String
@@ -541,6 +634,10 @@ Public MustInherit Class MatchInfoBase
     Public Property Clave As String
     Public Property Accion As AccionImport = AccionImport.Importar
     Public Property Motivo As String
+    ''' <summary>Cómo se emparejó este elemento: "Story|Label" (pass directo) o
+    ''' "Elevacion" (segunda pasada, el elemento del plano cubre varios subniveles
+    ''' que ARCO tiene como tramos separados). Vacío si no hay match.</summary>
+    Public Property MatchTipo As String = ""
     Public MustOverride ReadOnly Property Dto_MatchQuality As String
     Public MustOverride ReadOnly Property Dto_Confianza As String
 End Class

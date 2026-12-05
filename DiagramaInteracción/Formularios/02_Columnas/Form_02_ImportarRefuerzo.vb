@@ -112,6 +112,7 @@ Public Class Form_02_ImportarRefuerzo
                                         .AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill}
         _grid.Columns.Add("Story", "Piso")
         _grid.Columns.Add("Label", "Label")
+        _grid.Columns.Add("Tipo", "Match tipo")
         _grid.Columns.Add("Match", "Match")
         _grid.Columns.Add("Conf", "Confianza")
         _grid.Columns.Add("BxH", "B×H (plano)")
@@ -119,6 +120,7 @@ Public Class Form_02_ImportarRefuerzo
         _grid.Columns.Add("RamasARCO", "Mapeado (ARCO B≤H)")
         _grid.Columns.Add("Accion", "Acción")
         _grid.Columns.Add("Motivo", "Motivo / Notas")
+        _grid.Columns("Tipo").FillWeight = 90
         _grid.Columns("BxH").FillWeight = 90
         _grid.Columns("RamasPlano").FillWeight = 150
         _grid.Columns("RamasARCO").FillWeight = 150
@@ -170,9 +172,12 @@ Public Class Form_02_ImportarRefuerzo
         Dim total = _resultado.Columnas.Count
         Dim conBarraNoImp = _resultado.Columnas.Where(Function(c) c.BarrasNoImportables).Count()
 
+        Dim porStoryLabel = _resultado.Columnas.Where(Function(c) String.Equals(c.MatchTipo, "Story|Label", StringComparison.OrdinalIgnoreCase)).Count()
+        Dim porElev = _resultado.Columnas.Where(Function(c) String.Equals(c.MatchTipo, "Elevacion", StringComparison.OrdinalIgnoreCase)).Count()
+
         Dim sb As New Text.StringBuilder()
         sb.AppendLine($"Fuente: {Path.GetFileName(_rutaJson)}  ·  Estructura: {_resultado.Dto?.Estructura}  ·  ETABS: {Path.GetFileName(If(_resultado.Dto?.ModeloOrigen?.Etabs, ""))}")
-        sb.AppendLine($"Emparejadas: {empareja} de {total}   ·   en ARCO sin JSON: {_resultado.ColumnasEnARCOSinJSON.Count}   ·   con barras no importables (#9/#11): {conBarraNoImp}")
+        sb.AppendLine($"Emparejadas: {empareja} de {total} (Story|Label: {porStoryLabel}, por elevación: {porElev})  ·  en ARCO sin JSON: {_resultado.ColumnasEnARCOSinJSON.Count}  ·  con barras no importables (#9/#11): {conBarraNoImp}")
         sb.AppendLine("Match: " & String.Join(" · ", {"exacto", "dividido", "compuesto", "por_coordenadas", "parcial", "ambiguo"}.
                       Select(Function(k) $"{k} {ValorO(porMq, k)}")))
         sb.AppendLine($"Confianza: alta {ValorO(porConf, "alta")} · media {ValorO(porConf, "media")} · baja {ValorO(porConf, "baja")}")
@@ -191,7 +196,7 @@ Public Class Form_02_ImportarRefuerzo
         For Each c In _resultado.Columnas
             If Not PasaFiltros(c) Then Continue For
             Dim idx = _grid.Rows.Add(New Object() {
-                c.Dto?.Story, c.Dto?.Label, c.Dto_MatchQuality, c.Dto_Confianza,
+                c.Dto?.Story, c.Dto?.Label, If(c.MatchTipo, ""), c.Dto_MatchQuality, c.Dto_Confianza,
                 BxHTexto(c), RamasPlanoTexto(c), RamasARCOTexto(c),
                 c.Accion.ToString(), ComponerMotivo(c)
             })
@@ -248,7 +253,11 @@ Public Class Form_02_ImportarRefuerzo
             Case AccionImport.Revisar : fila.DefaultCellStyle.BackColor = Color.FromArgb(255, 243, 205)
             Case AccionImport.Importar
                 Dim requirioGiro = c.Tramo IsNot Nothing AndAlso c.Tramo.B_Plano > c.Tramo.H_Plano
-                If c.BarrasNoImportables OrElse requirioGiro Then
+                If String.Equals(c.MatchTipo, "Elevacion", StringComparison.OrdinalIgnoreCase) Then
+                    ' Cyan suave: rescate por elevación (segunda pasada). Resalta que el rótulo
+                    ' del plano cubre varios subniveles de ARCO; el ingeniero debe confirmar.
+                    fila.DefaultCellStyle.BackColor = Color.FromArgb(220, 240, 245)
+                ElseIf c.BarrasNoImportables OrElse requirioGiro Then
                     fila.DefaultCellStyle.BackColor = Color.FromArgb(255, 249, 220) ' amarillo pálido
                 ElseIf c.Columna IsNot Nothing AndAlso c.Columna.Ref_Modificado Then
                     fila.DefaultCellStyle.BackColor = Color.FromArgb(235, 244, 255)
