@@ -336,6 +336,20 @@ Public NotInheritable Class RefuerzoImportService
     ''' etc.).</summary>
     Public Shared Function Aplicar(resultado As RefuerzoImportResultado,
                                     opciones As RefuerzoImportOpciones) As RefuerzoImportEstadisticas
+        Return Aplicar(resultado, opciones, proyecto:=Nothing)
+    End Function
+
+    ''' <summary>
+    ''' Como la sobrecarga anterior, pero recibe el proyecto activo para disparar
+    ''' automáticamente los derivados (área, cuantía, posición de barras) por tramo
+    ''' y el cálculo completo por columna (DI biaxial, cortante, confinamiento, ALR)
+    ''' al terminar — equivalente a abrir Form_02_00_PagInfoColumnas, pulsar Agregar
+    ''' en cada columna y después Calcular. Sin combinaciones de diseño configuradas
+    ''' el DI/cortante se omite y se agrega un aviso a <see cref="RefuerzoImportEstadisticas.AvisoRecalculo"/>.
+    ''' </summary>
+    Public Shared Function Aplicar(resultado As RefuerzoImportResultado,
+                                    opciones As RefuerzoImportOpciones,
+                                    proyecto As Proyecto) As RefuerzoImportEstadisticas
         Dim st As New RefuerzoImportEstadisticas
         If resultado Is Nothing OrElse opciones Is Nothing Then Return st
 
@@ -362,11 +376,17 @@ Public NotInheritable Class RefuerzoImportService
             End If
         Next
 
+        Dim columnasAplicadas As New HashSet(Of Columna)   ' para deduplicar tramos de la misma columna en el recálculo
         For Each m In resultado.Columnas
             If Not DebeAplicar(m, opciones) Then Continue For
             Dim n = AplicarAColumna(m, opciones, st)
             If n > 0 Then
                 m.Columna.Ref_Modificado = True
+                ' Derivados por tramo (As, cuantía, Lista_Detalles_Refuerzo, Ash_Col_*, etc.):
+                ' lo que hace Button1_Click tras volcar la grilla. Imprescindible para que
+                ' la UI vea las barras distribuidas y para que el DI (Button2) tenga datos.
+                ColumnaService.CalcularDerivadosRefuerzo(m.Tramo)
+                columnasAplicadas.Add(m.Columna)
                 m.Columna.MatchQuality = m.Dto?.MatchQuality
                 m.Columna.Confianza = m.Dto?.Confianza
                 Dim rotuloCol = If(m.Dto?.ReferenciaPlano?.Columna, "")
@@ -384,6 +404,25 @@ Public NotInheritable Class RefuerzoImportService
                 st.ColumnasAplicadas += 1
             End If
         Next
+
+        ' Recálculo completo por columna (DI, cortante, confinamiento, ALR). Se omite
+        ' si el proyecto no tiene combinaciones de diseño seleccionadas — FuncionDiagramaColumna
+        ' las necesita; sin ellas el Bresler no produce factor.
+        If proyecto IsNot Nothing AndAlso columnasAplicadas.Count > 0 Then
+            Dim combosD = proyecto?.Elementos?.Columnas?.ListA_Combinaciones_Design
+            Dim faltaCombos = (combosD Is Nothing OrElse combosD.Count = 0)
+            For Each col In columnasAplicadas
+                Try
+                    ColumnaService.RecalcularColumnaCompleta(col, proyecto)
+                    st.ColumnasRecalculadas += 1
+                Catch ex As Exception
+                    Logger.Error(ex, "RefuerzoImportService.Aplicar.Recalcular", col.Name_Elemento)
+                End Try
+            Next
+            If faltaCombos Then
+                st.AvisoRecalculo = "⚠ El diagrama de interacción y el cortante no se calcularon: no hay combinaciones de diseño seleccionadas. Elige combinaciones en el módulo de columnas y pulsa Calcular."
+            End If
+        End If
 
         Return st
     End Function
@@ -718,6 +757,10 @@ End Class
 Public NotInheritable Class RefuerzoImportEstadisticas
     Public Property VigasAplicadas As Integer
     Public Property ColumnasAplicadas As Integer
+    Public Property ColumnasRecalculadas As Integer
     Public Property CeldasSobrescritas As Integer
     Public Property CeldasNoImportables As Integer
+    ''' <summary>Aviso para el MessageBox final, vacío si todo corrió. Contiene razón por
+    ''' la que no se recalculó DI/cortante (p. ej. faltan combinaciones de diseño).</summary>
+    Public Property AvisoRecalculo As String = ""
 End Class

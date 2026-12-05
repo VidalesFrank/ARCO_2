@@ -351,6 +351,72 @@ Public Class RefuerzoImportTests
     End Sub
 
     <TestMethod>
+    Public Sub Aplicar_ConProyecto_CorreDerivadosDeRefuerzoPorTramo()
+        ' Al pasar el Proyecto a Aplicar, el servicio debe correr lo mismo que haría
+        ' Button1_Click del formulario: As_Col_*, Cuantia_*, Cantidad_Barras_*,
+        ' Lista_Detalles_Refuerzo_* (distribución de barras por DistribuirBarrasConEsquinas),
+        ' Ash_Col_*, Barra_Long_Min. Así el ingeniero no tiene que ir columna por columna.
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO)
+        dto.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "P01", .Label = "C1", .MatchQuality = "exacto",
+                                         .Top = New RefuerzoExtremoColumnaDTO With {.Barras = New Dictionary(Of String, Integer) From {{"#7", 4}}},
+                                         .Bottom = New RefuerzoExtremoColumnaDTO With {.Barras = New Dictionary(Of String, Integer) From {{"#7", 4}}},
+                                         .Estribos = New RefuerzoEstribosColumnaDTO With {.Barra = "#3", .RamasLargo = 3, .RamasCorto = 3,
+                                                                                           .SepZonaConfinadaM = 0.1, .SepZonaNoConfinadaM = 0.2,
+                                                                                           .NumEstribosZC = 10}}
+        }
+        Dim p = ProyectoConColumna("P01", "C1", 0.4, 0.6)
+        p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas(0).fc = 28
+
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        Dim st = RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones(), p)
+        Dim t = p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas(0)
+
+        ' Derivados básicos
+        Assert.AreEqual(4, t.Cantidad_Barras_Top, "4 barras #7 en el Top")
+        Assert.AreEqual(4, t.Cantidad_Barras_Bottom)
+        Assert.AreEqual(4 * 387.1, CDbl(t.As_Col_Top), 0.5, "As = 4 × 387.1 mm²")
+        Assert.IsTrue(t.Cuantia_Col_Top > 0)
+        Assert.AreEqual(4, t.Lista_Detalles_Refuerzo_Top.Count, "cada barra tiene su posición distribuida en el perímetro")
+        Assert.AreEqual(4, t.Lista_Detalles_Refuerzo_Bottom.Count)
+        Assert.AreEqual("#7", t.Barra_Long_Min)
+
+        ' Estribos: con #3 y 3 ramas, Ash_Col_Largo = 3 × 71.0 = 213 mm²
+        Assert.AreEqual(3 * 71.0, CDbl(t.Ash_Col_Largo), 0.5)
+
+        ' Sin combinaciones de diseño: igual se "recalcula" la columna (cortante,
+        ' confinamiento, envolvente, ALR) y se cuenta como ColumnasRecalculadas, pero
+        ' el DI queda en F_Interaccion=0 porque Bresler necesita combos. El aviso
+        ' explica al ingeniero qué falta.
+        Assert.AreEqual(1, st.ColumnasRecalculadas)
+        StringAssert.Contains(st.AvisoRecalculo, "combinaciones de diseño",
+                               "el aviso debe mencionar que faltan combinaciones")
+    End Sub
+
+    <TestMethod>
+    Public Sub Aplicar_SinProyecto_SoloEscribeRefuerzoYNoRecalcula()
+        ' Compatibilidad: la sobrecarga Aplicar(resultado, opciones) sin proyecto NO
+        ' corre el recálculo por columna (no tiene acceso a Lista_Combinaciones_Design
+        ' ni a ColumnaService.RecalcularColumnaCompleta sin el contexto). Pero los
+        ' derivados por tramo SÍ corren — son locales al tramo y no necesitan proyecto.
+        Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
+        dto.Vigas = New List(Of RefuerzoVigaDTO)
+        dto.Columnas = New List(Of RefuerzoColumnaDTO) From {
+            New RefuerzoColumnaDTO With {.Story = "P01", .Label = "C1", .MatchQuality = "exacto",
+                                         .Top = New RefuerzoExtremoColumnaDTO With {.Barras = New Dictionary(Of String, Integer) From {{"#7", 4}}}}
+        }
+        Dim p = ProyectoConColumna("P01", "C1", 0.4, 0.6)
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        Dim st = RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())   ' sin proyecto
+        Dim t = p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas(0)
+        Assert.AreEqual(4, t.Refuerzo_Col_Top.Barras_7)
+        Assert.AreEqual(4, t.Lista_Detalles_Refuerzo_Top.Count, "los derivados corren siempre")
+        Assert.AreEqual(0, st.ColumnasRecalculadas, "sin proyecto no se recalcula la columna completa")
+        Assert.AreEqual("", st.AvisoRecalculo, "sin proyecto, el aviso queda vacío")
+    End Sub
+
+    <TestMethod>
     Public Sub Aplicar_SoloLlenarVacios_PreservaCeldasOcupadas()
         Dim dto As New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0"}
         dto.Vigas = New List(Of RefuerzoVigaDTO) From {

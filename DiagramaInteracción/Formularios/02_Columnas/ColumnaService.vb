@@ -1027,4 +1027,242 @@ Public Class ColumnaService
         Return 0
     End Function
 
+    ' =========================================================================
+    '  Derivados del refuerzo (compartidos entre Button1_Click UI y el importador)
+    ' =========================================================================
+
+    ''' <summary>
+    ''' Toma un <see cref="Tramo_Columna"/> con <c>Refuerzo_Col_Top/Bottom.Barras_*</c>,
+    ''' geometría (<c>B_Plano/H_Plano/Diametro/EsCircular/fc</c>) y campos de estribos
+    ''' (<c>Num_Ramas_*/Numero_Barras_Estribo/Separacion_*</c>) ya asignados, y calcula
+    ''' los derivados que el flujo posterior (DI, cortante, confinamiento) necesita:
+    ''' As_Col_*, Cuantia_*, Cantidad_Barras_*, Lista_Detalles_Refuerzo_* (coordenadas
+    ''' de cada barra), As_Sent_*, Ash_Col_*, Barra_Long_Min. Limpia
+    ''' <c>Distribucion_Personalizada</c> y <c>Lista_Barras_Seccion</c> para que la
+    ''' siguiente ejecución del DI tome el arreglo recién distribuido.
+    '''
+    ''' Lógica extraída de <c>Form_02_00_PagInfoColumnas.Button1_Click</c> (bloque
+    ''' que corre tras volcar la grilla al modelo) para que el importador de refuerzo
+    ''' y el flujo manual produzcan exactamente los mismos derivados.
+    ''' </summary>
+    Public Shared Sub CalcularDerivadosRefuerzo(tramo As Tramo_Columna)
+        If tramo Is Nothing OrElse tramo.Refuerzo_Col_Top Is Nothing OrElse tramo.Refuerzo_Col_Bottom Is Nothing Then Return
+        Dim rtop = tramo.Refuerzo_Col_Top
+        Dim rbot = tramo.Refuerzo_Col_Bottom
+
+        tramo.As_Col_Top =
+            AreaRefuerzo("#2") * rtop.Barras_2 + AreaRefuerzo("#3") * rtop.Barras_3 +
+            AreaRefuerzo("#4") * rtop.Barras_4 + AreaRefuerzo("#5") * rtop.Barras_5 +
+            AreaRefuerzo("#6") * rtop.Barras_6 + AreaRefuerzo("#7") * rtop.Barras_7 +
+            AreaRefuerzo("#8") * rtop.Barras_8 + AreaRefuerzo("#10") * rtop.Barras_10
+
+        tramo.As_Col_Bottom =
+            AreaRefuerzo("#2") * rbot.Barras_2 + AreaRefuerzo("#3") * rbot.Barras_3 +
+            AreaRefuerzo("#4") * rbot.Barras_4 + AreaRefuerzo("#5") * rbot.Barras_5 +
+            AreaRefuerzo("#6") * rbot.Barras_6 + AreaRefuerzo("#7") * rbot.Barras_7 +
+            AreaRefuerzo("#8") * rbot.Barras_8 + AreaRefuerzo("#10") * rbot.Barras_10
+
+        tramo.Cantidad_Barras_Top = rtop.Barras_2 + rtop.Barras_3 + rtop.Barras_4 + rtop.Barras_5 +
+                                     rtop.Barras_6 + rtop.Barras_7 + rtop.Barras_8 + rtop.Barras_10
+        tramo.Cantidad_Barras_Bottom = rbot.Barras_2 + rbot.Barras_3 + rbot.Barras_4 + rbot.Barras_5 +
+                                        rbot.Barras_6 + rbot.Barras_7 + rbot.Barras_8 + rbot.Barras_10
+
+        Dim Ag_sec As Single = If(tramo.EsCircular,
+                                  CSng(Math.PI * tramo.Diametro ^ 2 / 4),
+                                  tramo.B_Plano * tramo.H_Plano)
+        tramo.Cuantia_Col_Top = If(Ag_sec > 0, tramo.As_Col_Top / (Ag_sec * 1000000), 0)
+        tramo.Cuantia_Col_Bottom = If(Ag_sec > 0, tramo.As_Col_Bottom / (Ag_sec * 1000000), 0)
+
+        Dim As_Eq_Top As Single = If(tramo.Cantidad_Barras_Top > 0, tramo.As_Col_Top / tramo.Cantidad_Barras_Top, 0)
+        Dim As_Eq_Bot As Single = If(tramo.Cantidad_Barras_Bottom > 0, tramo.As_Col_Bottom / tramo.Cantidad_Barras_Bottom, 0)
+
+        tramo.Lista_Detalles_Refuerzo_Top.Clear()
+        tramo.Lista_Detalles_Refuerzo_Bottom.Clear()
+
+        If tramo.EsCircular Then
+            tramo.TipoTransversal = "Espiral"
+            PoblarBarrasTramo(tramo.Lista_Detalles_Refuerzo_Top,
+                               DistribuirBarrasEnCirculo(tramo.Diametro, 0.05F, tramo.Cantidad_Barras_Top),
+                               As_Eq_Top, tramo.Cantidad_Barras_Top)
+            PoblarBarrasTramo(tramo.Lista_Detalles_Refuerzo_Bottom,
+                               DistribuirBarrasEnCirculo(tramo.Diametro, 0.05F, tramo.Cantidad_Barras_Bottom),
+                               As_Eq_Bot, tramo.Cantidad_Barras_Bottom)
+        Else
+            PoblarBarrasTramo(tramo.Lista_Detalles_Refuerzo_Top,
+                               DistribuirBarrasConEsquinas(tramo.B_Plano, tramo.H_Plano, tramo.Cantidad_Barras_Top),
+                               As_Eq_Top, tramo.Cantidad_Barras_Top)
+            PoblarBarrasTramo(tramo.Lista_Detalles_Refuerzo_Bottom,
+                               DistribuirBarrasConEsquinas(tramo.B_Plano, tramo.H_Plano, tramo.Cantidad_Barras_Bottom),
+                               As_Eq_Bot, tramo.Cantidad_Barras_Bottom)
+        End If
+
+        ' Al volver a derivar, descartamos cualquier distribución personalizada previa:
+        ' la grilla y la coord de cada barra se regeneran desde cero.
+        tramo.Distribucion_Personalizada = False
+        tramo.Lista_Barras_Seccion.Clear()
+
+        tramo.Barra_Long_Min = BarraMinLongDe(rtop)
+
+        ' Área del estribo y Ash colocado. El modo "User" del formulario toma un área
+        ' desde celdas 16/17 de la grilla; el importador NUNCA produce "User" (el JSON
+        ' trae designación "#N"), así que aquí tratamos "User" como "sin área".
+        Dim areaEst As Single = 0
+        If Not String.IsNullOrEmpty(tramo.Numero_Barras_Estribo) AndAlso
+           Not String.Equals(tramo.Numero_Barras_Estribo, "User", StringComparison.OrdinalIgnoreCase) Then
+            Try
+                areaEst = AreaRefuerzo(tramo.Numero_Barras_Estribo)
+            Catch
+                areaEst = 0
+            End Try
+        End If
+        tramo.As_Sent_Largo = areaEst
+        tramo.As_Sent_Corto = areaEst
+        tramo.Ash_Col_Largo = tramo.Num_Ramas_Largo * areaEst
+        tramo.Ash_Col_Corto = tramo.Num_Ramas_Corto * areaEst
+    End Sub
+
+    Private Shared Sub PoblarBarrasTramo(lista As List(Of Tramo_Columna.Detalles_Refuerzo_Longitudinal),
+                                          coords As Single(,), asEq As Single, n As Integer)
+        For j = 0 To n - 1
+            lista.Add(New Tramo_Columna.Detalles_Refuerzo_Longitudinal() With {
+                .Name_Barra = j + 1, .Asb = asEq,
+                .Db = Math.Sqrt(4 * asEq / Math.PI),
+                .Coordenada_X = coords(j, 1), .Coordenada_Y = coords(j, 2)})
+        Next
+    End Sub
+
+    ''' <summary>Barra longitudinal más pequeña presente en el Top (el flujo original
+    ''' solo mira Top). Default "#10" si no hay ninguna.</summary>
+    Private Shared Function BarraMinLongDe(r As Tramo_Columna.Refuerzo_Longitudinal) As String
+        If r.Barras_2 > 0 Then Return "#2"
+        If r.Barras_3 > 0 Then Return "#3"
+        If r.Barras_4 > 0 Then Return "#4"
+        If r.Barras_5 > 0 Then Return "#5"
+        If r.Barras_6 > 0 Then Return "#6"
+        If r.Barras_7 > 0 Then Return "#7"
+        If r.Barras_8 > 0 Then Return "#8"
+        Return "#10"
+    End Function
+
+    ' =========================================================================
+    '  Cálculo completo por columna (compartido entre Button2_Click UI y el importador)
+    ' =========================================================================
+
+    ''' <summary>
+    ''' Para una columna con refuerzo ya calculado (ver <see cref="CalcularDerivadosRefuerzo"/>),
+    ''' corre las verificaciones NSR-10 completas por tramo: F_Flexo, Cortante (circular /
+    ''' rectangular), Confinamiento, DI biaxial (F_Interaccion, Combo_Gobernante_DI, curvas
+    ''' Lista_DI_*), L0 provisto y chequeo, envolvente en <c>col.Lista_F</c> / <c>Lista_F_Piso</c>,
+    ''' y recarga <c>col.Lista_ALR</c> desde <c>Lista_Combinaciones_ALR</c>.
+    '''
+    ''' Extracción del cuerpo del <c>For Each col</c> de <see cref="Form_02_00_PagInfoColumnas"/>
+    ''' Button2_Click (líneas 448-571) **sin** repoblar los ComboBox de otros forms, que eso es
+    ''' responsabilidad de la UI. Disipación hardcoded "DMO" igual que el flujo original.
+    ''' </summary>
+    Public Shared Sub RecalcularColumnaCompleta(col As Columna, proyecto As Proyecto)
+        If col Is Nothing OrElse col.Lista_Tramos_Columnas Is Nothing Then Return
+
+        col.Lista_F.Clear()
+        col.Lista_F_Piso.Clear()
+
+        Dim envVal As Single() = {100, 100, 100}     ' Flexo envolvente, F_Cortante_2, F_Cortante_3 (todos "menor es peor")
+        Dim envPiso As String() = {"", "", ""}
+        Dim transCirc As String = If(proyecto?.Elementos?.Columnas?.Trans_Circular, "Espiral")
+        Dim combosD As IEnumerable(Of String) = Nothing
+        Dim combosDList = proyecto?.Elementos?.Columnas?.ListA_Combinaciones_Design
+        If combosDList IsNot Nothing AndAlso combosDList.Count > 0 Then combosD = combosDList
+
+        For Each sec In col.Lista_Tramos_Columnas
+            ' ── Flexo-compresión (cuantía colocada vs requerida) ─────────
+            sec.F_Flexo_Top = If(sec.As_Req_Top > 0, CSng(Math.Round(sec.As_Col_Top / sec.As_Req_Top, 2)), 0)
+            sec.F_Flexo_Bottom = If(sec.As_Req_Bottom > 0, CSng(Math.Round(sec.As_Col_Bottom / sec.As_Req_Bottom, 2)), 0)
+
+            ' ── Cortante ─────────────────────────────────────────────────
+            If sec.EsCircular Then
+                Dim r = FuncionCortanteCircular(sec.Diametro, sec.fc, 420, sec.Separacion_Estribos, sec.Numero_Barras_Estribo,
+                                                 Math.Abs(sec.V2), Math.Abs(sec.V3), Math.Abs(sec.Pu_V2), sec.As_Sent_Largo)
+                sec.Vc_2 = r(1) : sec.Vs_2 = r(2) : sec.Vn_2 = r(3) : sec.Vu_2 = r(4) : sec.F_Cortante_2 = r(5)
+                sec.Vc_3 = r(1) : sec.Vs_3 = r(2) : sec.Vn_3 = r(3) : sec.Vu_3 = r(4) : sec.F_Cortante_3 = r(5)
+            Else
+                Dim rL = FuncionCortante(sec.B_Plano, sec.H_Plano, sec.fc, 420, sec.Separacion_Estribos,
+                                          sec.Numero_Barras_Estribo, sec.Num_Ramas_Largo,
+                                          Math.Abs(sec.V2), Math.Abs(sec.Pu_V2), sec.As_Sent_Largo)
+                Dim rC = FuncionCortante(sec.H_Plano, sec.B_Plano, sec.fc, 420, sec.Separacion_Estribos,
+                                          sec.Numero_Barras_Estribo, sec.Num_Ramas_Corto,
+                                          Math.Abs(sec.V3), Math.Abs(sec.Pu_V3), sec.As_Sent_Corto)
+                sec.Vc_2 = rL(1) : sec.Vs_2 = rL(2) : sec.Vn_2 = rL(3) : sec.Vu_2 = rL(4) : sec.F_Cortante_2 = rL(5)
+                sec.Vc_3 = rC(1) : sec.Vs_3 = rC(2) : sec.Vn_3 = rC(3) : sec.Vu_3 = rC(4) : sec.F_Cortante_3 = rC(5)
+            End If
+
+            ' ── Confinamiento ────────────────────────────────────────────
+            If sec.EsCircular Then
+                Dim rConf = FuncionConfinamientoCircular(sec.Diametro, sec.fc, 420, sec.Separacion_Estribos,
+                                                          sec.Barra_Long_Min, sec.Numero_Barras_Estribo, "DMO", transCirc)
+                sec.Ash_L = rConf(1) : sec.Ramas_Req_L = rConf(2) : sec.S0_L = rConf(3) : sec.L0_L = rConf(4)
+                sec.Ash_C = rConf(1) : sec.Ramas_Req_C = rConf(2) : sec.S0_C = rConf(3) : sec.L0_C = rConf(4)
+                Dim aspReal As Single = sec.Ash_Col_Largo + sec.Ash_Col_Corto
+                sec.F_Ash_Largo = CSng(Math.Round(If(sec.Ash_L > 0, aspReal / sec.Ash_L, 100), 2))
+                sec.F_Ash_Corto = sec.F_Ash_Largo
+            Else
+                Dim rL = FuncionConfinamiento(sec.B_Plano, sec.H_Plano, sec.fc, 420, sec.Separacion_Estribos,
+                                               sec.Barra_Long_Min, sec.Numero_Barras_Estribo, "DMO")
+                Dim rC = FuncionConfinamiento(sec.H_Plano, sec.B_Plano, sec.fc, 420, sec.Separacion_Estribos,
+                                               sec.Barra_Long_Min, sec.Numero_Barras_Estribo, "DMO")
+                sec.Ash_L = rL(1) : sec.Ramas_Req_L = rL(2) : sec.S0_L = rL(3) : sec.L0_L = rL(4)
+                sec.Ash_C = rC(1) : sec.Ramas_Req_C = rC(2) : sec.S0_C = rC(3) : sec.L0_C = rC(4)
+                sec.F_Ash_Largo = If(sec.Ash_L > 0, CSng(Math.Round(sec.Ash_Col_Largo / sec.Ash_L, 2)), 0)
+                sec.F_Ash_Corto = If(sec.Ash_C > 0, CSng(Math.Round(sec.Ash_Col_Corto / sec.Ash_C, 2)), 0)
+            End If
+
+            ' ── DI biaxial (Bresler). Si no hay combinaciones de diseño, se omite
+            '    — el ingeniero las selecciona después y re-ejecuta Button2 (Calcular).
+            If combosD IsNot Nothing Then
+                If sec.EsCircular Then
+                    Dim okTop = FuncionDiagramaColumnaCircular(sec, 420.0F, 200000.0F, "Top", combosD)
+                    Dim dcTop As Single = If(okTop, sec.F_Interaccion, 0)
+                    FuncionDiagramaColumnaCircular(sec, 420.0F, 200000.0F, "Bottom", combosD)
+                    If dcTop > sec.F_Interaccion Then sec.F_Interaccion = dcTop
+                ElseIf sec.Distribucion_Personalizada Then
+                    FuncionDiagramaColumna(sec, 420.0F, 200000.0F, "Top", combosD)
+                Else
+                    Dim okTop = FuncionDiagramaColumna(sec, 420.0F, 200000.0F, "Top", combosD)
+                    Dim dcTop As Single = If(okTop, sec.F_Interaccion, 0)
+                    FuncionDiagramaColumna(sec, 420.0F, 200000.0F, "Bottom", combosD)
+                    If dcTop > sec.F_Interaccion Then sec.F_Interaccion = dcTop
+                End If
+            End If
+
+            ' ── L0 provisto vs requerido ─────────────────────────────────
+            sec.L0_Prov = CSng(Math.Round(0.05 + sec.Num_Estribos_ZC * sec.Separacion_Estribos + 0.05, 3))
+            Dim l0Req As Single = Math.Max(sec.L0_L, sec.L0_C)
+            If l0Req > 0 Then sec.F_L0 = CSng(Math.Round(sec.L0_Prov / l0Req, 2))
+
+            ' ── Envolvente por columna (menor valor del tramo) ───────────
+            Dim envolTramo As Single = CDFlexoEnvolvente(sec)
+            If envolTramo > 0 AndAlso envVal(0) > envolTramo Then envVal(0) = envolTramo : envPiso(0) = sec.Piso
+            If envVal(1) > sec.F_Cortante_2 Then envVal(1) = sec.F_Cortante_2 : envPiso(1) = sec.Piso
+            If envVal(2) > sec.F_Cortante_3 Then envVal(2) = sec.F_Cortante_3 : envPiso(2) = sec.Piso
+        Next
+
+        col.Lista_F.AddRange(envVal)
+        col.Lista_F_Piso.AddRange(envPiso)
+
+        ' ── ALR por combinación en el último tramo ───────────────────────
+        col.Lista_ALR.Clear()
+        Dim combosALR = proyecto?.Elementos?.Columnas?.Lista_Combinaciones_ALR
+        If combosALR IsNot Nothing AndAlso col.Lista_Tramos_Columnas.Count > 0 Then
+            Dim ultimo = col.Lista_Tramos_Columnas(col.Lista_Tramos_Columnas.Count - 1)
+            For Each nombre In combosALR
+                Dim combMatch = ultimo.Lista_Combinaciones?.Find(Function(p) p.Name = nombre)
+                If combMatch Is Nothing Then Continue For
+                Dim Ag_alr As Single = If(ultimo.EsCircular,
+                                           CSng(Math.PI * ultimo.Diametro ^ 2 / 4),
+                                           ultimo.B_Plano * ultimo.H_Plano)
+                col.Lista_ALR.Add(New Columna.ALR With {
+                    .Combinacion = nombre,
+                    .ALR = CSng(Math.Round(Math.Abs(combMatch.P) / (ultimo.fc * Ag_alr * 1000), 2))})
+            Next
+        End If
+    End Sub
+
 End Class

@@ -289,11 +289,29 @@ Public Class Form_02_ImportarRefuerzo
         Opciones.IncluirPorCoordenadasYParcial = _chkPorCoord.Checked OrElse _chkParcial.Checked
         Opciones.IncluirConfianzaBaja = _chkBaja.Checked
         Opciones.ImportarRamasColumnas = _chkImportarRamas.Checked
-        Me.Estadisticas = RefuerzoImportService.Aplicar(_resultado, Opciones)
-        MessageBox.Show($"Columnas aplicadas: {Estadisticas.ColumnasAplicadas}" & Environment.NewLine &
-                        $"Celdas sobrescritas: {Estadisticas.CeldasSobrescritas}" & Environment.NewLine &
-                        $"Barras no importables: {Estadisticas.CeldasNoImportables}",
-                        "Importación completada", MessageBoxButtons.OK, MessageBoxIcon.Information)
+
+        ' Pasamos _proyecto para que el servicio corra derivados (as, cuantía,
+        ' distribución de barras) y el cálculo completo (DI, cortante, confinamiento,
+        ' ALR) por columna, para que el ingeniero no tenga que entrar columna por
+        ' columna a hacer click en Agregar y Calcular.
+        Dim cursorPrevio = Cursor.Current
+        Cursor.Current = Cursors.WaitCursor
+        Try
+            Me.Estadisticas = RefuerzoImportService.Aplicar(_resultado, Opciones, _proyecto)
+        Finally
+            Cursor.Current = cursorPrevio
+        End Try
+
+        Dim resumen As New Text.StringBuilder()
+        resumen.AppendLine($"Columnas aplicadas: {Estadisticas.ColumnasAplicadas}")
+        resumen.AppendLine($"Columnas recalculadas (DI + cortante + ALR): {Estadisticas.ColumnasRecalculadas}")
+        resumen.AppendLine($"Celdas sobrescritas: {Estadisticas.CeldasSobrescritas}")
+        resumen.AppendLine($"Barras no importables (#9/#11): {Estadisticas.CeldasNoImportables}")
+        If Not String.IsNullOrEmpty(Estadisticas.AvisoRecalculo) Then
+            resumen.AppendLine()
+            resumen.AppendLine(Estadisticas.AvisoRecalculo)
+        End If
+        MessageBox.Show(resumen.ToString(), "Importación completada", MessageBoxButtons.OK, MessageBoxIcon.Information)
         Me.DialogResult = DialogResult.OK
         Me.Close()
     End Sub
