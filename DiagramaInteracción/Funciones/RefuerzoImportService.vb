@@ -61,10 +61,26 @@ Public NotInheritable Class RefuerzoImportService
         If dto Is Nothing Then Throw New InvalidOperationException("El JSON está vacío.")
         Dim e = If(dto.Esquema, "")
         If e <> ESQUEMA_SOPORTADO Then
-            Throw New InvalidOperationException($"Esquema no soportado (esquema = '{e}', ARCO espera '{ESQUEMA_SOPORTADO}').")
+            Throw New InvalidOperationException(MensajeEsquemaNoSoportado(e))
         End If
         ValidarCamposObligatorios(dto)
         Return dto
+    End Function
+
+    ''' <summary>Mensaje de error del esquema no soportado. Si reconocemos el formato
+    ''' intermedio del extractor (arco-refuerzo-vigas/*, arco-refuerzo-columnas/*),
+    ''' explicamos que ARCO necesita el archivo FUSIONADO (E-0X_Refuerzo_ARCO.json).</summary>
+    Private Shared Function MensajeEsquemaNoSoportado(esquemaRecibido As String) As String
+        Dim base = $"Esquema no soportado (esquema = '{esquemaRecibido}', ARCO espera '{ESQUEMA_SOPORTADO}')."
+        Dim e = If(esquemaRecibido, "").ToLowerInvariant()
+        If e.StartsWith("arco-refuerzo-vigas/") OrElse e.StartsWith("arco-refuerzo-columnas/") Then
+            base &= Environment.NewLine & Environment.NewLine &
+                    "Ese archivo es un INTERMEDIO del extractor (solo vigas o solo columnas, antes de " &
+                    "emparejar con ETABS). ARCO necesita el archivo FUSIONADO por estructura:" & Environment.NewLine &
+                    "    E-0X_Refuerzo_ARCO.json" & Environment.NewLine &
+                    "(uno por estructura E-01..E-06, con la lista de vigas + columnas ya emparejadas por Story|Label)."
+        End If
+        Return base
     End Function
 
     Private Shared Sub ValidarCamposObligatorios(dto As RefuerzoImportRootDTO)

@@ -50,6 +50,28 @@ Public Class RefuerzoImportTests
         End Try
     End Sub
 
+    <TestMethod>
+    Public Sub Leer_EsquemaIntermedioDelExtractor_MencionaArchivoFusionado()
+        ' El extractor produce arco-refuerzo-vigas/0.1 y arco-refuerzo-columnas/0.1
+        ' antes de emparejar con ETABS; ARCO solo lee el fusionado arco-refuerzo/1.0.
+        ' El mensaje de error debe explicarlo para no desorientar al ingeniero.
+        For Each esquema In {"arco-refuerzo-columnas/0.1", "arco-refuerzo-vigas/0.1"}
+            Dim json = $"{{""esquema"":""{esquema}""}}"
+            Dim ruta As String = Path.Combine(Path.GetTempPath(), "arco_rfimp_" & Guid.NewGuid().ToString("N") & ".json")
+            File.WriteAllText(ruta, json)
+            Try
+                Dim ex = Assert.ThrowsException(Of InvalidOperationException)(
+                    Sub() RefuerzoImportService.Leer(ruta))
+                StringAssert.Contains(ex.Message, "E-0X_Refuerzo_ARCO.json",
+                                       "El error debe apuntar al archivo fusionado que ARCO sí entiende.")
+                StringAssert.Contains(ex.Message, "INTERMEDIO",
+                                       "Debe decir explícitamente que ese es el archivo intermedio.")
+            Finally
+                If File.Exists(ruta) Then File.Delete(ruta)
+            End Try
+        Next
+    End Sub
+
     ' ─────────────────────────────────────────────────────────────────────
     '  Emparejamiento por estructura: conteos del prompt
     ' ─────────────────────────────────────────────────────────────────────
