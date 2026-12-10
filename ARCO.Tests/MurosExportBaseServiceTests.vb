@@ -82,6 +82,7 @@ Public Class MurosExportBaseServiceTests
             Assert.AreEqual("Ratio_C_Clim", ws.Cell(1, 48).GetString())
             Assert.AreEqual("Ratio_Sigma_020fc", ws.Cell(1, 49).GetString())
             Assert.AreEqual("Ratio_Sigma_015fc", ws.Cell(1, 50).GetString())
+            Assert.AreEqual("LV_Criterio", ws.Cell(1, 51).GetString())
         Finally
             wb.Dispose()
         End Try

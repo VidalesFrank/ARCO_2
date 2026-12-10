@@ -1186,8 +1186,15 @@ Public Class Form_06_PagMuros
         itemParametros.ToolTipText = "Configurar método de EB, fuente de c, mínimo prescriptivo NSR-10 C.21.9.6.2"
         AddHandler itemParametros.Click, Sub(s, ev)
                                              Using dlg As New Form_Muros_Opciones()
-                                                 dlg.ShowDialog(Me)
+                                                 If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
                                              End Using
+                                             ' Ventanas ya abiertas: que muestren lo mismo que saldrá en los reportes.
+                                             For Each fr In Application.OpenForms.OfType(Of Form_06_01_ResultadosMuros)().ToList()
+                                                 fr.RefrescarMuroActual()
+                                             Next
+                                             For Each fr In Application.OpenForms.OfType(Of Form_Muros_AuditoriaEB)().ToList()
+                                                 fr.Refrescar()
+                                             Next
                                          End Sub
         Menu_Muros.Items.Add(itemParametros)
 

@@ -49,6 +49,11 @@ Public Class Form_06_01_ResultadosMuros
         _auditoriaEB.Show(Me)
     End Sub
 
+    ''' <summary>Vuelve a llenar las tablas del muro a la vista (p. ej. al cambiar los parámetros de diseño).</summary>
+    Public Sub RefrescarMuroActual()
+        If Combo_Elementos.SelectedIndex >= 0 Then Combo_Elementos_SelectedIndexChanged(Combo_Elementos, EventArgs.Empty)
+    End Sub
+
     Private Sub Combo_Elementos_SelectedIndexChanged(sender As Object, e As EventArgs) Handles Combo_Elementos.SelectedIndexChanged
         If _auditoriaEB IsNot Nothing AndAlso Not _auditoriaEB.IsDisposed Then _auditoriaEB.MostrarMuro(Combo_Elementos.Text)
         AsegurarColumnasFlexo()
@@ -469,37 +474,25 @@ Public Class Form_06_01_ResultadosMuros
 
         Next
 
-        Tabla_Result_EB2.Rows(0).Cells(15).Value = Elemento.LV_EB_I_Req_Def
-        Tabla_Result_EB2.Rows(0).Cells(16).Value = Elemento.LV_EB_I_Req_Esf
-        Tabla_Result_EB2.Rows(0).Cells(17).Value = Elemento.LV_EB_I_Col_Esp
-        'Tabla_Result_EB2.Rows(0).Cells(17).Value = Math.Max(Elemento.LV_EB_I_Col_Esp, Elemento.LV_EB_I_Col_NoEsp)
-
-        If Math.Max(Elemento.LV_EB_I_Req_Def, Elemento.LV_EB_I_Req_Esf) <= Elemento.LV_EB_I_Col_Esp Then
-            Tabla_Result_EB2.Rows(0).Cells(18).Value = "Cumple"
-            FuncionColorCumple(Tabla_Result_EB2, 0, 18, "Cumple")
-        Else
-            Tabla_Result_EB2.Rows(0).Cells(18).Value = "Revisar"
-            FuncionColorCumple(Tabla_Result_EB2, 0, 18, "No cumple")
-        End If
-
-        Tabla_Result_EB2.Rows(0).Cells(19).Value = Elemento.LV_EB_D_Req_Def
-        Tabla_Result_EB2.Rows(0).Cells(20).Value = Elemento.LV_EB_D_Req_Esf
-        Tabla_Result_EB2.Rows(0).Cells(21).Value = Elemento.LV_EB_D_Col_Esp
-        'Tabla_Result_EB2.Rows(0).Cells(21).Value = Math.Max(Elemento.LV_EB_D_Col_Esp, Elemento.LV_EB_D_Col_NoEsp)
-
-        If Math.Max(Elemento.LV_EB_D_Req_Def, Elemento.LV_EB_D_Req_Esf) <= Elemento.LV_EB_D_Col_Esp Then
-            Tabla_Result_EB2.Rows(0).Cells(22).Value = "Cumple"
-            FuncionColorCumple(Tabla_Result_EB2, 0, 22, "Cumple")
-        Else
-            Tabla_Result_EB2.Rows(0).Cells(22).Value = "Revisar"
-            FuncionColorCumple(Tabla_Result_EB2, 0, 22, "No cumple")
-        End If
+        ' LV: misma lectura y veredicto que el Excel y el .docx (MuroCService).
+        Dim porDemanda = proyecto.Elementos.Muros.LvReportePorDemanda()
+        For Each izq In {True, False}
+            Dim c0 = If(izq, 15, 19)
+            Tabla_Result_EB2.Columns(c0).HeaderText = $"LV Req EB ({If(izq, "Izq", "Der")}) - Deformaciones" & If(porDemanda, " = máx(Lw, Mu/4Vu)", "")
+            Tabla_Result_EB2.Rows(0).Cells(c0).Value = MuroCService.LvReqDeformaciones(Elemento, izq, porDemanda)
+            Tabla_Result_EB2.Rows(0).Cells(c0 + 1).Value = MuroCService.LvReqEsfuerzos(Elemento, izq, porDemanda)
+            Tabla_Result_EB2.Rows(0).Cells(c0 + 2).Value = If(izq, Elemento.LV_EB_I_Col_Esp, Elemento.LV_EB_D_Col_Esp)
+            Dim cumple = MuroCService.CumpleLv(Elemento, izq, porDemanda)
+            Tabla_Result_EB2.Rows(0).Cells(c0 + 3).Value = If(cumple, "Cumple", "Revisar")
+            FuncionColorCumple(Tabla_Result_EB2, 0, c0 + 3, If(cumple, "Cumple", "No cumple"))
+        Next
 
         AplicarFiltroNoCumplen()
     End Sub
 
     Private Sub ResultadosAExcelToolStripMenuItem1_Click(sender As Object, e As EventArgs) Handles ResultadosAExcelToolStripMenuItem1.Click
-        ExportarExcel("Resumen de resultados", Function(muros) MurosResultadosExcelService.ResumenPorMuro(muros))
+        ExportarExcel("Resumen de resultados",
+                      Function(muros) MurosResultadosExcelService.ResumenPorMuro(muros, proyecto.Elementos.Muros.LvReportePorDemanda()))
     End Sub
 
     ''' <summary>

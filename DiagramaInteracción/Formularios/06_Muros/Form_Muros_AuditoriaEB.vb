@@ -354,24 +354,33 @@ Public Class Form_Muros_AuditoriaEB
         Next
     End Sub
 
-    Private Sub LlenarResumen(muro As Muro)
-        _lblLV_I_ReqDef.Text = muro.LV_EB_I_Req_Def.ToString("0.00")
-        _lblLV_D_ReqDef.Text = muro.LV_EB_D_Req_Def.ToString("0.00")
-        _lblLV_I_ReqEsf.Text = muro.LV_EB_I_Req_Esf.ToString("0.00")
-        _lblLV_D_ReqEsf.Text = muro.LV_EB_D_Req_Esf.ToString("0.00")
+    Private Shared Function EtiquetaLvDef(porDemanda As Boolean) As String
+        Return If(porDemanda, "LV Req Def (Mu/4Vu)", "LV Req Def")
+    End Function
 
-        Dim totI = Math.Max(muro.LV_EB_I_Req_Def, muro.LV_EB_I_Req_Esf)
-        Dim totD = Math.Max(muro.LV_EB_D_Req_Def, muro.LV_EB_D_Req_Esf)
-        _lblLV_I_ReqTot.Text = totI.ToString("0.00")
-        _lblLV_D_ReqTot.Text = totD.ToString("0.00")
+    ''' <summary>Vuelve a leer los parámetros y el muro a la vista.</summary>
+    Public Sub Refrescar()
+        ActualizarParams()
+        If _muroActual IsNot Nothing Then LlenarGridYResumen(_muroActual)
+    End Sub
+
+    Private Sub LlenarResumen(muro As Muro)
+        Dim dem = proyecto.Elementos.Muros.LvReportePorDemanda()
+        _panelResumen.GetControlFromPosition(0, 2).Text = EtiquetaLvDef(dem)
+        _lblLV_I_ReqDef.Text = MuroCService.LvReqDeformaciones(muro, True, dem).ToString("0.00")
+        _lblLV_D_ReqDef.Text = MuroCService.LvReqDeformaciones(muro, False, dem).ToString("0.00")
+        _lblLV_I_ReqEsf.Text = MuroCService.LvReqEsfuerzos(muro, True, dem).ToString("0.00")
+        _lblLV_D_ReqEsf.Text = MuroCService.LvReqEsfuerzos(muro, False, dem).ToString("0.00")
+        _lblLV_I_ReqTot.Text = MuroCService.LvRequerido(muro, True, dem).ToString("0.00")
+        _lblLV_D_ReqTot.Text = MuroCService.LvRequerido(muro, False, dem).ToString("0.00")
 
         _lblLV_I_ColEsp.Text = muro.LV_EB_I_Col_Esp.ToString("0.00")
         _lblLV_D_ColEsp.Text = muro.LV_EB_D_Col_Esp.ToString("0.00")
         _lblLV_I_ColNoEsp.Text = muro.LV_EB_I_Col_NoEsp.ToString("0.00")
         _lblLV_D_ColNoEsp.Text = muro.LV_EB_D_Col_NoEsp.ToString("0.00")
 
-        Dim cumpleI = (muro.LV_EB_I_Col_Esp >= totI)
-        Dim cumpleD = (muro.LV_EB_D_Col_Esp >= totD)
+        Dim cumpleI = MuroCService.CumpleLv(muro, True, dem)
+        Dim cumpleD = MuroCService.CumpleLv(muro, False, dem)
         _lblVeredicto_I.Text = If(cumpleI, "✓ Cumple", "✗ No cumple")
         _lblVeredicto_D.Text = If(cumpleD, "✓ Cumple", "✗ No cumple")
         _lblVeredicto_I.ForeColor = If(cumpleI, ColorCumple, ColorMal)
@@ -508,12 +517,12 @@ Public Class Form_Muros_AuditoriaEB
         ws.Range(r, 1, r, 15).Merge()
         r += 1
 
+        Dim dem = muros.LvReportePorDemanda()
         Dim resumen = {
             {"", "I (m)", "D (m)"},
-            {"LV Req Def", muro.LV_EB_I_Req_Def.ToString("0.00"), muro.LV_EB_D_Req_Def.ToString("0.00")},
-            {"LV Req Esf", muro.LV_EB_I_Req_Esf.ToString("0.00"), muro.LV_EB_D_Req_Esf.ToString("0.00")},
-            {"LV Req Total", Math.Max(muro.LV_EB_I_Req_Def, muro.LV_EB_I_Req_Esf).ToString("0.00"),
-                             Math.Max(muro.LV_EB_D_Req_Def, muro.LV_EB_D_Req_Esf).ToString("0.00")},
+            {EtiquetaLvDef(dem), MuroCService.LvReqDeformaciones(muro, True, dem).ToString("0.00"), MuroCService.LvReqDeformaciones(muro, False, dem).ToString("0.00")},
+            {"LV Req Esf", MuroCService.LvReqEsfuerzos(muro, True, dem).ToString("0.00"), MuroCService.LvReqEsfuerzos(muro, False, dem).ToString("0.00")},
+            {"LV Req Total", MuroCService.LvRequerido(muro, True, dem).ToString("0.00"), MuroCService.LvRequerido(muro, False, dem).ToString("0.00")},
             {"LV Col Esp", muro.LV_EB_I_Col_Esp.ToString("0.00"), muro.LV_EB_D_Col_Esp.ToString("0.00")},
             {"LV Col NoEsp", muro.LV_EB_I_Col_NoEsp.ToString("0.00"), muro.LV_EB_D_Col_NoEsp.ToString("0.00")}
         }
@@ -525,6 +534,10 @@ Public Class Form_Muros_AuditoriaEB
             Next
         Next
         ws.Columns().AdjustToContents()
+        If dem Then
+            ws.Cell(r + resumen.GetLength(0) + 1, 1).Value = MuroCService.NOTA_LV_DEMANDA
+            ws.Cell(r + resumen.GetLength(0) + 1, 1).Style.Font.Italic = True
+        End If
     End Sub
 
     Private Sub VolcarGrupoExcel(ws As IXLWorksheet, ByRef r As Integer, sec As SeccionMuro,

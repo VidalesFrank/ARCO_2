@@ -51,6 +51,7 @@ Public NotInheritable Class MurosExportBaseService
         Public L_EB_Req As Single
         Public LV_Req_Def As Single       ' por deformaciones (del muro)
         Public LV_Req_Esf As Single       ' por esfuerzos (del muro)
+        Public LV_Criterio As String      ' "SumaPisos" o "Demanda" = máx(Lw, Mu/4Vu)
         Public TipoEBCol As String
         Public TipoEBReq As String
         ' ── Deformaciones (C.21.9.6.2) ──
@@ -97,6 +98,7 @@ Public NotInheritable Class MurosExportBaseService
         Dim muros = proyecto.Elementos?.Muros
         If muros Is Nothing OrElse muros.Lista_Muros Is Nothing Then Return filas
 
+        Dim porDemanda = muros.LvReportePorDemanda()
         Dim nde As String = If(proyecto.ParametrosSismicos Is Nothing, "",
                                proyecto.ParametrosSismicos.NDE.ToString())
 
@@ -156,8 +158,9 @@ Public NotInheritable Class MurosExportBaseService
                     .AsEB = AreaRefuerzoEB(eb),
                     .L_EB_Col = If(eb Is Nothing, 0.0F, eb.L_EB),
                     .L_EB_Req = If(eb Is Nothing, 0.0F, eb.L_EB_Req),
-                    .LV_Req_Def = If(esIzq, m.LV_EB_I_Req_Def, m.LV_EB_D_Req_Def),
-                    .LV_Req_Esf = If(esIzq, m.LV_EB_I_Req_Esf, m.LV_EB_D_Req_Esf),
+                    .LV_Req_Def = MuroCService.LvReqDeformaciones(m, esIzq, porDemanda),
+                    .LV_Req_Esf = MuroCService.LvReqEsfuerzos(m, esIzq, porDemanda),
+                    .LV_Criterio = If(porDemanda, "Demanda", "SumaPisos"),
                     .TipoEBCol = If(eb Is Nothing, "", eb.Tipo_EB_Col),
                     .TipoEBReq = If(eb Is Nothing, "", eb.Tipo_EB_Req),
                     .Du_Hw = duHw,
@@ -209,7 +212,8 @@ Public NotInheritable Class MurosExportBaseService
             "Sigma_MPa", "Limite_020fc_MPa", "Limite_015fc_MPa",
             "Pmax_kN", "Pmin_kN", "Vmax_kN", "Mmax_kNm", "MuSobre4Vu_Env_m",
             "PideEB_Def", "PideEB_Esf", "SuspendeEB_015fc", "CumpleFlexo",
-            "Ratio_C_Clim", "Ratio_Sigma_020fc", "Ratio_Sigma_015fc"
+            "Ratio_C_Clim", "Ratio_Sigma_020fc", "Ratio_Sigma_015fc",
+            "LV_Criterio"
         }
         For i = 0 To encabezados.Length - 1
             ws.Cell(1, i + 1).Value = encabezados(i)
@@ -273,6 +277,7 @@ Public NotInheritable Class MurosExportBaseService
             ws.Cell(fila, c).Value = Safe(f.C_sobre_Clim) : c += 1
             ws.Cell(fila, c).Value = Safe(f.Sigma_sobre_020fc) : c += 1
             ws.Cell(fila, c).Value = Safe(f.Sigma_sobre_015fc) : c += 1
+            ws.Cell(fila, c).Value = If(f.LV_Criterio, "") : c += 1
             fila += 1
         Next
 

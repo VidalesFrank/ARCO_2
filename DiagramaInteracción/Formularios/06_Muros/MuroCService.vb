@@ -127,6 +127,60 @@ Public Module MuroCService
         Return If(esIzquierdo, sec.Esf_I_Bot, sec.Esf_D_Bot)
     End Function
 
+    ' LV por demanda, NSR-10 C.21.9.6.2(b): máx(Lw, Mu/(4·Vu)) en la sección de base, con el
+    ' Mu y el Vu de la combinación que gobierna c. Única definición: la usan el mínimo
+    ' prescriptivo (AcumularLVEB) y, con Opt_LV_Reporte_Demanda, LvRequerido.
+    ' Cotas defensivas:
+    '   • Si Vu < umbral (1% de V_max_sísmico o 1 kN), ignorar Mu/(4·Vu)
+    '     porque la combinación gobernante tiene cortante despreciable y la
+    '     fórmula pierde sentido físico. Se usa solo Lw.
+    '   • Se topa con Hw (altura total del muro). Nunca puede exceder
+    '     la altura real; valores mayores son artefacto numérico.
+    Public Function LvPorDemanda(muro As Muro) As Single
+        Dim secBase = muro?.Lista_Secciones?.Where(Function(s) s IsNot Nothing).OrderBy(Function(s) s.Coor_Z_Bot).FirstOrDefault()
+        If secBase Is Nothing Then Return 0
+        Dim Mu As Single = Math.Max(secBase.Mu_Gob_Top, secBase.Mu_Gob_Bot)
+        Dim Vu As Single = Math.Max(secBase.Vu_Gob_Top, secBase.Vu_Gob_Bot)
+
+        Dim umbralVu As Single = Math.Max(1.0F, 0.01F * muro.Vmax_S)
+        Dim lv As Single = secBase.Lw_Planos
+        If Vu > umbralVu Then lv = Math.Max(lv, Mu / (4.0F * Vu))
+        If muro.Hw > 0 Then lv = Math.Min(lv, muro.Hw)
+        Return lv
+    End Function
+
+    ' ── LV requerido y veredicto: ÚNICA lectura para pantalla, Excel y .docx ─────
+    ' No leer LV_EB_*_Req_* directamente en una vista: porDemanda = cMuros.LvReportePorDemanda().
+
+    Public Const NOTA_LV_DEMANDA As String =
+        "LV requerido calculado por demanda: máx(Lw, Mu/(4·Vu)) en la base del muro (NSR-10 C.21.9.6.2), solo donde se requiere elemento de borde por deformaciones. " &
+        "No es la suma de las alturas de los pisos que lo requieren."
+
+    ''' <summary>LV por deformaciones de un extremo: suma de pisos o, por demanda, LvPorDemanda si requiere (0 si no).</summary>
+    Public Function LvReqDeformaciones(m As Muro, izquierdo As Boolean, porDemanda As Boolean) As Single
+        Dim req = If(izquierdo, m.LV_EB_I_Req_Def, m.LV_EB_D_Req_Def)
+        If porDemanda AndAlso req > 0 Then Return LvPorDemanda(m)
+        Return req
+    End Function
+
+    ''' <summary>LV por esfuerzos de un extremo. Por demanda es 0: esa opción exige el método por deformaciones.</summary>
+    Public Function LvReqEsfuerzos(m As Muro, izquierdo As Boolean, porDemanda As Boolean) As Single
+        If porDemanda Then Return 0
+        Return If(izquierdo, m.LV_EB_I_Req_Esf, m.LV_EB_D_Req_Esf)
+    End Function
+
+    ''' <summary>LV requerido que decide: el mayor de los dos criterios.</summary>
+    Public Function LvRequerido(m As Muro, izquierdo As Boolean, porDemanda As Boolean) As Single
+        Return Math.Max(LvReqDeformaciones(m, izquierdo, porDemanda), LvReqEsfuerzos(m, izquierdo, porDemanda))
+    End Function
+
+    ''' <summary>LV colocado / requerido ≥ UMBRAL_CD, o no se requiere.</summary>
+    Public Function CumpleLv(m As Muro, izquierdo As Boolean, porDemanda As Boolean) As Boolean
+        Dim req As Double = LvRequerido(m, izquierdo, porDemanda)
+        If req <= 0 Then Return True
+        Return CDbl(If(izquierdo, m.LV_EB_I_Col_Esp, m.LV_EB_D_Col_Esp)) / req >= Funciones_00_Varias.UMBRAL_CD
+    End Function
+
     ' Detalle para la auditoría: TODAS las combinaciones de diseño (para ver σ
     ' de cada una), pero el c gobernante se elige solo entre las de sismo en la
     ' dirección del muro — el mismo que usa VerificarMuro.

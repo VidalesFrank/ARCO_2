@@ -100,14 +100,15 @@ Public NotInheritable Class MurosResultadosExcelService
 
     ' ── Resumen: una fila por muro ───────────────────────────────────────
 
-    Public Shared Function ResumenPorMuro(muros As IEnumerable(Of Muro)) As XLWorkbook
+    ''' <param name="lvPorDemanda">cMuros.LvReportePorDemanda(): LV requerido = máx(Lw, Mu/4Vu).</param>
+    Public Shared Function ResumenPorMuro(muros As IEnumerable(Of Muro), Optional lvPorDemanda As Boolean = False) As XLWorkbook
         Dim wb As New XLWorkbook()
         Dim ws = wb.Worksheets.Add("Revisión de Capacidad")
         Encabezado(ws, {
             ("", {"Muro - REV"}), ("", {"Muro - DIS"}), ("", {"Lw (m)"}), ("", {"tw (m)"}),
             ("Flexo-compresión (piso que gobierna)", {"Piso", "ρ req (%)", "ρ col (%)", "ρcol/ρreq", "C/D diagrama", "C/D definitivo"}),
             ("Cortante (piso que gobierna)", {"Piso", "Av req (mm²/m)", "Av col (mm²/m)", "Av col/req", "C/D φVn/Vu"}),
-            ("Elementos de borde (sección de base)", {"Chequeo", "LH req (m)", "LH col (m)", "LH col/req", "LV req (m)", "LV col (m)", "LV col/req",
+            ("Elementos de borde (sección de base)", {"Chequeo", "LH req (m)", "LH col (m)", "LH col/req", If(lvPorDemanda, "LV req = máx(Lw, Mu/4Vu) (m)", "LV req (m)"), "LV col (m)", "LV col/req",
                                                       "Ash req (mm²)", "Ash col (mm²)", "Ash col/req"})})
         Const N As Integer = 25
         Dim r = 3
@@ -160,7 +161,7 @@ Public NotInheritable Class MurosResultadosExcelService
             ReporteHelpers.EscribirValor(ws.Cell(r, 18), If(Double.IsNaN(MinConDato(lhI, lhD)), Math.Max(b.EB_I_Bot.L_EB, b.EB_D_Bot.L_EB), ebLH.L_EB))
             ReporteHelpers.EscribirFactor(ws.Cell(r, 19), MinConDato(lhI, lhD))
 
-            Dim lvReqI = Math.Max(m.LV_EB_I_Req_Esf, m.LV_EB_I_Req_Def), lvReqD = Math.Max(m.LV_EB_D_Req_Esf, m.LV_EB_D_Req_Def)
+            Dim lvReqI = MuroCService.LvRequerido(m, True, lvPorDemanda), lvReqD = MuroCService.LvRequerido(m, False, lvPorDemanda)
             Dim lvI = Relacion(m.LV_EB_I_Col_Esp, lvReqI), lvD = Relacion(m.LV_EB_D_Col_Esp, lvReqD)
             Dim lvUsaD = Not Double.IsNaN(lvD) AndAlso (Double.IsNaN(lvI) OrElse lvD < lvI)
             ReporteHelpers.EscribirValor(ws.Cell(r, 20), If(lvUsaD, lvReqD, lvReqI))
@@ -176,6 +177,11 @@ Public NotInheritable Class MurosResultadosExcelService
             r += 1
         Next
         Terminar(ws, N, r - 1)
+        If lvPorDemanda Then
+            ws.Row(2).Height = 45
+            ws.Cell(r + 1, 1).Value = MuroCService.NOTA_LV_DEMANDA
+            ws.Cell(r + 1, 1).Style.Font.Italic = True
+        End If
         Return wb
     End Function
 

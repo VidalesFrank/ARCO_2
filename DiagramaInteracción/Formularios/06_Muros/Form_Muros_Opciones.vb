@@ -31,6 +31,8 @@ Public Class Form_Muros_Opciones
     Private _rbMetodoDef As RadioButton
     Private _rbMetodoEsf As RadioButton
     Private _rbMetodoAmbos As RadioButton
+    Private _chkLvDemanda As CheckBox
+    Private _sinAviso As Boolean     ' True mientras el código (no el usuario) cambia los controles
     Private _rbChqSoloCrit As RadioButton
     Private _rbChqAuto As RadioButton
     Private _rbChqTodos As RadioButton
@@ -190,28 +192,29 @@ Public Class Form_Muros_Opciones
                                                                  End Sub)
 
         '─── Bloque 2 ─────────────────────────────────────────────────────────
-        y = AgregarGrupo(content, y, "2. Método de chequeo del elemento de borde", 290, Sub(gb, yy)
+        y = AgregarGrupo(content, y, "2. Método de chequeo del elemento de borde", 312, Sub(gb, yy)
                                                                                              yy = AgregarLabel(gb, "Criterio de activación:", 14, yy)
-                                                                                             _rbMetodoDef = New RadioButton() With {.Text = "Deformaciones (NSR-10 C.21.9.6.2)", .Location = New Point(260, yy - 24), .AutoSize = True}
-                                                                                             gb.Controls.Add(_rbMetodoDef)
-                                                                                             yy += 22
-                                                                                             _rbMetodoEsf = New RadioButton() With {.Text = "Esfuerzos (C.21.9.6.3)", .Location = New Point(260, yy - 24), .AutoSize = True}
-                                                                                             gb.Controls.Add(_rbMetodoEsf)
-                                                                                             yy += 22
-                                                                                             _rbMetodoAmbos = New RadioButton() With {.Text = "Ambos (envolvente, recomendado)", .Location = New Point(260, yy - 24), .AutoSize = True}
-                                                                                             gb.Controls.Add(_rbMetodoAmbos)
-                                                                                             yy += 32
+                                                                                             ' Cada pregunta en su propio Panel: WinForms agrupa los RadioButton por contenedor, y con todos
+                                                                                             ' en el GroupBox marcar la sección desmarcaba el criterio (se guardaba siempre "Ambos").
+                                                                                             Dim pMetodo As New Panel() With {.Location = New Point(260, yy - 26), .Size = New Size(390, 94)}
+                                                                                             gb.Controls.Add(pMetodo)
+                                                                                             _rbMetodoDef = New RadioButton() With {.Text = "Deformaciones (NSR-10 C.21.9.6.2)", .Location = New Point(0, 2), .AutoSize = True}
+                                                                                             _chkLvDemanda = New CheckBox() With {.Text = "Reportar LV req. por demanda, máx(Lw, Mu/4Vu)", .Location = New Point(20, 25), .AutoSize = True, .Enabled = False, .Font = New Font("Segoe UI", 9)}
+                                                                                             _rbMetodoEsf = New RadioButton() With {.Text = "Esfuerzos (C.21.9.6.3)", .Location = New Point(0, 46), .AutoSize = True}
+                                                                                             _rbMetodoAmbos = New RadioButton() With {.Text = "Ambos (envolvente, recomendado)", .Location = New Point(0, 68), .AutoSize = True}
+                                                                                             pMetodo.Controls.AddRange({_rbMetodoDef, _chkLvDemanda, _rbMetodoEsf, _rbMetodoAmbos})
+                                                                                             AddHandler _rbMetodoDef.CheckedChanged, AddressOf OnMetodoDefCambia
+                                                                                             AddHandler _chkLvDemanda.CheckedChanged, AddressOf OnLvDemandaCambia
+                                                                                             yy += 98
 
                                                                                              yy = AgregarLabel(gb, "Sección donde se evalúa c > c_lim:", 14, yy)
-                                                                                             _rbChqSoloCrit = New RadioButton() With {.Text = "Solo sección crítica (base, norma pura)", .Location = New Point(260, yy - 24), .AutoSize = True}
-                                                                                             gb.Controls.Add(_rbChqSoloCrit)
-                                                                                             yy += 22
-                                                                                             _rbChqAuto = New RadioButton() With {.Text = "Automática (sección con mayor Mu)", .Location = New Point(260, yy - 24), .AutoSize = True}
-                                                                                             gb.Controls.Add(_rbChqAuto)
-                                                                                             yy += 22
-                                                                                             _rbChqTodos = New RadioButton() With {.Text = "Todos los pisos (conservador)", .Location = New Point(260, yy - 24), .AutoSize = True}
-                                                                                             gb.Controls.Add(_rbChqTodos)
-                                                                                             yy += 28
+                                                                                             Dim pSeccion As New Panel() With {.Location = New Point(260, yy - 26), .Size = New Size(390, 72)}
+                                                                                             gb.Controls.Add(pSeccion)
+                                                                                             _rbChqSoloCrit = New RadioButton() With {.Text = "Solo sección crítica (base, norma pura)", .Location = New Point(0, 2), .AutoSize = True}
+                                                                                             _rbChqAuto = New RadioButton() With {.Text = "Automática (sección con mayor Mu)", .Location = New Point(0, 24), .AutoSize = True}
+                                                                                             _rbChqTodos = New RadioButton() With {.Text = "Todos los pisos (conservador)", .Location = New Point(0, 46), .AutoSize = True}
+                                                                                             pSeccion.Controls.AddRange({_rbChqSoloCrit, _rbChqAuto, _rbChqTodos})
+                                                                                             yy += 72
 
                                                                                              _chkAplicarLwMu4Vu = New CheckBox() With {
                                                                                                  .Text = "Aplicar mínimo prescriptivo LV ≥ max(Lw, Mu/(4·Vu))",
@@ -364,11 +367,15 @@ Public Class Form_Muros_Opciones
         End If
         ActualizarResumenCombosC()
 
+        _sinAviso = True
         Select Case muros.Opt_Metodo_EB
             Case cMuros.eMetodoEB.Deformaciones : _rbMetodoDef.Checked = True
             Case cMuros.eMetodoEB.Esfuerzos : _rbMetodoEsf.Checked = True
             Case Else : _rbMetodoAmbos.Checked = True
         End Select
+        _chkLvDemanda.Enabled = _rbMetodoDef.Checked
+        _chkLvDemanda.Checked = muros.LvReportePorDemanda()
+        _sinAviso = False
 
         Select Case muros.Opt_Chequeo_C
             Case cMuros.eChequeoC.AutomaticaEnvolvente : _rbChqAuto.Checked = True
@@ -423,6 +430,7 @@ Public Class Form_Muros_Opciones
                 muros.Opt_Chequeo_C = cMuros.eChequeoC.SoloSeccionCritica
             End If
 
+            muros.Opt_LV_Reporte_Demanda = _rbMetodoDef.Checked AndAlso _chkLvDemanda.Checked
             muros.Opt_Aplicar_LwMu4Vu = _chkAplicarLwMu4Vu.Checked
             muros.Opt_Descontinuar_015fc = _chkDescontinuar015fc.Checked
             muros.Opt_Factor_CLim = ParseSingleSafe(_tbFactorCLim.Text, 0.9F)
@@ -449,6 +457,43 @@ Public Class Form_Muros_Opciones
             MessageBox.Show("Error al guardar opciones: " & ex.Message, "Error",
                              MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
+    '  LV por demanda en todas las salidas (solo con el método por deformaciones)
+    ' ─────────────────────────────────────────────────────────────────────
+
+    ''' <summary>Aviso Sí/No antes de activar la opción. Reemplazable en las pruebas.</summary>
+    Public ConfirmarLvDemanda As Func(Of Boolean) = AddressOf PreguntarLvDemanda
+
+    Private Function PreguntarLvDemanda() As Boolean
+        Return MessageBox.Show(Me,
+            "ARCO reportará la longitud vertical (LV) requerida del elemento de borde POR DEMANDA:" & vbCrLf & vbCrLf &
+            "      LV = máx(Lw, Mu / (4·Vu)),  en la base del muro" & vbCrLf & vbCrLf &
+            "y NO como la suma de las alturas de los pisos donde se requiere, así que el valor puede ser menor. " &
+            "Solo se reporta en los muros que requieren elemento de borde por deformaciones." & vbCrLf & vbCrLf &
+            "Aplica a todo lo que sale del programa: tablas en pantalla, auditoría, Excel y reporte de revisión (.docx). " &
+            "Si cambió el criterio de activación, vuelva a calcular los muros." & vbCrLf & vbCrLf &
+            "¿Está de acuerdo en que el reporte se realice así?",
+            "LV por demanda en los reportes", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) = DialogResult.Yes
+    End Function
+
+    Private Sub OnMetodoDefCambia(sender As Object, e As EventArgs)
+        _chkLvDemanda.Enabled = _rbMetodoDef.Checked
+        If _sinAviso Then Return
+        ' "No" deja el método por deformaciones con el LV de siempre (suma de pisos).
+        FijarLvDemanda(_rbMetodoDef.Checked AndAlso ConfirmarLvDemanda())
+    End Sub
+
+    Private Sub OnLvDemandaCambia(sender As Object, e As EventArgs)
+        If _sinAviso OrElse Not _chkLvDemanda.Checked Then Return
+        If Not ConfirmarLvDemanda() Then FijarLvDemanda(False)
+    End Sub
+
+    Private Sub FijarLvDemanda(valor As Boolean)
+        _sinAviso = True
+        _chkLvDemanda.Checked = valor
+        _sinAviso = False
     End Sub
 
     Private Sub ActualizarResumenCombosC()

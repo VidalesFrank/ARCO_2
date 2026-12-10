@@ -1,4 +1,5 @@
 ﻿Imports System.Linq
+Imports System.Windows.Forms
 Imports ClosedXML.Excel
 Imports Microsoft.VisualStudio.TestTools.UnitTesting
 Imports ARCO
@@ -75,6 +76,131 @@ Public Class MurosResultadosExcelServiceTests
             Assert.AreEqual("-", wb.Worksheet(1).Cell(3, 10).GetString())
             Assert.AreEqual("-", wb.Worksheet(1).Cell(3, 19).GetString())
         End Using
+    End Sub
+
+    ' ── LV por demanda (Opt_LV_Reporte_Demanda) ──────────────────────────
+
+    Private Shared Function MuroLv(mu As Single, vu As Single) As Muro
+        Dim m = Proyecto()(0)
+        m.Hw = 30
+        m.Lista_Secciones(0).Mu_Gob_Bot = mu : m.Lista_Secciones(0).Vu_Gob_Bot = vu
+        Return m
+    End Function
+
+    <TestMethod>
+    Public Sub LvPorDemanda_MaximoEntreLwYMuSobre4Vu_ConCotas()
+        Assert.AreEqual(6.0F, MuroCService.LvPorDemanda(MuroLv(24000, 1000)), 0.001F, "Mu/4Vu")
+        Assert.AreEqual(4.0F, MuroCService.LvPorDemanda(MuroLv(8000, 1000)), 0.001F, "gobierna Lw")
+        Assert.AreEqual(4.0F, MuroCService.LvPorDemanda(MuroLv(24000, 0.5F)), 0.001F, "Vu despreciable → Lw")
+        Assert.AreEqual(30.0F, MuroCService.LvPorDemanda(MuroLv(240000, 1000)), 0.001F, "tope Hw")
+    End Sub
+
+    <TestMethod>
+    Public Sub Resumen_LvPorDemandaReemplazaLaSumaDePisos()
+        Dim m = MuroLv(24000, 1000)          ' Mu/4Vu = 6
+        m.LV_EB_I_Req_Def = 15 : m.LV_EB_I_Req_Esf = 20 : m.LV_EB_I_Col_Esp = 6
+        Using wb = MurosResultadosExcelService.ResumenPorMuro({m})
+            Assert.AreEqual(20.0, wb.Worksheet(1).Cell(3, 20).GetDouble(), 0.001, "por defecto, como siempre")
+            Assert.AreEqual("LV req (m)", wb.Worksheet(1).Cell(2, 20).GetString())
+            Assert.IsTrue(wb.Worksheet(1).Cell(5, 1).IsEmpty())
+        End Using
+        Using wb = MurosResultadosExcelService.ResumenPorMuro({m}, lvPorDemanda:=True)
+            Dim ws = wb.Worksheet(1)
+            Assert.AreEqual(6.0, ws.Cell(3, 20).GetDouble(), 0.001)
+            Assert.AreEqual(1.0, ws.Cell(3, 22).GetDouble(), 0.001, "LV col/req con el LV por demanda")
+            StringAssert.Contains(ws.Cell(2, 20).GetString(), "Mu/4Vu")
+            Assert.AreEqual(MuroCService.NOTA_LV_DEMANDA, ws.Cell(5, 1).GetString())
+        End Using
+        Assert.AreEqual(15.0F, m.LV_EB_I_Req_Def, "el reporte no modifica el muro")
+    End Sub
+
+    <TestMethod>
+    Public Sub LvPorDemanda_SinRequerirPorDeformacionesNoReporta()
+        Dim m = MuroLv(24000, 1000)
+        m.LV_EB_I_Req_Def = 0 : m.LV_EB_I_Req_Esf = 9
+        Assert.AreEqual(0.0F, MuroCService.LvRequerido(m, True, porDemanda:=True))
+        Assert.AreEqual(9.0F, MuroCService.LvRequerido(m, True, porDemanda:=False))
+    End Sub
+
+    <TestMethod>
+    Public Sub LvReportePorDemanda_SoloConMetodoPorDeformaciones()
+        Dim cm As New cMuros With {.Opt_Validado_Usuario = True, .Opt_LV_Reporte_Demanda = True,
+                                   .Opt_Metodo_EB = cMuros.eMetodoEB.Ambos}
+        Assert.IsFalse(cm.LvReportePorDemanda())
+        cm.Opt_Metodo_EB = cMuros.eMetodoEB.Deformaciones
+        Assert.IsTrue(cm.LvReportePorDemanda())
+    End Sub
+
+    <TestMethod>
+    Public Sub CumpleLv_UsaElUmbralUnico()
+        Dim m = MuroLv(24000, 1000)          ' por demanda: 6 m
+        m.LV_EB_I_Req_Def = 15 : m.LV_EB_I_Col_Esp = 5.5F
+        Assert.IsFalse(MuroCService.CumpleLv(m, True, porDemanda:=False), "5.5/15")
+        Assert.IsTrue(MuroCService.CumpleLv(m, True, porDemanda:=True), "5.5/6 = 0.92")
+        m.LV_EB_I_Col_Esp = 5
+        Assert.IsFalse(MuroCService.CumpleLv(m, True, porDemanda:=True), "5/6 = 0.83")
+        Assert.IsTrue(MuroCService.CumpleLv(m, False, porDemanda:=True), "el derecho no requiere")
+    End Sub
+
+    ' Con la opción activa, pantalla, Excel, auditoría y .docx dan el mismo LV y veredicto.
+    <TestMethod>
+    Public Sub LvPorDemanda_ConsistenteEnTodasLasSalidas()
+        Dim p = Form_00_PaginaPrincipal.proyecto
+        Dim cm = p.Elementos.Muros
+        Dim m = MuroLv(24000, 1000) : m.Name = "LVX" : m.Label = "LVX"
+        m.LV_EB_I_Req_Def = 15 : m.LV_EB_I_Req_Esf = 20 : m.LV_EB_I_Col_Esp = 6      ' demanda 6/6 cumple; suma no
+        m.LV_EB_D_Req_Def = 15 : m.LV_EB_D_Col_Esp = 3                               ' 3/6 no cumple
+        Dim previo = (cm.Opt_Validado_Usuario, cm.Opt_Metodo_EB, cm.Opt_LV_Reporte_Demanda, cm.Lista_Muros)
+        Dim ruta = IO.Path.Combine(IO.Path.GetTempPath(), Guid.NewGuid().ToString("N") & ".docx")
+        Try
+            cm.Opt_Validado_Usuario = True : cm.Lista_Muros = New List(Of Muro) From {m}
+            For Each dem In {True, False}
+                cm.Opt_Metodo_EB = If(dem, cMuros.eMetodoEB.Deformaciones, cMuros.eMetodoEB.Ambos)
+                cm.Opt_LV_Reporte_Demanda = dem
+
+                ' Pantalla
+                Using f As New Form_06_01_ResultadosMuros()
+                    Dim combo = CType(f.Controls.Find("Combo_Elementos", True).Single(), ComboBox)
+                    combo.Items.Add("LVX") : combo.Text = "LVX"
+                    Dim g = CType(f.Controls.Find("Tabla_Result_EB2", True).Single(), DataGridView)
+                    Assert.AreEqual(If(dem, 6.0F, 15.0F), CSng(g.Rows(0).Cells(15).Value))
+                    Assert.AreEqual(If(dem, 0.0F, 20.0F), CSng(g.Rows(0).Cells(16).Value))
+                    Assert.AreEqual(If(dem, "Cumple", "Revisar"), CStr(g.Rows(0).Cells(18).Value))
+                    Assert.AreEqual("Revisar", CStr(g.Rows(0).Cells(22).Value))
+                    Assert.AreEqual(dem, g.Columns(15).HeaderText.Contains("Mu/4Vu"))
+                End Using
+
+                ' Auditoría (pantalla y su Excel)
+                Dim priv = Reflection.BindingFlags.NonPublic Or Reflection.BindingFlags.Instance
+                Using f As New Form_Muros_AuditoriaEB()
+                    f.GetType().GetMethod("LlenarResumen", priv).Invoke(f, {m})
+                    Dim lbl = Function(n As String) CType(f.GetType().GetField(n, priv).GetValue(f), Label).Text
+                    Assert.AreEqual(If(dem, 6.0, 20.0).ToString("0.00"), lbl("_lblLV_I_ReqTot"))
+                    Assert.AreEqual(dem, lbl("_lblVeredicto_I").EndsWith(" Cumple"))
+                    Using wb As New XLWorkbook()
+                        Dim ws = wb.Worksheets.Add("a")
+                        f.GetType().GetMethod("EscribirHojaAuditoria", priv).Invoke(f, {ws, m})
+                        Dim fila = ws.CellsUsed(Function(c) c.GetString() = "LV Req Total").Single().Address.RowNumber
+                        Assert.AreEqual(If(dem, 6.0, 20.0).ToString("0.00"), ws.Cell(fila, 2).GetString())
+                    End Using
+                End Using
+
+                ' .docx
+                ReporteRevisionService.GenerarReporte(p, New OpcionesReporteRevision With {
+                    .IncluirCimentaciones = False, .IncluirColumnas = False, .IncluirVigas = False,
+                    .IncluirLosas = False, .IncluirDetallesPlanos = False}, ruta)
+                Using doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(ruta, False)
+                    Dim texto = doc.MainDocumentPart.Document.Body.InnerText
+                    Assert.AreEqual(dem, texto.Contains(MuroCService.NOTA_LV_DEMANDA))
+                    Assert.AreEqual(Not dem, texto.Contains("LVXIzquierdo"), "el izquierdo cumple por demanda")
+                    Assert.IsTrue(texto.Contains("LVXDerecho" & If(dem, 6.0, 15.0).ToString("0.00") & 3.0.ToString("0.00")))
+                End Using
+            Next
+        Finally
+            cm.Opt_Validado_Usuario = previo.Item1 : cm.Opt_Metodo_EB = previo.Item2
+            cm.Opt_LV_Reporte_Demanda = previo.Item3 : cm.Lista_Muros = previo.Item4
+            IO.File.Delete(ruta)
+        End Try
     End Sub
 
 End Class

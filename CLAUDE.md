@@ -463,6 +463,15 @@ Resultados pasaba el Label y la auditoría buscaba el Name, así que abría en e
 (ρcol/ρreq y C/D del DI a la vista), LV contra LV (antes el "Chequeo LV" miraba el LH), sección de base = menor
 `Coor_Z_Bot` (antes la de menor `Altura` de piso), solo muros calculados, cancelar el diálogo no falla.
 
+**LV requerido por demanda** (desde 2026-12-10, `cMuros.Opt_LV_Reporte_Demanda`): Parámetros de diseño → criterio
+**Deformaciones** pregunta (Sí/No) si el LV requerido es máx(Lw, Mu/4Vu) de la base (`MuroCService.LvPorDemanda`, la misma
+del mínimo prescriptivo) en vez de la suma de pisos que requieren. **Aplica a todas las salidas** (decisión del ingeniero):
+Resultados, auditoría EB y su Excel, resumen Excel, base de análisis (columna `LV_Criterio`) y `.docx` de revisión. Toda vista
+lee `MuroCService.LvReqDeformaciones / LvReqEsfuerzos / LvRequerido / CumpleLv` con `cMuros.LvReportePorDemanda()`; **no leer
+`LV_EB_*_Req_*` directamente**. `CumpleLv` usa `UMBRAL_CD`: antes pantalla, auditoría y `.docx` exigían 1.0 y el Excel 0.90.
+En `Form_Muros_Opciones` cada grupo de RadioButton va en su propio `Panel`: hasta esa fecha compartían el GroupBox,
+marcar la sección desmarcaba el criterio y OK guardaba siempre "Ambos".
+
 `MurosAlturaService` (sin UI, `MurosAlturaServiceTests`) es la única definición de "salto" e índice EB en
 altura. La usan el alzado y dos vistas del **Dashboard**: **Índices en altura** (mapa de calor muro × piso,
 muros X luego Y en orden natural; el salto se mide contra el piso de abajo **del mismo muro con dato**) y
