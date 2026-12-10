@@ -294,15 +294,43 @@ viene horneado en la plantilla y se reemplaza al vuelo en `InformeEstadoMurosSer
   Resultado `X = x,xx % (IM = y,yyy %)`.
 
 ### Importador JSON (desde 2026-12-04) — plugin NSR-10 para ETABS
-`ParametrosSismicosImportService.Leer(path)` parsea `*.nsr10.arco.json` (schemaVersion 1.0) con
-**`DataContractJsonSerializer`** del GAC (no agrega paquetes). Decidido porque el facade net462 de
-`System.Text.Json` no exponía sus tipos al compilador de VB en el pre-pass de WPF: `JsonSerializerOptions`
-no se veía (BC30002). DTOs decorados con `<DataContract>` + `<DataMember(Name:="…")>` preservando las
-claves camelCase del plugin. `FechaExport` queda como `String` (el serializer solo entiende el formato
-`/Date(…)/` de Microsoft) y `FechaExportParsed` hace `DateTime.TryParse` con InvariantCulture.
-`Aplicar(ps, info, dto, sobrescribirTodo)` emparejado con el checkbox Sí/No/Cancelar del diálogo:
-`sobrescribirTodo = False` llena solo los campos que estén en 0 (preserva lo capturado a mano). Enums
-`[Enum].Parse(..., ignoreCase:=True)`. Fixture + 5 tests en `ARCO.Tests/Fixtures/edificio_demo.nsr10.arco.json`.
+`ParametrosSismicosImportService.Leer(path)` parsea `*.nsr10.arco.json`
+(schemaVersion **1.0 y 1.1**, `VERSIONES_SOPORTADAS`) con **`DataContractJsonSerializer`** del GAC
+(no agrega paquetes). Decidido porque el facade net462 de `System.Text.Json` no exponía sus tipos al
+compilador de VB en el pre-pass de WPF: `JsonSerializerOptions` no se veía (BC30002). DTOs decorados
+con `<DataContract>` + `<DataMember(Name:="…")>` preservando las claves camelCase del plugin.
+`FechaExport` queda como `String` (el serializer solo entiende el formato `/Date(…)/` de Microsoft) y
+`FechaExportParsed` hace `DateTime.TryParse` con InvariantCulture. `Aplicar(ps, info, dto, sobrescribirTodo)`
+emparejado con el checkbox Sí/No/Cancelar del diálogo: `sobrescribirTodo = False` llena solo los campos
+que estén en 0 (preserva lo capturado a mano). Enums `[Enum].Parse(..., ignoreCase:=True)`.
+- **v1.1** (desde 2026-12-07) agrega: `derivas.modoPreferido` + `modosDisponibles[]` + `derivas.elastico/fisurado.perfiles{Entrepiso|CentroMasa|Verticales|Tangente}` con `x/y` de puntos por piso
+  (incluye `muroCriticoLabel` y `aplicaTangencial` cuando el modo es Tangente); `resumenes.elastico/fisurado`
+  con Vs, Vdin, deriva/Q máxima por dirección, Δ top; `pDelta.elastico/fisurado` con tabla piso×dir
+  (Q, veredicto, factorAmplificacion 1/(1-Q)). Se vuelcan a **snapshots satélite** en `cParametrosSismicos`:
+  `PerfilDeriva_Elastico/Fisurado` (`cPerfilDerivaSnapshot` con `Dictionary(Of String, cPerfilDirXY)`),
+  `Resumen_Elastico/Fisurado` (`cResumenSnapshotSismico`), `PDelta_Elastico/Fisurado` (`cPerfilPDelta`).
+  Todas las clases satélite son `<Serializable>` (persisten en `.esm`); los campos nuevos en
+  `cParametrosSismicos` son `<OptionalField>` (los `.esm` anteriores a 2026-12-07 siguen abriendo con
+  Nothing). El veredicto P-Δ se guarda como `String` crudo del plugin y se expone via
+  `cPuntoPDelta.VeredictoEnum()` → `eVeredictoPDelta` (Ok/Amplificar/Rediseñar/Desconocido).
+- **Trampa VB**: `Property X() As T` es un property escalar (sin parámetros), no un array. Para que
+  DCJS pueble el array de un JSON `"x": [...]` hay que declarar `Property X As T()` (paréntesis en el
+  tipo, no en el nombre). Para fields es al revés: `Public X() As T` sí es array.
+- **camelCase es obligatorio** en `DataMember(Name:="…")`. El plugin usa `JsonNamingPolicy.CamelCase`
+  de System.Text.Json: baja el primer char de cada palabra PascalCase pero deja los underscores
+  intactos. Por eso: `Aa`→`aa`, `R0`→`r0`, `H`→`h`, `Ct`→`ct`, `T_el_X`→`t_el_X`, `VsX_kN`→`vsX_kN`.
+  Hasta 2026-12-07 los fixtures estaban escritos a mano en PascalCase y los DTOs los replicaban:
+  los tests pasaban pero el JSON real del plugin dejaba `Aa/Av/Fa/Fv/R0/H/Ct/Cu/T_el_X/T_cr_X` en 0.
+- **Sistema estructural** llega como `sistema.clave` con valores estables del plugin
+  (`PORTICOS_CONCRETO` / `MUROS_CONCRETO` / `COMBINADO_CONCRETO`) que
+  `ParametrosSismicosImportService.TryMapearSistemaEstructural` traduce a
+  `eSistemaEstructural.Porticos / MCR / Combinado` y lo vuelca en `info.SistemaEstructural`.
+  Claves nuevas del catálogo del plugin (p. ej. pórticos de acero) devuelven False — ARCO deja el
+  default y el ingeniero lo elige a mano.
+- Fixtures en `ARCO.Tests/Fixtures/`: `edificio_demo.nsr10.arco.json` (v1.0) y
+  `edificio_demo_v11.nsr10.arco.json` (v1.1, con los 3 bloques nuevos). **9 tests** en
+  `ParametrosSismicosImportTests` cubren mapeo completo, parcial, sobrescribir=False, versión no
+  soportada, snapshots v1.1 y round-trip BinaryFormatter.
 
 ### Importador de refuerzo existente (desde 2026-12-05) — plugin de planos para ETABS
 Formato **`arco-refuerzo/1.0`** (`schema.json`, fixture

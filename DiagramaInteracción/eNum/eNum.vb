@@ -52,6 +52,17 @@ Public Class eNumeradores
         IV
     End Enum
 
+    ''' <summary>Veredicto NSR-10 A.6.2 para el índice de estabilidad Q por piso.
+    ''' Ok (Q ≤ 0.10), Amplificar (0.10 &lt; Q ≤ 0.30, aplicar factor 1/(1-Q)),
+    ''' Rediseñar (Q &gt; 0.30, el sistema es inestable). Lo exporta el plugin NSR-10
+    ''' para ETABS (snapshot P-Δ, v1.1 del esquema).</summary>
+    Public Enum eVeredictoPDelta
+        Desconocido
+        Ok
+        Amplificar
+        Rediseñar
+    End Enum
+
     Public Enum eResponsables
         Mayra
         Alejandra

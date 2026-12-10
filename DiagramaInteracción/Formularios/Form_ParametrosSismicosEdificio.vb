@@ -504,14 +504,19 @@ Public Class Form_ParametrosSismicosEdificio
 
             Dim n = ParametrosSismicosImportService.Aplicar(_proyecto.ParametrosSismicos, _proyecto.Info, dto, sobrescribir)
             Logger.Info("Form_ParametrosSismicosEdificio.ImportarJSON",
-                         $"Fuente: {dlg.FileName} · {n} campos aplicados · sobrescribirTodo={sobrescribir}")
+                         $"Fuente: {dlg.FileName} · schemaVersion={dto.SchemaVersion} · {n} campos aplicados · sobrescribirTodo={sobrescribir}")
 
             ' Refrescar los controles (Ta / CuTa / R / I se recalculan solos al tocar los campos).
             PrellenarDesdeProyecto()
 
             Dim origen = ParametrosSismicosImportService.DescribirOrigen(dto)
-            MessageBox.Show($"Importados {n} campos desde {origen}.",
-                             "Importación completada", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Dim msg As String = $"Importados {n} campos desde {origen} (esquema v{dto.SchemaVersion})."
+            If Not ParametrosSismicosImportService.EsVersion11(dto) Then
+                msg &= Environment.NewLine & Environment.NewLine &
+                        "JSON v1.0 — se cargaron solo los parámetros básicos." & Environment.NewLine &
+                        "Para traer perfiles de deriva por modo, resúmenes y P-Δ, re-exporta desde el plugin NSR10Etabs ≥ v1.1."
+            End If
+            MessageBox.Show(msg, "Importación completada", MessageBoxButtons.OK, MessageBoxIcon.Information)
         End Using
     End Sub
 

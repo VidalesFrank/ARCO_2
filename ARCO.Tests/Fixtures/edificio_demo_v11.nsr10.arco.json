@@ -1,0 +1,161 @@
+{
+  "schemaVersion": "1.1",
+  "origen": {
+    "plugin": "NSR10Etabs",
+    "pluginVersion": "Fase 8",
+    "modeloEtabs": "Ruta\\Edificio.EDB",
+    "fechaExport": "2026-12-07T09:30:00"
+  },
+  "localizacion": {
+    "municipio": "Medellín",
+    "codigoDane": 5001,
+    "zonaAmenaza": "Intermedia"
+  },
+  "zonificacion": {
+    "aa": 0.15,
+    "av": 0.20,
+    "fa": 1.50,
+    "fv": 2.00,
+    "tipoSuelo": "D",
+    "coefI": 1.00,
+    "grupoUso": "I"
+  },
+  "sistema": {
+    "nde": "DMO",
+    "clave": "MUROS_CONCRETO",
+    "descripcion": "Muros estructurales (concreto)",
+    "r0": 5.0,
+    "phiA": 1.0,
+    "phiP": 0.9,
+    "phiR": 1.0,
+    "r": 4.5
+  },
+  "altura": {
+    "h": 61.62,
+    "unidad": "m",
+    "fuente": "hn del modelo ETABS"
+  },
+  "periodoAproximado": {
+    "ct": 0.049,
+    "alpha": 0.75,
+    "ta": 1.07767,
+    "cu": 1.27,
+    "cuTa": 1.36865
+  },
+  "periodosAnaliticos": {
+    "t_el_X": 1.42,
+    "t_el_Y": 1.35,
+    "t_cr_X": 1.78,
+    "t_cr_Y": 1.69
+  },
+  "derivas": {
+    "modoPreferido": "Tangente",
+    "modosDisponibles": ["Entrepiso", "CentroMasa", "Verticales", "Tangente"],
+    "unidad": "razon_adimensional",
+    "nota": "Valores crudos sin amplificar.",
+    "elastico": {
+      "capturadoEn": "2026-12-05T10:15:00",
+      "perfiles": {
+        "Entrepiso": {
+          "x": [
+            { "piso": "Story1", "elevacion": 3.0, "razon": 0.0012, "delta": 0.0036, "alturaPiso": 3.0 },
+            { "piso": "Story2", "elevacion": 6.0, "razon": 0.0024, "delta": 0.0072, "alturaPiso": 3.0 }
+          ],
+          "y": [
+            { "piso": "Story1", "elevacion": 3.0, "razon": 0.0010, "delta": 0.0030, "alturaPiso": 3.0 }
+          ]
+        },
+        "Tangente": {
+          "x": [
+            { "piso": "Story28", "elevacion": 61.62, "razon": 0.0072,
+              "muroCriticoLabel": "P12", "aplicaTangencial": true }
+          ],
+          "y": [
+            { "piso": "Story28", "elevacion": 61.62, "razon": 0.0065,
+              "muroCriticoLabel": "P7", "aplicaTangencial": true }
+          ]
+        }
+      }
+    },
+    "fisurado": {
+      "capturadoEn": "2026-12-05T10:45:00",
+      "perfiles": {
+        "Entrepiso": {
+          "x": [
+            { "piso": "Story1", "elevacion": 3.0, "razon": 0.0018, "delta": 0.0054, "alturaPiso": 3.0 }
+          ],
+          "y": [
+            { "piso": "Story1", "elevacion": 3.0, "razon": 0.0015, "delta": 0.0045, "alturaPiso": 3.0 }
+          ]
+        }
+      }
+    }
+  },
+  "resumenes": {
+    "elastico": {
+      "capturadoEn": "2026-12-05T10:15:00",
+      "comboDerivaX": "DERIVAS X",
+      "comboDerivaY": "DERIVAS Y",
+      "tModalX": 1.42,
+      "tModalY": 1.35,
+      "vsX_kN": 10200,
+      "vsY_kN": 10200,
+      "vdinX_kN": 8650,
+      "vdinY_kN": 7900,
+      "desplazTopX_m": 0.142,
+      "desplazTopY_m": 0.129,
+      "derivaMaxX": { "razon": 0.0092, "piso": "Story18" },
+      "derivaMaxY": { "razon": 0.0088, "piso": "Story16" },
+      "qMaxX": { "q": 0.065, "piso": "Story5" },
+      "qMaxY": { "q": 0.058, "piso": "Story5" }
+    },
+    "fisurado": {
+      "capturadoEn": "2026-12-05T10:45:00",
+      "comboDerivaX": "DERIVAS X",
+      "comboDerivaY": "DERIVAS Y",
+      "tModalX": 1.78,
+      "tModalY": 1.69,
+      "vsX_kN": 10200,
+      "vsY_kN": 10200,
+      "vdinX_kN": 8650,
+      "vdinY_kN": 7900,
+      "desplazTopX_m": 0.185,
+      "desplazTopY_m": 0.172,
+      "derivaMaxX": { "razon": 0.0128, "piso": "Story20" },
+      "derivaMaxY": { "razon": 0.0121, "piso": "Story18" },
+      "qMaxX": { "q": 0.11, "piso": "Story6" },
+      "qMaxY": { "q": 0.09, "piso": "Story6" }
+    }
+  },
+  "pDelta": {
+    "elastico": {
+      "capturadoEn": "2026-12-05T10:15:00",
+      "x": [
+        { "piso": "Story1", "elevacion": 3.0, "p_kN": 54000, "v_kN": 9800,
+          "delta_m": 0.0036, "alturaPiso_m": 3.0, "q": 0.0066,
+          "veredicto": "Ok", "factorAmplificacion": null },
+        { "piso": "Story5", "elevacion": 15.0, "p_kN": 42000, "v_kN": 8200,
+          "delta_m": 0.012, "alturaPiso_m": 3.0, "q": 0.065,
+          "veredicto": "Ok", "factorAmplificacion": null }
+      ],
+      "y": [
+        { "piso": "Story1", "elevacion": 3.0, "p_kN": 54000, "v_kN": 9800,
+          "delta_m": 0.0030, "alturaPiso_m": 3.0, "q": 0.0055,
+          "veredicto": "Ok", "factorAmplificacion": null }
+      ]
+    },
+    "fisurado": {
+      "capturadoEn": "2026-12-05T10:45:00",
+      "x": [
+        { "piso": "Story6", "elevacion": 18.0, "p_kN": 38000, "v_kN": 7800,
+          "delta_m": 0.025, "alturaPiso_m": 3.0, "q": 0.11,
+          "veredicto": "Amplificar", "factorAmplificacion": 1.124 }
+      ],
+      "y": [
+        { "piso": "Story6", "elevacion": 18.0, "p_kN": 38000, "v_kN": 7800,
+          "delta_m": 0.020, "alturaPiso_m": 3.0, "q": 0.09,
+          "veredicto": "Ok", "factorAmplificacion": null }
+      ]
+    }
+  }
+}
