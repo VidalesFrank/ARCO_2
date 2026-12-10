@@ -815,6 +815,7 @@
     <Compile Include="Formularios\06_Muros\MurosAlturaService.vb" />
     <Compile Include="Formularios\06_Muros\MurosEBPlantaService.vb" />
     <Compile Include="Formularios\06_Muros\MurosResultadosExcelService.vb" />
+    <Compile Include="Formularios\06_Muros\MurosExportBaseService.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Tema.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Diagramas.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Paneles.vb" />

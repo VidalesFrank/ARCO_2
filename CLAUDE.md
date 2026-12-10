@@ -414,6 +414,20 @@ No armar el informe "a mano" con los helpers del Reporte de Revisión: el ingeni
 - Densidad = ΣAg / `Info.Area` (Información General); IM = densidad / pisos.
   Con área 0 queda en 0 y se avisa en el log.
 
+### Export de análisis (correlación σ ↔ deformaciones)
+`MurosExportBaseService` (`Formularios/06_Muros/MurosExportBaseService.vb`, desde 2026-12-07):
+**una fila por extremo I/D** de la sección de base de cada muro calculado, para análisis
+estadístico externo (base de datos del ingeniero / regresión en pandas/SQL). Decisión del
+ingeniero: **dos tripletas P/M/V por fila** — la del combo que gobierna c (deformaciones,
+C.21.9.6.2, filtrado por dirección) y la del combo que gobierna σ en ese extremo (esfuerzos,
+C.21.9.6.3, todas las combos de diseño). Mezclar una envolvente única para todo pierde la
+correlación σ↔combo que la regresión está buscando. Reutiliza `MuroCService.DetalleAuditoria`:
+no duplica la lógica de c ni σ. Columnas de ratios `Ratio_C_Clim` y `Ratio_Sigma_020fc` son
+los x/y candidatos para ver si los dos criterios normativos coinciden o son complementarios
+en la tipología del proyecto. Entrada: Resultados → Herramientas → "Exportar base de muros
+(análisis)…". Sólo lectura: no muta el `.esm`. Tests: `MurosExportBaseServiceTests` (7 casos,
+cubren filtros, encabezados, ratios y round-trip XLSX).
+
 ### Resultados de muros: menú y planta
 Barra de `Form_06_01_ResultadosMuros` (armada en `OrganizarMenu`, no en el Designer): **Ver** (planta,
 dashboard, auditoría EB) · **Reportes** (Excel resumen/completo, resumen por muro, ejecutivo, informe de

@@ -1150,11 +1150,60 @@ Public Class Form_06_01_ResultadosMuros
                            Sub(s, ev) Form_LaboratorioEB.Abrir(Me, Form_00_PaginaPrincipal.proyecto, Combo_Elementos.Text))
         lab.ForeColor = Color.FromArgb(255, 213, 79)
         herr.DropDownItems.Add(lab)
+        herr.DropDownItems.Add(ItemMenu("Exportar base de muros (análisis)…",
+                                        "XLSX con una fila por extremo I/D en la sección de base; incluye c, c_lim, σ, combos gobernantes de c y σ, y ratios para correlación esfuerzos↔deformaciones",
+                                        AddressOf ExportarBaseMuros_Click))
 
         For Each it In {ver, rep, herr}
             it.ForeColor = Color.White
             MenuStrip1.Items.Add(it)
         Next
+    End Sub
+
+    ''' <summary>Export para análisis externo: una fila por extremo I/D en la base.
+    ''' No pasa por MurosResumenService.MurosCalculados porque el filtro ya vive en
+    ''' MurosExportBaseService.Recopilar (chequea Ref_Modificado + combinaciones).</summary>
+    Private Sub ExportarBaseMuros_Click(sender As Object, e As EventArgs)
+        If proyecto?.Elementos?.Muros Is Nothing OrElse
+           proyecto.Elementos.Muros.Lista_Muros Is Nothing OrElse
+           proyecto.Elementos.Muros.Lista_Muros.Count = 0 Then
+            MessageBox.Show("No hay muros cargados.", "Exportar base de muros",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return
+        End If
+
+        Dim ruta As String
+        Using dlg As New SaveFileDialog With {
+            .Title = "Exportar base de muros (análisis)",
+            .Filter = "Excel|*.xlsx",
+            .FileName = "BaseMuros_Analisis - " & PagInfoGeneral.NameProject.Text}
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            ruta = dlg.FileName
+        End Using
+
+        Try
+            Cursor = Cursors.WaitCursor
+            Dim n = MurosExportBaseService.ExportarAArchivo(proyecto, ruta)
+            Cursor = Cursors.Arrow
+            If n = 0 Then
+                MessageBox.Show("Ningún muro tenía datos suficientes (refuerzo guardado + combinaciones) en la sección de base.",
+                                "Exportar base de muros", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Return
+            End If
+            Logger.Info("Form_06_01_ResultadosMuros.ExportarBaseMuros",
+                        $"{n} filas escritas en {ruta}")
+            Process.Start(ruta)
+        Catch ex As IO.IOException
+            Cursor = Cursors.Arrow
+            Logger.Error(ex, "Form_06_01_ResultadosMuros.ExportarBaseMuros", ruta)
+            MessageBox.Show("No se pudo guardar el archivo. ¿Está abierto en Excel?" & vbCrLf & ex.Message,
+                            "Exportar base de muros", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        Catch ex As Exception
+            Cursor = Cursors.Arrow
+            Logger.Error(ex, "Form_06_01_ResultadosMuros.ExportarBaseMuros", ruta)
+            MessageBox.Show("Error al exportar: " & ex.Message, "Exportar base de muros",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error)
+        End Try
     End Sub
 
     Private Sub AbrirPlantaMuros(sender As Object, e As EventArgs)
