@@ -191,7 +191,7 @@ Public Class Form_Muros_Opciones
                                                                                              Dim pMetodo As New Panel() With {.Location = New Point(260, yy - 26), .Size = New Size(390, 94)}
                                                                                              gb.Controls.Add(pMetodo)
                                                                                              _rbMetodoDef = New RadioButton() With {.Text = "Deformaciones (NSR-10 C.21.9.6.2)", .Location = New Point(0, 2), .AutoSize = True}
-                                                                                             _chkLvDemanda = New CheckBox() With {.Text = "Excel: LV req. por demanda, máx(Lw, Mu/4Vu)", .Location = New Point(20, 25), .AutoSize = True, .Enabled = False, .Font = New Font("Segoe UI", 9)}
+                                                                                             _chkLvDemanda = New CheckBox() With {.Text = "Reportar LV req. por demanda, máx(Lw, Mu/4Vu)", .Location = New Point(20, 25), .AutoSize = True, .Enabled = False, .Font = New Font("Segoe UI", 9)}
                                                                                              _rbMetodoEsf = New RadioButton() With {.Text = "Esfuerzos (C.21.9.6.3)", .Location = New Point(0, 46), .AutoSize = True}
                                                                                              _rbMetodoAmbos = New RadioButton() With {.Text = "Ambos (envolvente, recomendado)", .Location = New Point(0, 68), .AutoSize = True}
                                                                                              pMetodo.Controls.AddRange({_rbMetodoDef, _chkLvDemanda, _rbMetodoEsf, _rbMetodoAmbos})
@@ -385,7 +385,7 @@ Public Class Form_Muros_Opciones
     End Sub
 
     ' ─────────────────────────────────────────────────────────────────────
-    '  LV del Excel por demanda (solo con el método por deformaciones)
+    '  LV por demanda en todas las salidas (solo con el método por deformaciones)
     ' ─────────────────────────────────────────────────────────────────────
 
     ''' <summary>Aviso Sí/No antes de activar la opción. Reemplazable en las pruebas.</summary>
@@ -393,14 +393,14 @@ Public Class Form_Muros_Opciones
 
     Private Function PreguntarLvDemanda() As Boolean
         Return MessageBox.Show(Me,
-            "El Excel ""Resumen de resultados"" reportará la longitud vertical (LV) requerida del elemento de borde POR DEMANDA:" & vbCrLf & vbCrLf &
+            "ARCO reportará la longitud vertical (LV) requerida del elemento de borde POR DEMANDA:" & vbCrLf & vbCrLf &
             "      LV = máx(Lw, Mu / (4·Vu)),  en la base del muro" & vbCrLf & vbCrLf &
             "y NO como la suma de las alturas de los pisos donde se requiere, así que el valor puede ser menor. " &
             "Solo se reporta en los muros que requieren elemento de borde por deformaciones." & vbCrLf & vbCrLf &
-            "Las tablas en pantalla, la auditoría y el reporte de revisión (.docx) no cambian. " &
-            "Si cambió el criterio de activación, vuelva a calcular los muros antes de exportar." & vbCrLf & vbCrLf &
+            "Aplica a todo lo que sale del programa: tablas en pantalla, auditoría, Excel y reporte de revisión (.docx). " &
+            "Si cambió el criterio de activación, vuelva a calcular los muros." & vbCrLf & vbCrLf &
             "¿Está de acuerdo en que el reporte se realice así?",
-            "LV por demanda en el reporte", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) = DialogResult.Yes
+            "LV por demanda en los reportes", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) = DialogResult.Yes
     End Function
 
     Private Sub OnMetodoDefCambia(sender As Object, e As EventArgs)

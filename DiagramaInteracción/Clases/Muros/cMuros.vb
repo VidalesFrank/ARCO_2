@@ -79,7 +79,7 @@ Public Class cMuros
     <OptionalField> Public Opt_Metodo_EB As eMetodoEB
     <OptionalField> Public Opt_Chequeo_C As eChequeoC
     <OptionalField> Public Opt_Aplicar_LwMu4Vu As Boolean
-    ''' <summary>Excel de resumen: LV requerido = máx(Lw, Mu/4Vu) en vez de la suma de pisos que requieren EB.
+    ''' <summary>LV requerido = máx(Lw, Mu/4Vu) en vez de la suma de pisos que requieren EB, en pantalla y en todos los reportes.
     ''' Solo aplica con el método por deformaciones; leerla por LvReportePorDemanda.</summary>
     <OptionalField> Public Opt_LV_Reporte_Demanda As Boolean
     <OptionalField> Public Opt_Descontinuar_015fc As Boolean
@@ -135,7 +135,7 @@ Public Class cMuros
         End If
     End Sub
 
-    ''' <summary>¿El Excel reporta el LV requerido por demanda (Mu/4Vu)? Exige método por deformaciones.</summary>
+    ''' <summary>¿Se reporta el LV requerido por demanda (Mu/4Vu)? Exige método por deformaciones.</summary>
     Public Function LvReportePorDemanda() As Boolean
         Return Opt_LV_Reporte_Demanda AndAlso Opt_Metodo_EB = eMetodoEB.Deformaciones
     End Function

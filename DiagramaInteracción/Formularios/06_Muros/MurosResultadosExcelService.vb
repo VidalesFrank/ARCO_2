@@ -98,21 +98,6 @@ Public NotInheritable Class MurosResultadosExcelService
         ws.ShowGridLines = False
     End Sub
 
-    Public Const NOTA_LV_DEMANDA As String =
-        "LV requerido calculado por demanda: máx(Lw, Mu/(4·Vu)) en la base del muro (NSR-10 C.21.9.6.2), solo donde se requiere elemento de borde por deformaciones. " &
-        "No es la suma de las alturas de los pisos que lo requieren."
-
-    ''' <summary>
-    ''' LV requerido de un extremo. Por defecto, el mayor entre deformaciones y esfuerzos (alturas de
-    ''' los pisos que requieren). Con <paramref name="porDemanda"/>, máx(Lw, Mu/4Vu) de la base
-    ''' (MuroCService.LvPorDemanda) si ese extremo requiere EB por deformaciones, y 0 si no.
-    ''' </summary>
-    Public Shared Function LvRequerido(m As Muro, izquierdo As Boolean, porDemanda As Boolean) As Single
-        Dim reqDef = If(izquierdo, m.LV_EB_I_Req_Def, m.LV_EB_D_Req_Def)
-        If porDemanda Then Return If(reqDef > 0, MuroCService.LvPorDemanda(m), 0.0F)
-        Return Math.Max(reqDef, If(izquierdo, m.LV_EB_I_Req_Esf, m.LV_EB_D_Req_Esf))
-    End Function
-
     ' ── Resumen: una fila por muro ───────────────────────────────────────
 
     ''' <param name="lvPorDemanda">cMuros.LvReportePorDemanda(): LV requerido = máx(Lw, Mu/4Vu).</param>
@@ -176,7 +161,7 @@ Public NotInheritable Class MurosResultadosExcelService
             ReporteHelpers.EscribirValor(ws.Cell(r, 18), If(Double.IsNaN(MinConDato(lhI, lhD)), Math.Max(b.EB_I_Bot.L_EB, b.EB_D_Bot.L_EB), ebLH.L_EB))
             ReporteHelpers.EscribirFactor(ws.Cell(r, 19), MinConDato(lhI, lhD))
 
-            Dim lvReqI = LvRequerido(m, True, lvPorDemanda), lvReqD = LvRequerido(m, False, lvPorDemanda)
+            Dim lvReqI = MuroCService.LvRequerido(m, True, lvPorDemanda), lvReqD = MuroCService.LvRequerido(m, False, lvPorDemanda)
             Dim lvI = Relacion(m.LV_EB_I_Col_Esp, lvReqI), lvD = Relacion(m.LV_EB_D_Col_Esp, lvReqD)
             Dim lvUsaD = Not Double.IsNaN(lvD) AndAlso (Double.IsNaN(lvI) OrElse lvD < lvI)
             ReporteHelpers.EscribirValor(ws.Cell(r, 20), If(lvUsaD, lvReqD, lvReqI))
@@ -194,7 +179,7 @@ Public NotInheritable Class MurosResultadosExcelService
         Terminar(ws, N, r - 1)
         If lvPorDemanda Then
             ws.Row(2).Height = 45
-            ws.Cell(r + 1, 1).Value = NOTA_LV_DEMANDA
+            ws.Cell(r + 1, 1).Value = MuroCService.NOTA_LV_DEMANDA
             ws.Cell(r + 1, 1).Style.Font.Italic = True
         End If
         Return wb

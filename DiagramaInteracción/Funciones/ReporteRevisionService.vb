@@ -527,16 +527,15 @@ Public Class ReporteRevisionService
 
         ' ── Longitud vertical elemento de borde ─────────────────────────────
         body.Append(Heading2("LONGITUD VERTICAL ELEMENTO DE BORDE"))
+        Dim lvPorDemanda = proyecto.Elementos.Muros.LvReportePorDemanda()
+        If lvPorDemanda Then body.Append(ParrafoNormal(MuroCService.NOTA_LV_DEMANDA))
         Dim noLV As New List(Of String())
         For Each m In murosCalculados
-            Dim reqI = Math.Max(m.LV_EB_I_Req_Def, m.LV_EB_I_Req_Esf)
-            If reqI > 0 AndAlso m.LV_EB_I_Col_Esp < reqI Then
-                noLV.Add({m.Name, "Izquierdo", FNum(reqI), FNum(m.LV_EB_I_Col_Esp), "No Cumple"})
-            End If
-            Dim reqD = Math.Max(m.LV_EB_D_Req_Def, m.LV_EB_D_Req_Esf)
-            If reqD > 0 AndAlso m.LV_EB_D_Col_Esp < reqD Then
-                noLV.Add({m.Name, "Derecho", FNum(reqD), FNum(m.LV_EB_D_Col_Esp), "No Cumple"})
-            End If
+            For Each izq In {True, False}
+                If MuroCService.CumpleLv(m, izq, lvPorDemanda) Then Continue For
+                noLV.Add({m.Name, If(izq, "Izquierdo", "Derecho"), FNum(MuroCService.LvRequerido(m, izq, lvPorDemanda)),
+                          FNum(If(izq, m.LV_EB_I_Col_Esp, m.LV_EB_D_Col_Esp)), "No Cumple"})
+            Next
         Next
         If noLV.Count = 0 Then
             body.Append(ParrafoSinAnotaciones("No se tienen anotaciones; la longitud vertical del elemento de borde es acorde a la solicitación en todos los muros revisados."))
