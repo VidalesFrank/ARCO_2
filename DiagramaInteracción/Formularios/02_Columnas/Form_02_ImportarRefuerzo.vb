@@ -99,7 +99,9 @@ Public Class Form_02_ImportarRefuerzo
         Dim filtros As New Panel With {.Dock = DockStyle.Top, .Height = 46, .Padding = New Padding(12, 8, 12, 8)}
         _chkPorCoord = New CheckBox With {.Text = "Incluir ""por_coordenadas""", .AutoSize = True, .Location = New Point(0, 6)}
         _chkParcial = New CheckBox With {.Text = "Incluir ""parcial""", .AutoSize = True, .Location = New Point(220, 6)}
-        _chkBaja = New CheckBox With {.Text = "Incluir confianza ""baja""", .AutoSize = True, .Location = New Point(380, 6)}
+        ' Marcada de entrada: sin ella quedaban columnas con pisos en cero (I2, San Fernando).
+        ' Esos tramos se resaltan y se cuentan en el resumen para que el ingeniero los revise.
+        _chkBaja = New CheckBox With {.Text = "Incluir confianza ""baja""", .Checked = True, .AutoSize = True, .Location = New Point(380, 6)}
         _chkCompletar = New CheckBox With {.Text = "Completar lo que el plano no trae con el tramo vecino", .Checked = True,
                                             .AutoSize = True, .Location = New Point(580, 6)}
         For Each chk In {_chkPorCoord, _chkParcial, _chkBaja, _chkCompletar}
@@ -199,6 +201,9 @@ Public Class Form_02_ImportarRefuerzo
                           String.Join(" · ", fuera.Select(Function(g) $"{g.Key} {g.Count()}")) &
                           ". Marque la casilla correspondiente para incluirlos.")
         End If
+        Dim porRevisar = _resultado.Columnas.Where(Function(c) EsConfianzaBaja(c) AndAlso c.Accion = AccionImport.Importar AndAlso
+                                                       RefuerzoImportService.MotivoExclusion(c, op) = "").Count()
+        If porRevisar > 0 Then sb.AppendLine($"Se importan {porRevisar} tramos de confianza baja (en amarillo): revíselos contra el plano.")
         _lblResumen.ForeColor = If(fuera.Count > 0, Color.FromArgb(160, 60, 0), Color.Black)
         _lblResumen.Text = sb.ToString()
     End Sub
@@ -233,6 +238,10 @@ Public Class Form_02_ImportarRefuerzo
             .IncluirConfianzaBaja = _chkBaja.Checked,
             .ImportarRamasColumnas = _chkImportarRamas.Checked,
             .CompletarConVecino = _chkCompletar.Checked}
+    End Function
+
+    Private Shared Function EsConfianzaBaja(c As ColumnaMatchInfo) As Boolean
+        Return String.Equals(c.Dto_Confianza, "baja", StringComparison.OrdinalIgnoreCase)
     End Function
 
     Private Shared Function BxHTexto(c As ColumnaMatchInfo) As String
@@ -281,7 +290,9 @@ Public Class Form_02_ImportarRefuerzo
             Case AccionImport.Revisar : fila.DefaultCellStyle.BackColor = Color.FromArgb(255, 243, 205)
             Case AccionImport.Importar
                 Dim requirioGiro = c.Tramo IsNot Nothing AndAlso c.Tramo.B_Plano > c.Tramo.H_Plano
-                If c.MatchTipo = "Elevacion" OrElse Not String.IsNullOrEmpty(c.OrigenCompletado) Then
+                If EsConfianzaBaja(c) Then
+                    fila.DefaultCellStyle.BackColor = Color.FromArgb(255, 235, 170)
+                ElseIf c.MatchTipo = "Elevacion" OrElse Not String.IsNullOrEmpty(c.OrigenCompletado) Then
                     ' Cyan suave: emparejado por cotas o completado con el tramo vecino.
                     ' El dato no es lectura directa de ese piso; el ingeniero debe confirmar.
                     fila.DefaultCellStyle.BackColor = Color.FromArgb(220, 240, 245)

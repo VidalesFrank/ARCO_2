@@ -566,6 +566,18 @@ Public Class RefuerzoImportTests
     End Sub
 
     <TestMethod>
+    Public Sub FormImportarColumnas_PorDefecto_LlenaLosTramosDeConfianzaBaja()
+        ' Sin tocar ninguna casilla, I2 debe quedar con refuerzo en todos los pisos.
+        Dim p = ProyectoI2(PisosI2)
+        Dim res = RefuerzoImportService.Emparejar(DtoI2BarrasNoLeidas(), p)
+        Using frm As New Form_02_ImportarRefuerzo(p, res, "x.json")
+            Dim leer = GetType(Form_02_ImportarRefuerzo).GetMethod("LeerOpciones", Reflection.BindingFlags.NonPublic Or Reflection.BindingFlags.Instance)
+            Dim st = RefuerzoImportService.Aplicar(res, CType(leer.Invoke(frm, Nothing), RefuerzoImportOpciones))
+            Assert.AreEqual(0, st.TramosSinBarras.Count, String.Join("; ", st.TramosSinBarras))
+        End Using
+    End Sub
+
+    <TestMethod>
     Public Sub Columna_TramoFueraDelPlano_SoloSeCompletaSiQuedaEntreDosConDato()
         Dim fila = Function(story As String, inf As Double, sup As Double)
                        Return New RefuerzoColumnaDTO With {.Story = story, .Label = "C51", .MatchQuality = "exacto", .Confianza = "alta",
