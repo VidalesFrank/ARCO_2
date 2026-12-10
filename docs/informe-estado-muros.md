@@ -85,7 +85,7 @@ veredicto.)
 |---|---|---|---|
 | Densidad de muros | X = …% · Y = …% | Informativo | `cMuros.Densidad_X/Y`, `IM_X/Y`, `Info.Area` |
 | Derivas en altura | Máx. X · Y | ✓ si X **y** Y ≤ 1 % (y fisuradas × 0,7 ≤ 1 %) | ver "Derivas" |
-| ALR | Máx. protagónicos | ✓ si ningún protagónico supera 35 % | `Muro.ALR_G/ALR_D` |
+| ALR | Máx. protagónicos | ✓ si ningún protagónico supera el límite (35 %, editable) | `Muro.ALR_G/ALR_D` |
 
 **Densidad.** ΣAg / área en planta típica; IM = densidad / pisos. Única definición:
 `MurosMacroService.ActualizarDensidades` (Ag = tw·Lw de la sección de **base**). Se recalcula al
@@ -111,17 +111,22 @@ recomienda rigidizar. Valores de ETABS **sin amplificar**. Si falta una direcci�
 es "Sin dato" (antes la curva Y del gráfico era una copia de la X).
 
 **ALR** = N / (f'c·Ag), con N = cargas gravitacionales + incremento sísmico. Niveles:
-moderado 20 % y límite 35 % (`MurosFichaService.ALR_MODERADO/ALR_LIMITE`, los del dashboard).
-Solo los **protagónicos** deciden el veredicto; los no protagónicos que superan el 35 % se
+moderado 20 %, aviso 25 % y límite 35 %, **editables por proyecto** en Parámetros de diseño →
+"Condiciones del proyecto" (`MurosFichaService.LimitesALR.De(cm)`; los usan también el dashboard y el
+Resumen Ejecutivo). El aviso se redacta para los protagónicos que lo alcanzan y **no cambia el veredicto**.
+Solo los **protagónicos** deciden el veredicto; los no protagónicos que superan el límite se
 listan con su valor y la frase de la plantilla ("no desempeñan un papel significativo frente a
 los desplazamientos… se verificará su detallado de confinamiento").
 
 ### 5. Anexos
 1. Ubicación y nomenclatura en planta (`MuroService.FiguraMurosPlanta`).
-2. Determinación de los muros protagónicos — texto con la regla real de ARCO
-   (`MurosMacroService.ClasificarProtagonicos`: los dos primeros por %Vb y luego mientras
-   el %Vb sea > 75 % del anterior) y el resultado (cuántos por dirección y qué % del cortante
-   suman). Figuras: %Vb y acumulado (`GraficoPorcentajeMuros`) y protagónicos en planta.
+2. Determinación de los muros protagónicos (criterio del ingeniero, 2026-12-10;
+   `MurosMacroService.ActualizarProtagonicos`, única ruta). Por dirección, de mayor a menor %Vb:
+   se agregan muros hasta acumular al menos el **mínimo** (40 %); desde ahí se sigue hasta el primer
+   **salto** (un muro que toma ≤ 75 % del anterior) y, en todo caso, hasta llegar al **tope** (80 %).
+   Los tres valores son del proyecto, no una regla estricta. El ingeniero incluye o retira muros con
+   un clic en `Form_Muros_Protagonicos` (planta + %Vb acumulado); el ajuste a mano manda sobre la
+   regla, sobrevive a Calcular y al `.esm`, y el texto y la figura lo dicen ("(+)" / "(–)").
 3. Espesor de muros: planta de espesores en la base y **pisos con cada espesor** por muro
    protagónico (espesores redondeados a 1 cm: 0,15 y 0,1500001 son el mismo).
 4. **Resumen del análisis de muros** — tabla PARÁMETRO · RESULTADO · VERIFICACIÓN · OBSERVACIÓN:
@@ -129,7 +134,13 @@ los desplazamientos… se verificará su detallado de confinamiento").
      y "reducción a 0,15 m a partir del piso P19…" (primer piso, el más bajo, donde aparece).
    - *ALR máxima por grupo*: estático y dinámico, protagónicos y demás.
    - *Factor de forma* BL/BT de la huella de los muros (`InformeEstadoMurosDatos.CargarHuella`),
-     con figura propia (huella + envolvente + cotas). Solo se describe (alargada si > 2,0).
+     con figura propia (huella + envolvente + cotas). Se describe (alargada si > 2,0) y desde **3,5**
+     se resalta una ADVERTENCIA en rojo (`FACTOR_FORMA_ADVERTENCIA`, `ResaltarAdvertencias`).
+   - *Torsión* (`MurosTorsionService`): **no se deduce de la forma**. Deriva máxima / deriva promedio por
+     piso, de la tabla Story Max Over Avg Displacements, solo con los casos de sismo de cada dirección;
+     1,2 = irregular (1aP), 1,4 = extrema (1bP), NSR-10 Tabla A.3-6. Lectura preliminar: vale si los casos
+     incluyen la torsión accidental. Se omiten los pisos con Δprom < 10 % del máximo del caso. Sin la
+     tabla (o sin la columna Average) el texto dice que no se evaluó.
      `MuroService.CalcularGeometriaMuros` arrancaba la envolvente en (0, 0): incluía el origen de
      ETABS y BL/BT salía mal si el edificio no estaba sobre él (corregido 2026-12-03).
    Figuras: % de muros por espesor de base y ALR máximo por grupo (las dos que la plantilla
@@ -143,10 +154,10 @@ completa (una por línea en el diálogo).
 
 | Tema | Situación | Mientras tanto |
 |---|---|---|
-| Umbral de densidad de muros | La empresa no tiene uno escrito | Fila informativa |
-| ALR para el veredicto | Plantilla habla de 25–30 %; dashboard usa 35 % | 35 % (`ALR_LIMITE`) |
-| Factor de forma y torsión | Plantilla: alargada → **baja** probabilidad de torsión. Código anterior: alargada → **mayor** | Solo se describe la forma |
-| Criterio de protagónicos | Plantilla: "cambio de pendiente, acumulado > 40 %". Código: regla del 75 % | Se describe la regla del código |
+| Umbral de densidad de muros | Resuelto 2026-12-10: sin umbral | Fila informativa |
+| ALR para el veredicto | Resuelto 2026-12-10: 35 % límite, 25 % aviso, 20 % moderado | Editables por proyecto |
+| Factor de forma y torsión | Resuelto 2026-12-10: forma descriptiva, advertencia ≥ 3,5; torsión por Δmáx/Δprom | — |
+| Criterio de protagónicos | Resuelto 2026-12-10: 40 % / salto 75 % / tope 80 % + ajuste a mano | Editable por proyecto |
 | Imagen del proyecto en la portada | Resuelto: `Info.Imagen` (Información General) | — |
 
 Cuando el ingeniero decida, cambiar la constante en `InformeEstadoMurosRedaccion`, ajustar el

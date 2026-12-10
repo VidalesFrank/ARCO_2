@@ -70,7 +70,7 @@ Namespace LaboratorioEB
             "Story Drifts", "Diaphragm Center Of Mass Displacements", "Diaphragm CM Displacements",
             "Story Max Over Avg Displacements", "Story Max Over Avg Displacemnts", "Story Max-Avg Displacements"}
 
-        Private Shared Function Col(dt As DataTable, ParamArray nombres As String()) As Integer
+        Friend Shared Function Col(dt As DataTable, ParamArray nombres As String()) As Integer
             For Each n In nombres
                 For i = 0 To dt.Columns.Count - 1
                     If String.Equals(dt.Columns(i).ColumnName.Trim(), n, StringComparison.OrdinalIgnoreCase) Then Return i
@@ -79,7 +79,7 @@ Namespace LaboratorioEB
             Return -1
         End Function
 
-        Private Shared Function Num(o As Object) As Double
+        Friend Shared Function Num(o As Object) As Double
             If o Is Nothing OrElse IsDBNull(o) Then Return Double.NaN
             If TypeOf o Is Double Then Return CDbl(o)
             Dim s = o.ToString().Trim()
@@ -89,11 +89,11 @@ Namespace LaboratorioEB
             Return Double.NaN
         End Function
 
-        Private Shared Function Txt(o As Object) As String
+        Friend Shared Function Txt(o As Object) As String
             Return If(o Is Nothing OrElse IsDBNull(o), "", o.ToString().Trim())
         End Function
 
-        Private Shared Function DirDe(s As String) As String
+        Friend Shared Function DirDe(s As String) As String
             s = s.Trim().ToUpperInvariant()
             If s.EndsWith("X") Then Return "X"
             If s.EndsWith("Y") Then Return "Y"

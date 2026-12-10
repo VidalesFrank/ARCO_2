@@ -1217,6 +1217,17 @@ Public Class Form_06_PagMuros
         AddHandler itemPlanta.Click, AddressOf PlantaMuros_Click
         VerToolStripMenuItem.DropDownItems.Add(itemPlanta)
 
+        Dim itemProt As New ToolStripMenuItem("Muros protagónicos…")
+        itemProt.ForeColor = Color.White
+        itemProt.BackColor = Color.FromArgb(87, 87, 87)
+        itemProt.ToolTipText = "Elegir en planta los muros protagónicos y ajustar el criterio de selección"
+        AddHandler itemProt.Click, Sub(s, ev) Form_Muros_Protagonicos.Abrir(Me, proyecto)
+        VerToolStripMenuItem.DropDownItems.Add(itemProt)
+
+        ' Evento compartido: hay que soltarlo al cerrar o el formulario queda vivo.
+        AddHandler Form_Muros_Protagonicos.ProtagonicosCambiaron, AddressOf AlCambiarProtagonicos
+        AddHandler Me.Disposed, Sub() RemoveHandler Form_Muros_Protagonicos.ProtagonicosCambiaron, AddressOf AlCambiarProtagonicos
+
         AddHandler _timerAutoSaveMuros.Tick, AddressOf AutoSaveMuros_Tick
         _timerAutoSaveMuros.Start()
         RefrescarDesdeProyecto()
@@ -1499,23 +1510,39 @@ Public Class Form_06_PagMuros
         Llenar_Tablas_Macroparametros(Tabla_Parametros, List_X, List_Y)
         Funciones_00_Varias.EstiloTabla(Tabla_Parametros)
 
-        ' Protagónicos / complemento (misma regla de siempre, MurosMacroService).
-        MurosMacroService.ClasificarProtagonicos(List_X)
-        MurosMacroService.ClasificarProtagonicos(List_Y)
+        MurosMacroService.ActualizarProtagonicos(proyecto.Elementos.Muros)
+        MostrarProtagonicos()
 
-        Dim List_Prot_X As List(Of Muro) = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.X And p.TipoMuro = eNumeradores.eTipoMuro.Protagonico).OrderByDescending(Function(seccion) seccion.Porc_Vs).ToList()
-        Dim List_Prot_Y As List(Of Muro) = proyecto.Elementos.Muros.Lista_Muros.Where(Function(p) p.Direccion = eNumeradores.eDireccion.Y And p.TipoMuro = eNumeradores.eTipoMuro.Protagonico).OrderByDescending(Function(seccion) seccion.Porc_Vs).ToList()
+        Func_Muros.GraficoArMuros(Grafico_Ar, 14, 12, 12)
 
-        Llenar_Tablas_Macroparametros(Tabla_Muros_Protagonicos, List_Prot_X, List_Prot_Y)
+        'DibujarRectangulos()
+
+    End Sub
+
+    ''' <summary>Tabla y gráficas de protagónicos con la clasificación actual de los muros.</summary>
+    Private Sub MostrarProtagonicos()
+        Dim prot = Function(dirr As eNumeradores.eDireccion) MurosMacroService.OrdenadosPorVb(proyecto.Elementos.Muros.Lista_Muros, dirr).
+                                                             Where(Function(m) m.TipoMuro = eNumeradores.eTipoMuro.Protagonico).ToList()
+        Llenar_Tablas_Macroparametros(Tabla_Muros_Protagonicos, prot(eNumeradores.eDireccion.X), prot(eNumeradores.eDireccion.Y))
         Funciones_00_Varias.EstiloTabla(Tabla_Muros_Protagonicos)
 
         Func_Muros.CalcularGeometriaMuros()
         Func_Muros.GraficosMurosPlanta(Figura_Muros_Tw, Figura_Muros_Protagonicos)
         Func_Muros.GraficoPorcentajeMuros(Grafico_MurosProtagonicos, 14, 12, 12)
-        Func_Muros.GraficoArMuros(Grafico_Ar, 14, 12, 12)
+    End Sub
 
-        'DibujarRectangulos()
-
+    ''' <summary>Otra ventana (selector, parámetros, reporte) cambió los protagónicos.</summary>
+    Private Sub AlCambiarProtagonicos()
+        If Me.IsDisposed Then Return
+        proyecto = Form_00_PaginaPrincipal.proyecto
+        _hayCambiosMuros = True
+        If proyecto?.Elementos?.Muros?.Lista_Muros Is Nothing OrElse
+           Not proyecto.Elementos.Muros.Lista_Muros.Any(Function(m) m.Porc_Vs > 0) Then Return
+        Try
+            MostrarProtagonicos()
+        Catch ex As Exception
+            Logger.Error(ex, "Form_06_PagMuros.AlCambiarProtagonicos")
+        End Try
     End Sub
 
     Public Sub AjustarGroupBoxesEnTabPage()

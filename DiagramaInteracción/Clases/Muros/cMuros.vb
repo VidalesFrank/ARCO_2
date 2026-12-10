@@ -87,6 +87,24 @@ Public Class cMuros
     <OptionalField> Public Opt_fy_Diseno As Single
     <OptionalField> Public Opt_Validado_Usuario As Boolean
 
+    '========= CONDICIONES DEL PROYECTO (desde 2026-12-10) ========
+    ' Límites de ALR (fracción de f'c·Ag) y criterio de muros protagónicos. Ajustables por proyecto;
+    ' 0 = .esm anterior → AsegurarCondicionesProyecto pone los valores de la empresa.
+    ''' <summary>ALR que decide el veredicto (35 %).</summary>
+    <OptionalField> Public Opt_ALR_Limite As Single = MurosFichaService.ALR_LIMITE_DEF
+    ''' <summary>ALR desde el que se avisa en los muros protagónicos (25 %).</summary>
+    <OptionalField> Public Opt_ALR_Alerta As Single = MurosFichaService.ALR_ALERTA_DEF
+    ''' <summary>ALR de referencia "moderado" (20 %).</summary>
+    <OptionalField> Public Opt_ALR_Moderado As Single = MurosFichaService.ALR_MODERADO_DEF
+    ''' <summary>%Vb acumulado mínimo, tope y relación de salto (fracciones) de la selección de protagónicos.</summary>
+    <OptionalField> Public Opt_Prot_Minimo As Single = MurosMacroService.PROT_MINIMO_DEF
+    <OptionalField> Public Opt_Prot_Maximo As Single = MurosMacroService.PROT_MAXIMO_DEF
+    <OptionalField> Public Opt_Prot_Salto As Single = MurosMacroService.PROT_SALTO_DEF
+    ''' <summary>Ajustes del ingeniero sobre la selección automática, por Muro.Name. Van aquí y no en
+    ''' Muro para que sobrevivan a una reimportación.</summary>
+    <OptionalField> Public Prot_Incluidos As New List(Of String)
+    <OptionalField> Public Prot_Excluidos As New List(Of String)
+
     ''' <summary>Perfil de derivas revisado en el Informe de Estado (Nothing = leer de ETABS).</summary>
     <OptionalField> Public PerfilDerivasInforme As PerfilDerivasInforme
 
@@ -112,6 +130,19 @@ Public Class cMuros
         If Joints Is Nothing Then Joints = New List(Of cJoint)()
         If Frames Is Nothing Then Frames = New List(Of cFrame)()
         AsegurarDefaultsOpciones()
+        AsegurarCondicionesProyecto()
+    End Sub
+
+    ''' <summary>Completa con los valores de la empresa lo que venga en 0 o sin lista (.esm anteriores).</summary>
+    Public Sub AsegurarCondicionesProyecto()
+        If Opt_ALR_Limite <= 0 Then Opt_ALR_Limite = MurosFichaService.ALR_LIMITE_DEF
+        If Opt_ALR_Alerta <= 0 Then Opt_ALR_Alerta = MurosFichaService.ALR_ALERTA_DEF
+        If Opt_ALR_Moderado <= 0 Then Opt_ALR_Moderado = MurosFichaService.ALR_MODERADO_DEF
+        If Opt_Prot_Minimo <= 0 Then Opt_Prot_Minimo = MurosMacroService.PROT_MINIMO_DEF
+        If Opt_Prot_Maximo <= 0 Then Opt_Prot_Maximo = MurosMacroService.PROT_MAXIMO_DEF
+        If Opt_Prot_Salto <= 0 Then Opt_Prot_Salto = MurosMacroService.PROT_SALTO_DEF
+        If Prot_Incluidos Is Nothing Then Prot_Incluidos = New List(Of String)
+        If Prot_Excluidos Is Nothing Then Prot_Excluidos = New List(Of String)
     End Sub
 
     Public Sub AsegurarDefaultsOpciones()

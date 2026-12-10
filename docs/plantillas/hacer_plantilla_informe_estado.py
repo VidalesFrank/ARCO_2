@@ -138,10 +138,25 @@ x = x[:b] + '<w:p/>' + keep(item) + keep(img) + cap5 + x[b:]
 # --- Las filas de las tablas no se parten entre páginas (dejaba un "BL" huérfano al pie)
 x = x.replace('<w:trPr>', '<w:trPr><w:cantSplit/>')
 
+# --- Cuadro de texto "BL" suelto: rótulo de la figura de ejemplo, que flotaba sobre la de ARCO
+i = x.find('name="Cuadro de texto 2"', x.find('gravitacional (barra interior oscura)'))
+assert i > 0
+a = x.rfind('<mc:AlternateContent>', 0, i)
+b = x.find('</mc:AlternateContent>', i) + len('</mc:AlternateContent>')
+assert re.sub(r'<[^>]+>', '', x[a:b]).replace('BL', '').strip().strip('-0123456789') == '', x[a:b]
+x = x[:a] + x[b:]
+
+# --- En texto justificado, Word estira la línea que termina en salto manual (observaciones de varias líneas)
+aj = zin.read('word/settings.xml').decode('utf8')
+assert '<w:compat>' in aj
+aj = aj.replace('<w:compat>', '<w:compat><w:doNotExpandShiftReturn/>', 1)
+
 ET.fromstring(x.encode('utf8'))  # XML válido
 zout = zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED)
 for it in zin.infolist():
-    data = x.encode('utf8') if it.filename == 'word/document.xml' else zin.read(it.filename)
+    data = zin.read(it.filename)
+    if it.filename == 'word/document.xml': data = x.encode('utf8')
+    if it.filename == 'word/settings.xml': data = aj.encode('utf8')
     zout.writestr(it, data)
 zout.close()
 print('ok', re.findall(r'\{[A-Za-z_0-9]+\}', re.sub(r'<[^>]+>', '', x)))

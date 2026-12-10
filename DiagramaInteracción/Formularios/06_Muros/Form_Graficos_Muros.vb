@@ -7,7 +7,17 @@
 Public Class Form_Graficos_Muros
     Inherits Form
 
-    Private Const LIMITE_ALR As Double = 0.35
+    ''' <summary>Límites de ALR del proyecto (Parámetros de diseño → Condiciones del proyecto).</summary>
+    Private Shared ReadOnly Property LimALR As MurosFichaService.LimitesALR
+        Get
+            Return MurosFichaService.LimitesALR.De(Form_00_PaginaPrincipal.proyecto?.Elementos?.Muros)
+        End Get
+    End Property
+    Private Shared ReadOnly Property LIMITE_ALR As Double
+        Get
+            Return LimALR.Limite
+        End Get
+    End Property
 
     Private _tema As DashboardTheme = DashboardTheme.Actual
     Private _vista As Vista = Vista.Ficha
@@ -291,7 +301,7 @@ Public Class Form_Graficos_Muros
         dgv.Rows.Add("Cortante sísmico tomado por los protagónicos", Pct(x.PctVProtagonicos, 0), Pct(y.PctVProtagonicos, 0))
         dgv.Rows.Add("Densidad de muros (ΣAg / área de planta)", Pct(x.Densidad), Pct(y.Densidad))
         dgv.Rows.Add("Índice de muros IM (densidad / pisos)", Pct(x.IM, 3), Pct(y.IM, 3))
-        dgv.Rows.Add("ALR máximo  ·  límite " & MurosFichaService.ALR_LIMITE.ToString("F2"), Num(x.ALRMax, "F3"), Num(y.ALRMax, "F3"))
+        dgv.Rows.Add("ALR máximo  ·  límite " & LIMITE_ALR.ToString("F2"), Num(x.ALRMax, "F3"), Num(y.ALRMax, "F3"))
         dgv.Rows.Add("ALR promedio", Num(x.ALRProm, "F3"), Num(y.ALRProm, "F3"))
         dgv.Rows.Add("Cortante normalizado máximo v/√f'c (MPa^0.5)", Num(x.VNormMax, "F3"), Num(y.VNormMax, "F3"))
         dgv.Rows.Add("Muros que requieren elemento de borde", Parte(x.NConEB, x.NMuros), Parte(y.NConEB, y.NMuros))
@@ -299,8 +309,8 @@ Public Class Form_Graficos_Muros
         dgv.Rows.Add("f'c en la base (MPa)", Num(ficha.FcMin, "F0") & " – " & Num(ficha.FcMax, "F0"), "")
 
         ' Semáforo en lo que tiene límite.
-        PintarSiSupera(dgv.Rows(5).Cells(1), x.ALRMax, MurosFichaService.ALR_LIMITE)
-        PintarSiSupera(dgv.Rows(5).Cells(2), y.ALRMax, MurosFichaService.ALR_LIMITE)
+        PintarSiSupera(dgv.Rows(5).Cells(1), x.ALRMax, LIMITE_ALR)
+        PintarSiSupera(dgv.Rows(5).Cells(2), y.ALRMax, LIMITE_ALR)
         PintarSiSupera(dgv.Rows(7).Cells(1), x.VNormMax, MurosFichaService.VNORM_TOPE)
         PintarSiSupera(dgv.Rows(7).Cells(2), y.VNormMax, MurosFichaService.VNORM_TOPE)
         dgv.ClearSelection()
@@ -331,12 +341,12 @@ Public Class Form_Graficos_Muros
             pts = New List(Of MurosFichaService.PuntoMapa)
         End Try
 
-        Dim nAlr = pts.Where(Function(p) p.ALR > MurosFichaService.ALR_LIMITE).Count()
+        Dim nAlr = pts.Where(Function(p) p.ALR > LIMITE_ALR).Count()
         Dim nAlfa = pts.Where(Function(p) p.VNorm > MurosFichaService.VNORM_ALFA_C).Count()
         Dim nTope = pts.Where(Function(p) p.VNorm > MurosFichaService.VNORM_TOPE).Count()
         g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("MUROS EN EL MAPA", pts.Count.ToString(), _tema.Acento,
                                                         $"sin dato: {total - pts.Count}", _tema), 0, 0)
-        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("ALR > " & MurosFichaService.ALR_LIMITE.ToString("F2"), nAlr.ToString(),
+        g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("ALR > " & LIMITE_ALR.ToString("F2"), nAlr.ToString(),
                                                         If(nAlr > 0, _tema.Rojo, _tema.Verde), "carga axial alta", _tema), 1, 0)
         g.Controls.Add(ScottDashboardHelpers.TarjetaKpi("v/√f'c > " & MurosFichaService.VNORM_ALFA_C.ToString("F2"), nAlfa.ToString(),
                                                         If(nAlfa > 0, _tema.Ambar, _tema.Verde), "supera αc de muro esbelto", _tema), 2, 0)
@@ -365,8 +375,8 @@ Public Class Form_Graficos_Muros
         Dim colBajo = Color.FromArgb(20, 160, 140)
 
         ' Referencias primero, para que los puntos queden encima.
-        Dim refsV = {fp.Plot.AddVerticalLine(MurosFichaService.ALR_MODERADO, _tema.Ambar, 1.5F, ScottPlot.LineStyle.Dot, "ALR 0.20"),
-                     fp.Plot.AddVerticalLine(MurosFichaService.ALR_LIMITE, _tema.Rojo, 2.0F, ScottPlot.LineStyle.Dash, "ALR 0.35")}
+        Dim refsV = {fp.Plot.AddVerticalLine(LimALR.Moderado, _tema.Ambar, 1.5F, ScottPlot.LineStyle.Dot, "ALR " & LimALR.Moderado.ToString("0.00")),
+                     fp.Plot.AddVerticalLine(LIMITE_ALR, _tema.Rojo, 2.0F, ScottPlot.LineStyle.Dash, "ALR " & LIMITE_ALR.ToString("0.00"))}
         Dim refsH = {fp.Plot.AddHorizontalLine(MurosFichaService.VNORM_CUANTIA_MIN, _tema.TextoTenue, 1.5F, ScottPlot.LineStyle.Dot, "0.083"),
                      fp.Plot.AddHorizontalLine(MurosFichaService.VNORM_ALFA_C, _tema.Ambar, 1.5F, ScottPlot.LineStyle.Dash, "0.17"),
                      fp.Plot.AddHorizontalLine(MurosFichaService.VNORM_TOPE, _tema.Rojo, 2.0F, ScottPlot.LineStyle.Dash, "0.62")}
@@ -397,7 +407,7 @@ Public Class Form_Graficos_Muros
 
         ' Nombres: todos si son pocos; si no, solo protagónicos y los que pasan un límite.
         Dim etiquetar = If(pts.Count <= 25, pts,
-                           pts.Where(Function(p) p.Protagonico OrElse p.ALR > MurosFichaService.ALR_LIMITE OrElse
+                           pts.Where(Function(p) p.Protagonico OrElse p.ALR > LIMITE_ALR OrElse
                                                  p.VNorm > MurosFichaService.VNORM_ALFA_C).ToList())
         For Each p In etiquetar
             Dim t = fp.Plot.AddText(p.Label, p.ALR, p.VNorm, size:=11, color:=_tema.Texto)

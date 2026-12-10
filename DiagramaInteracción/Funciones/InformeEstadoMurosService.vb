@@ -141,6 +141,7 @@ Public Class InformeEstadoMurosService
                 RepetirVinetas(body, lista)
                 ColocarImagenes(main, body, imgs)
                 ReemplazarTextos(body, txt)
+                ResaltarAdvertencias(body)
                 RenombrarTituloARReporteInicial(wordDoc)
 
                 main.Document.Save()
@@ -413,6 +414,40 @@ Public Class InformeEstadoMurosService
         For Each n In nodos
             n.Space = SpaceProcessingModeValues.Preserve
             If n.Text.Contains(vbLf) OrElse n.Text.Contains(vbCr) Then PartirEnLineas(n)
+        Next
+    End Sub
+
+    ''' <summary>
+    ''' Pone en negrita y rojo cada línea que empieza por "ADVERTENCIA:". La línea se separa en su propia
+    ''' corrida para no cambiar el formato del resto del párrafo.
+    ''' </summary>
+    Public Shared Sub ResaltarAdvertencias(raiz As OpenXmlElement)
+        For Each n In raiz.Descendants(Of Text)().
+                           Where(Function(x) x.Text.StartsWith(InformeEstadoMurosRedaccion.PREFIJO_ADVERTENCIA, StringComparison.Ordinal)).ToList()
+            Dim r = TryCast(n.Parent, Run)
+            If r Is Nothing Then Continue For
+            Dim despues = n.ElementsAfter().ToList()
+            Dim propia As New Run()
+            If r.RunProperties IsNot Nothing Then propia.Append(r.RunProperties.CloneNode(True))
+            Dim pr = propia.RunProperties
+            If pr Is Nothing Then
+                pr = New RunProperties()
+                propia.PrependChild(pr)
+            End If
+            pr.Bold = New Bold()
+            pr.Color = New DocumentFormat.OpenXml.Wordprocessing.Color() With {.Val = "C00000"}
+            n.Remove()
+            propia.Append(n)
+            r.InsertAfterSelf(propia)
+            If despues.Count > 0 Then
+                Dim resto As New Run()
+                If r.RunProperties IsNot Nothing Then resto.Append(r.RunProperties.CloneNode(True))
+                For Each el In despues
+                    el.Remove()
+                    resto.Append(el)
+                Next
+                propia.InsertAfterSelf(resto)
+            End If
         Next
     End Sub
 

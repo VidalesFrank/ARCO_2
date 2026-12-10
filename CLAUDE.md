@@ -380,6 +380,7 @@ analíticos elástico/agrietado por dirección** (`T_el_X/Y`, `T_cr_X/Y`). Flags
 Lo lee el Reporte Inicial (índice de rigidez) y será la base del espectro de diseño y del export JSON.
 
 
+### Reporte Inicial de Muros: plantilla, contenido y figuras
 Documento interno: **`docs/informe-estado-muros.md`** (marcadores, fuentes, criterios, criterios por confirmar).
 **Formato** = `Resources/PlantillaInformeEstadoMuros.docx` (= `Prueba_Reporte.docx` con marcadores en vez del texto
 de ejemplo; se regenera con `docs/plantillas/hacer_plantilla_informe_estado.py`). **Contenido** =
@@ -401,6 +402,19 @@ No armar el informe "a mano" con los helpers del Reporte de Revisión: el ingeni
   el último nivel (`SaltoEnUltimoNivel`, > 1.3 × el inferior). Plantilla: filas `cantSplit`, anexo nuevo `keepNext`.
 - **Trampa VB:** los miembros de un `Module` son globales; una función `N` chocó con todas las variables
   `n` del proyecto. Para helpers con nombres cortos usar `NotInheritable Class` + `Shared`.
+
+### Muros protagónicos, condiciones del proyecto y torsión (desde 2026-12-10)
+- **Protagónicos:** única ruta `MurosMacroService.ActualizarProtagonicos(cm)`. Por dirección, de mayor a menor %Vb:
+  acumular ≥ 40 %, seguir hasta el primer salto (≤ 75 % del anterior), parar al llegar a 80 %. Los tres valores
+  (`cMuros.Opt_Prot_Minimo/Maximo/Salto`) son **del proyecto**, no una regla estricta.
+- **Ajuste a mano** (`cMuros.Prot_Incluidos/Excluidos`, por `Muro.Name`) manda sobre la regla y sobrevive a Calcular.
+  Se elige con clic en `Form_Muros_Protagonicos` (Muros o Resultados → Ver → "Muros protagónicos…", y el diálogo del
+  Reporte Inicial). `SeleccionProtagonicos` es un **borrador**: nada cambia hasta Aplicar. No escribir `TipoMuro` por fuera.
+- **Límites de ALR** del proyecto: `MurosFichaService.LimitesALR.De(cm)` (20 / 25 / 35 %). No usar las constantes `*_DEF`
+  para decidir: son el valor de la empresa cuando el `.esm` no trae nada. Se editan en Parámetros de diseño → bloque 4.
+- **Torsión:** `MurosTorsionService.PorPiso` = Δmáx/Δprom de la tabla Max Over Avg (1.2 / 1.4, Tabla A.3-6). Es relación de
+  **derivas**, no de desplazamientos, y solo con sismo en la dirección. BL/BT no concluye torsión: describe, y advierte ≥ 3.5.
+- **Densidad:** sin umbral, informativa (decisión del ingeniero).
 
 ### Macroparámetros (`MurosMacroService`)
 - **Pisos:** `MurosMacroService.NumeroPisos` (pisos distintos con muros).

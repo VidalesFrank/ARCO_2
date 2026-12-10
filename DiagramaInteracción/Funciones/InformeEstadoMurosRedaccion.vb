@@ -75,6 +75,8 @@ Public Class MuroInforme
     Public Property Protagonico As Boolean
     ''' <summary>Fracción del cortante sísmico de su dirección.</summary>
     Public Property PorcV As Double
+    ''' <summary>+1 = el ingeniero lo incluyó como protagónico; −1 = lo sacó; 0 = regla automática.</summary>
+    Public Property AjusteManual As Integer
     Public Property TwBase As Double = Double.NaN
     ''' <summary>Rectángulo en planta (m). Vacío si el muro no tiene longitud.</summary>
     Public Property Planta As System.Drawing.RectangleF
@@ -106,6 +108,13 @@ Public Class DatosInformeEstado
     Public Property NMurosY As Integer
     Public Property PctVProtX As Double             ' fracción del cortante sísmico
     Public Property PctVProtY As Double
+    ''' <summary>Criterio con que se eligieron los protagónicos (por proyecto).</summary>
+    Public Property Criterio As New MurosMacroService.CriterioProtagonicos()
+    ''' <summary>Límites de ALR del proyecto (Parámetros de diseño → Condiciones del proyecto).</summary>
+    Public Property LimALR As New MurosFichaService.LimitesALR()
+    ''' <summary>Δmáx/Δprom por piso, de abajo hacia arriba (MurosTorsionService). Vacío = sin dato.</summary>
+    Public Property TorsionX As New List(Of TorsionPiso)
+    Public Property TorsionY As New List(Of TorsionPiso)
     Public Property FactorForma As Double
     ''' <summary>Rectángulos de los muros en planta (m): la huella con la que se mide BL/BT.</summary>
     Public Property Huella As New List(Of System.Drawing.RectangleF)
@@ -150,7 +159,13 @@ Public NotInheritable Class InformeEstadoMurosDatos
         MurosMacroService.ActualizarDensidades(cm, d.AreaPlanta)
         d.DensidadX = cm.Densidad_X : d.DensidadY = cm.Densidad_Y
         d.IMX = cm.IM_X : d.IMY = cm.IM_Y
+        ' Con la regla y los ajustes actuales: un .esm anterior trae la clasificación de la regla vieja.
+        ' Sin %Vb calculado no hay con qué clasificar y se respeta lo que tenga cada muro.
+        If muros.Any(Function(m) m.Porc_Vs > 0) Then MurosMacroService.ActualizarProtagonicos(cm)
+        d.Criterio = MurosMacroService.CriterioProtagonicos.De(cm)
+        d.LimALR = MurosFichaService.LimitesALR.De(cm)
         CargarHuella(muros, d)
+        MarcarAjustes(cm, d, muros)
 
         Dim mx = muros.Where(Function(m) m.Direccion = eDireccion.X).ToList()
         Dim my = muros.Where(Function(m) m.Direccion = eDireccion.Y).ToList()
@@ -193,8 +208,30 @@ Public NotInheritable Class InformeEstadoMurosDatos
 
         d.Pisos = pisos.OrderBy(Function(x) x.ZBot).ToList()
         CargarDerivas(proyecto, pisos, d)
+        Try
+            Dim tabla = proyecto.TablasEtabs?.TablaDesplazPiso
+            d.TorsionX = MurosTorsionService.PorPiso(tabla, "X", pisos)
+            d.TorsionY = MurosTorsionService.PorPiso(tabla, "Y", pisos)
+        Catch ex As Exception
+            Logger.Error(ex, "InformeEstadoMurosDatos.Torsion")
+        End Try
         Return d
     End Function
+
+    ''' <summary>Marca en d.Muros (mismo orden que muros) los que el ingeniero cambió respecto a la regla.</summary>
+    Private Shared Sub MarcarAjustes(cm As cMuros, d As DatosInformeEstado, muros As List(Of Muro))
+        For Each dirr In {eDireccion.X, eDireccion.Y}
+            Dim orden = MurosMacroService.OrdenadosPorVb(muros, dirr)
+            Dim nAuto = MurosMacroService.NumeroProtagonicos(orden.Select(Function(m) CDbl(m.Porc_Vs)).ToList(), d.Criterio)
+            For i = 0 To orden.Count - 1
+                Dim prot = orden(i).TipoMuro = eTipoMuro.Protagonico
+                If prot = (i < nAuto) Then Continue For
+                If cm.Prot_Incluidos.Contains(orden(i).Name) OrElse cm.Prot_Excluidos.Contains(orden(i).Name) Then
+                    d.Muros(muros.IndexOf(orden(i))).AjusteManual = If(prot, 1, -1)
+                End If
+            Next
+        Next
+    End Sub
 
     ''' <summary>
     ''' Espesor de base (el más frecuente entre las secciones de base) y, para cada espesor menor,
@@ -325,6 +362,11 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
     ''' <summary>Factor de forma a partir del cual la planta se describe como alargada (criterio previo de ARCO).</summary>
     Public Const FACTOR_FORMA_ALARGADA As Double = 2.0
 
+    ''' <summary>BL/BT desde el que se resalta una advertencia en el reporte (ingeniero, 2026-12-10).</summary>
+    Public Const FACTOR_FORMA_ADVERTENCIA As Double = 3.5
+    ''' <summary>Comienzo de línea que el .docx pone en negrita y rojo (InformeEstadoMurosService).</summary>
+    Public Const PREFIJO_ADVERTENCIA As String = "ADVERTENCIA:"
+
     Private Shared ReadOnly CulturaCO As Globalization.CultureInfo = Globalization.CultureInfo.GetCultureInfo("es-CO")
 
     ''' <summary>Número con coma decimal (como en los informes de la empresa).</summary>
@@ -334,6 +376,12 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
 
     Public Shared Function Pct(fraccion As Double, Optional dec As Integer = 2) As String
         Return N(fraccion * 100, dec) & " %"
+    End Function
+
+    ''' <summary>Porcentaje sin decimales si es entero: 35 %, 32,5 %.</summary>
+    Public Shared Function PctCorto(fraccion As Double) As String
+        Dim v = Math.Round(fraccion * 100, 1)
+        Return N(v, If(v = Math.Round(v), 0, 1)) & " %"
     End Function
 
     Public Shared Function TextoVerificacion(v As VerificacionInforme) As String
@@ -471,7 +519,7 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
             s.Texto = "No hay relaciones de carga axial calculadas (ejecute el cálculo de macroparámetros de muros)."
             Return s
         End If
-        Dim lim = MurosFichaService.ALR_LIMITE, moderado = MurosFichaService.ALR_MODERADO
+        Dim lim = d.LimALR.Limite, moderado = d.LimALR.Moderado, alerta = d.LimALR.Alerta
         Dim prot = d.ALR.Where(Function(a) a.Protagonico).ToList()
         Dim comp = d.ALR.Where(Function(a) Not a.Protagonico).ToList()
         Dim maxProt = If(prot.Count > 0, prot.Max(Function(a) a.ALR_D), Double.NaN)
@@ -483,27 +531,33 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
             txt &= $"la relación de carga axial máxima de los muros protagónicos es {Pct(maxProt, 1)} de f'c·Ag " &
                    $"({Pct(prot.Max(Function(a) a.ALR_G), 1)} en condición gravitacional)"
             If maxProt <= moderado Then
-                txt &= $", por debajo del nivel moderado de {Pct(moderado, 0)}."
+                txt &= $", por debajo del nivel moderado de {PctCorto(moderado)}."
             ElseIf maxProt <= lim Then
-                txt &= $", entre el nivel moderado ({Pct(moderado, 0)}) y el límite de {Pct(lim, 0)}."
+                txt &= $", entre el nivel moderado ({PctCorto(moderado)}) y el límite de {PctCorto(lim)}."
             Else
-                txt &= $", por encima del límite de {Pct(lim, 0)}."
+                txt &= $", por encima del límite de {PctCorto(lim)}."
             End If
         Else
             txt &= $"la relación de carga axial máxima es {Pct(d.ALR.Max(Function(a) a.ALR_D), 1)} de f'c·Ag (no hay muros protagónicos clasificados)."
         End If
 
+        Dim enAviso = prot.Where(Function(a) a.ALR_D > alerta AndAlso a.ALR_D <= lim).OrderByDescending(Function(a) a.ALR_D).ToList()
+        If enAviso.Count > 0 Then
+            txt &= $" Los protagónicos {ListaLabels(enAviso)} pasan del nivel de aviso de {PctCorto(alerta)}: conviene " &
+                   "controlar su carga axial o su espesor antes de avanzar en el diseño."
+        End If
+
         Dim sobreComp = sobre.Where(Function(a) Not a.Protagonico).ToList()
         Dim sobreProt = sobre.Where(Function(a) a.Protagonico).ToList()
         If sobreProt.Count > 0 Then
-            txt &= $" Superan el {Pct(lim, 0)} los muros protagónicos {ListaLabels(sobreProt)}: deben revisarse, porque controlan los desplazamientos."
+            txt &= $" Superan el {PctCorto(lim)} los muros protagónicos {ListaLabels(sobreProt)}: deben revisarse, porque controlan los desplazamientos."
         End If
         If sobreComp.Count > 0 Then
-            txt &= $" Entre los muros no protagónicos, {sobreComp.Count} {If(sobreComp.Count = 1, "supera", "superan")} el {Pct(lim, 0)} " &
+            txt &= $" Entre los muros no protagónicos, {sobreComp.Count} {If(sobreComp.Count = 1, "supera", "superan")} el {PctCorto(lim)} " &
                    $"({ListaLabels(sobreComp)}); no desempeñan un papel significativo frente a los desplazamientos horizontales, " &
                    "pero en la revisión se verificará que su detallado de confinamiento sea acorde con esa demanda."
         End If
-        If sobre.Count = 0 Then txt &= $" Ningún muro supera el {Pct(lim, 0)}."
+        If sobre.Count = 0 Then txt &= $" Ningún muro supera el {PctCorto(lim)}."
         s.Texto = txt
         s.Verificacion = If(sobreProt.Count > 0, VerificacionInforme.NoCumple, VerificacionInforme.Cumple)
         Return s
@@ -520,12 +574,27 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
         If d.NProtX + d.NProtY = 0 Then
             Return "No hay muros protagónicos clasificados; recalcule los macroparámetros del módulo de muros."
         End If
-        Return "Se definieron los muros representativos (protagónicos) en cada dirección principal según su participación " &
-               "en el cortante sísmico. Se calculó el porcentaje de cortante basal (%Vb) de cada muro y se ordenaron de mayor a menor: " &
-               "los dos primeros son protagónicos y, a partir del tercero, se siguen considerando protagónicos mientras su %Vb sea " &
-               "mayor que el 75 % del muro anterior; en el primer salto mayor la lista se corta (cambio de pendiente del %Vb acumulado). " &
-               $"{If(d.NProtX = 1, "Resulta 1 muro protagónico", $"Resultan {d.NProtX} muros protagónicos")} de {d.NMurosX} en X, con el {Pct(d.PctVProtX, 0)} del cortante, " &
+        Dim cr = d.Criterio
+        Dim txt = "Se definieron los muros representativos (protagónicos) en cada dirección principal según su participación " &
+                  "en el cortante sísmico. Se calculó el porcentaje de cortante basal (%Vb) de cada muro y se ordenaron de mayor a menor: " &
+                  $"se agregan muros hasta acumular al menos el {PctCorto(cr.Minimo)} del cortante de la dirección; desde ahí se siguen agregando " &
+                  $"hasta el primer cambio de pendiente del %Vb acumulado (un muro que toma el {PctCorto(cr.Salto)} o menos de lo que toma el anterior) " &
+                  $"y, en todo caso, solo hasta alcanzar el {PctCorto(cr.Maximo)}."
+        Dim mas = d.Muros.Where(Function(m) m.AjusteManual > 0).Select(Function(m) m.Label).ToList()
+        Dim menos = d.Muros.Where(Function(m) m.AjusteManual < 0).Select(Function(m) m.Label).ToList()
+        If mas.Count + menos.Count > 0 Then
+            Dim partes As New List(Of String)
+            If mas.Count > 0 Then partes.Add($"se {If(mas.Count = 1, "incluyó", "incluyeron")} {UnirConY(mas)}")
+            If menos.Count > 0 Then partes.Add($"se {If(menos.Count = 1, "retiró", "retiraron")} {UnirConY(menos)}")
+            txt &= $" Por criterio del ingeniero revisor, {String.Join(" y ", partes)}."
+        End If
+        txt &= $" {If(d.NProtX = 1, "Resulta 1 muro protagónico", $"Resultan {d.NProtX} muros protagónicos")} de {d.NMurosX} en X, con el {Pct(d.PctVProtX, 0)} del cortante, " &
                $"y {d.NProtY} de {d.NMurosY} en Y, con el {Pct(d.PctVProtY, 0)}."
+        Dim bajos As New List(Of String)
+        If d.NMurosX > 0 AndAlso d.PctVProtX < cr.Minimo - 0.0005 Then bajos.Add("X")
+        If d.NMurosY > 0 AndAlso d.PctVProtY < cr.Minimo - 0.0005 Then bajos.Add("Y")
+        If bajos.Count > 0 Then txt &= $" En {UnirConY(bajos)} el grupo queda por debajo del {PctCorto(cr.Minimo)} del cortante."
+        Return txt
     End Function
 
     ' ── Espesores ────────────────────────────────────────────────────────────
@@ -557,9 +626,9 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
 
     ' ── Factor de forma ──────────────────────────────────────────────────────
     ''' <summary>
-    ''' Solo se describe la forma. La plantilla original decía que una planta alargada tiene BAJA
-    ''' probabilidad de torsión y ARCO decía lo contrario; hasta que el ingeniero fije la lectura,
-    ''' el texto no saca conclusiones sobre torsión.
+    ''' BL/BT describe la forma y, desde FACTOR_FORMA_ADVERTENCIA, se resalta una advertencia. La torsión
+    ''' no se deduce de la forma: se lee de Δmáx/Δprom por piso (NSR-10 Tabla A.3-6). La plantilla decía que
+    ''' una planta alargada tiene baja probabilidad de torsión; se retiró (ingeniero, 2026-12-10).
     ''' </summary>
     Public Shared Function FactorForma(d As DatosInformeEstado) As SeccionRedactada
         Dim s As New SeccionRedactada
@@ -571,10 +640,61 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
         s.Resultado = "BL/BT = " & N(d.FactorForma)
         Dim alargada = d.FactorForma > FACTOR_FORMA_ALARGADA
         Dim dims = If(d.LargoX > 0 AndAlso d.LargoY > 0, $" ({N(d.LargoX, 1)} m en X × {N(d.LargoY, 1)} m en Y)", "")
-        s.Texto = $"La relación entre la dimensión mayor y la menor de la huella del edificio en planta{dims} es {N(d.FactorForma)}: " &
-                  If(alargada, $"la planta es alargada (mayor que {N(FACTOR_FORMA_ALARGADA, 1)}).",
-                               $"la planta es compacta (no mayor que {N(FACTOR_FORMA_ALARGADA, 1)}).")
+        Dim lineas As New List(Of String) From {
+            $"La relación entre la dimensión mayor y la menor de la huella del edificio en planta{dims} es {N(d.FactorForma)}: " &
+            If(alargada, $"la planta es alargada (mayor que {N(FACTOR_FORMA_ALARGADA, 1)}).",
+                         $"la planta es compacta (no mayor que {N(FACTOR_FORMA_ALARGADA, 1)}).")}
+        If EsMuyAlargada(d) Then lineas.Add(AdvertenciaForma(d))
+        lineas.Add(Torsion(d))
+        s.Texto = String.Join(vbCrLf, lineas)
         Return s
+    End Function
+
+    Public Shared Function EsMuyAlargada(d As DatosInformeEstado) As Boolean
+        Return Math.Round(d.FactorForma, 2) >= FACTOR_FORMA_ADVERTENCIA
+    End Function
+
+    Private Shared Function AdvertenciaForma(d As DatosInformeEstado) As String
+        Return $"{PREFIJO_ADVERTENCIA} la relación BL/BT = {N(d.FactorForma)} es muy alta (≥ {N(FACTOR_FORMA_ADVERTENCIA, 1)}). Se recomienda " &
+               "verificar la hipótesis de diafragma rígido, la distribución de muros en los extremos de la dirección larga y el " &
+               "efecto de la torsión accidental, y evaluar si conviene una junta."
+    End Function
+
+    Public Shared Function MaxTorsion(l As IList(Of TorsionPiso)) As TorsionPiso
+        If l Is Nothing OrElse l.Count = 0 Then Return Nothing
+        Return l.OrderByDescending(Function(x) x.Relacion).First()
+    End Function
+
+    ''' <summary>Se decide con 2 decimales: lo que se imprime es lo que se compara.</summary>
+    Public Shared Function EsIrregularTorsion(t As TorsionPiso) As Boolean
+        Return t IsNot Nothing AndAlso Math.Round(t.Relacion, 2) > MurosTorsionService.LIMITE_IRREGULAR
+    End Function
+
+    ''' <summary>Lectura preliminar de irregularidad torsional, NSR-10 Tabla A.3-6 (1aP y 1bP).</summary>
+    Public Shared Function Torsion(d As DatosInformeEstado) As String
+        Dim tx = MaxTorsion(d.TorsionX), ty = MaxTorsion(d.TorsionY)
+        If tx Is Nothing AndAlso ty Is Nothing Then
+            Return "La torsión no se evaluó: falta en el proyecto la tabla Story Max Over Avg Displacements de ETABS con casos de sismo."
+        End If
+        Dim partes As New List(Of String), juicios As New List(Of String)
+        For Each par In {Tuple.Create("X", tx), Tuple.Create("Y", ty)}
+            If par.Item2 Is Nothing Then Continue For
+            partes.Add($"{N(par.Item2.Relacion)} en {par.Item1} (piso {par.Item2.Piso}, {par.Item2.Caso})")
+            Dim r = Math.Round(par.Item2.Relacion, 2)
+            If r > MurosTorsionService.LIMITE_EXTREMA Then
+                juicios.Add($"en {par.Item1} supera {N(MurosTorsionService.LIMITE_EXTREMA, 1)}: irregularidad torsional extrema (tipo 1bP)")
+            ElseIf r > MurosTorsionService.LIMITE_IRREGULAR Then
+                juicios.Add($"en {par.Item1} supera {N(MurosTorsionService.LIMITE_IRREGULAR, 1)}: irregularidad torsional (tipo 1aP)")
+            End If
+        Next
+        Dim txt = $"Torsión (NSR-10 Tabla A.3-6, lectura preliminar): la relación entre la deriva máxima y la promedio del piso llega a {UnirConY(partes)}; "
+        If juicios.Count > 0 Then
+            txt &= String.Join("; ", juicios) & "."
+        Else
+            txt &= $"no supera {N(MurosTorsionService.LIMITE_IRREGULAR, 1)}, por lo que no hay indicio de irregularidad torsional."
+        End If
+        If tx Is Nothing OrElse ty Is Nothing Then txt &= $" Sin dato en {If(tx Is Nothing, "X", "Y")}."
+        Return txt & " Es válida si los casos del modelo incluyen la torsión accidental."
     End Function
 
     ' ── Resumen ALR por grupos ───────────────────────────────────────────────
@@ -614,6 +734,10 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
                   "la estructura (aumentar el espesor o la longitud de los muros protagónicos de la dirección que gobierna).")
         ElseIf der.Verificacion = VerificacionInforme.Cumple Then
             l.Add("Las derivas cumplen el límite de la NSR-10 en ambas direcciones.")
+        End If
+        If d.FactorForma > 0 AndAlso EsMuyAlargada(d) Then l.Add(AdvertenciaForma(d))
+        If EsIrregularTorsion(MaxTorsion(d.TorsionX)) OrElse EsIrregularTorsion(MaxTorsion(d.TorsionY)) Then
+            l.Add(Torsion(d) & " Se recomienda confirmar el valor de φp usado para R y revisar la ubicación de los muros.")
         End If
         Return l
     End Function

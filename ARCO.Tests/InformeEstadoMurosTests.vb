@@ -142,11 +142,13 @@ Public Class InformeEstadoMurosTests
     End Sub
 
     <TestMethod>
-    Public Sub FactorForma_DescribeSinConcluirSobreTorsion()
+    Public Sub FactorForma_DescribeLaForma_YSinTablaDiceQueNoEvaluoTorsion()
         Dim s = InformeEstadoMurosRedaccion.FactorForma(DatosBase())
         StringAssert.Contains(s.Texto, "2,94")
         StringAssert.Contains(s.Texto, "alargada")
-        Assert.IsFalse(s.Texto.ToLower().Contains("torsi"), "la lectura de torsión está pendiente del ingeniero")
+        Assert.IsFalse(s.Texto.Contains("ADVERTENCIA"), "2,94 < 3,5")
+        StringAssert.Contains(s.Texto, "La torsión no se evaluó")
+        Assert.IsFalse(s.Texto.Contains("probabilidad"), "la torsión no se deduce de la forma")
     End Sub
 
     <TestMethod>

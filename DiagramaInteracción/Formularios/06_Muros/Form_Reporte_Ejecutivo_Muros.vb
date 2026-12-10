@@ -206,11 +206,18 @@ Public Class Form_Reporte_Ejecutivo_Muros
         End If
     End Sub
 
+    ''' <summary>Límite de ALR del proyecto; la franja ámbar llega 5 puntos por encima (antes 0.35/0.40 fijos).</summary>
+    Private Shared ReadOnly Property LimiteALR As Single
+        Get
+            Return CSng(MurosFichaService.LimitesALR.De(Form_00_PaginaPrincipal.proyecto?.Elementos?.Muros).Limite)
+        End Get
+    End Property
+
     Private Sub AplicarColorALR(cell As DataGridViewCell, alr As Single)
         If alr <= 0 Then Return
-        If alr <= 0.35F Then
+        If alr <= LimiteALR Then
             cell.Style.BackColor = ClOK : cell.Style.ForeColor = ClOKTexto
-        ElseIf alr <= 0.40F Then
+        ElseIf alr <= LimiteALR + 0.05F Then
             cell.Style.BackColor = ClAlerta : cell.Style.ForeColor = ClAlertaTexto
         Else
             cell.Style.BackColor = ClMal : cell.Style.ForeColor = ClMalTexto
@@ -331,10 +338,10 @@ Public Class Form_Reporte_Ejecutivo_Muros
 
     Private Sub EscribirALRXL(cell As IXLCell, alr As Single)
         If alr <= 0 Then Return
-        If alr <= 0.35F Then
+        If alr <= LimiteALR Then
             cell.Style.Fill.BackgroundColor = XlClOK
             cell.Style.Font.FontColor = XlClOKTxt
-        ElseIf alr <= 0.40F Then
+        ElseIf alr <= LimiteALR + 0.05F Then
             cell.Style.Fill.BackgroundColor = XlClAlerta
             cell.Style.Font.FontColor = XlClAlertaTxt
         Else

@@ -43,6 +43,14 @@ Public Class Form_Muros_Opciones
     Private _rbFuenteETABS As RadioButton
     Private _tbFy As TextBox
 
+    ' Bloque 4 — Condiciones del proyecto (en %)
+    Private _tbAlrModerado As TextBox
+    Private _tbAlrAlerta As TextBox
+    Private _tbAlrLimite As TextBox
+    Private _tbProtMinimo As TextBox
+    Private _tbProtMaximo As TextBox
+    Private _tbProtSalto As TextBox
+
     ' Botones
     Private _btnOK As Button
     Private _btnCancelar As Button
@@ -239,6 +247,9 @@ Public Class Form_Muros_Opciones
                                                                         gb.Controls.Add(_tbFy)
                                                                     End Sub)
 
+        '─── Bloque 4 ─────────────────────────────────────────────────────────
+        y = AgregarGrupo(content, y, "4. Condiciones del proyecto", 222, AddressOf LlenarCondiciones)
+
         content.Controls.Add(New Label() With {
             .Text = "Los valores se guardan en el proyecto (.esm) al presionar OK.",
             .Location = New Point(14, y + 6),
@@ -252,6 +263,56 @@ Public Class Form_Muros_Opciones
 
         AddHandler Me.Load, AddressOf FormOnLoad
     End Sub
+
+    ''' <summary>Límites de ALR y criterio de protagónicos: criterios de la empresa, no de la norma, ajustables por proyecto.</summary>
+    Private Sub LlenarCondiciones(gb As GroupBox, yy As Integer)
+        Dim campo = Function(texto As String, unidad As String) As TextBox
+                        yy = AgregarLabel(gb, texto, 14, yy)
+                        Dim tb As New TextBox() With {.Location = New Point(340, yy - 26), .Width = 60, .TextAlign = HorizontalAlignment.Right}
+                        gb.Controls.Add(tb)
+                        gb.Controls.Add(New Label() With {.Text = unidad, .Location = New Point(406, yy - 24), .AutoSize = True,
+                                                          .ForeColor = Color.FromArgb(80, 80, 80), .Font = New Font("Segoe UI", 9, FontStyle.Italic)})
+                        yy += 2
+                        Return tb
+                    End Function
+        _tbAlrModerado = campo("ALR moderado (referencia):", "% de f'c·Ag   (empresa: 20)")
+        _tbAlrAlerta = campo("ALR de aviso en protagónicos:", "% de f'c·Ag   (empresa: 25)")
+        _tbAlrLimite = campo("ALR límite (decide el veredicto):", "% de f'c·Ag   (empresa: 35)")
+        yy += 8
+        _tbProtMinimo = campo("Protagónicos: acumular al menos:", "% del cortante   (empresa: 40)")
+        _tbProtMaximo = campo("Protagónicos: parar al llegar a:", "% del cortante   (empresa: 80)")
+        _tbProtSalto = campo("Protagónicos: cortar en el salto de:", "% del muro anterior   (empresa: 75)")
+    End Sub
+
+    Private Sub MostrarCondiciones(alr As MurosFichaService.LimitesALR, crit As MurosMacroService.CriterioProtagonicos)
+        _tbAlrModerado.Text = (alr.Moderado * 100).ToString("0.#")
+        _tbAlrAlerta.Text = (alr.Alerta * 100).ToString("0.#")
+        _tbAlrLimite.Text = (alr.Limite * 100).ToString("0.#")
+        _tbProtMinimo.Text = (crit.Minimo * 100).ToString("0.#")
+        _tbProtMaximo.Text = (crit.Maximo * 100).ToString("0.#")
+        _tbProtSalto.Text = (crit.Salto * 100).ToString("0.#")
+    End Sub
+
+    ''' <summary>Lee el bloque 4. Nothing (con mensaje) si algún valor no tiene sentido.</summary>
+    Private Function LeerCondiciones() As Single()
+        Dim v(5) As Single
+        Dim cajas = {_tbAlrModerado, _tbAlrAlerta, _tbAlrLimite, _tbProtMinimo, _tbProtMaximo, _tbProtSalto}
+        Dim msg = ""
+        For i = 0 To 5
+            Dim x As Double
+            If Not MurosMacroService.LeerNumero(cajas(i).Text, x) OrElse x <= 0 OrElse x > 100 Then
+                msg = "Los valores de Condiciones del proyecto van en porcentaje, mayores que 0 y hasta 100."
+                cajas(i).Focus()
+                Exit For
+            End If
+            v(i) = CSng(x / 100)
+        Next
+        If msg = "" AndAlso Not (v(0) <= v(1) AndAlso v(1) <= v(2)) Then msg = "Los niveles de ALR deben ir en orden: moderado ≤ aviso ≤ límite."
+        If msg = "" AndAlso v(3) > v(4) Then msg = "En protagónicos, el acumulado mínimo no puede superar el tope."
+        If msg = "" Then Return v
+        MessageBox.Show(Me, msg, "Condiciones del proyecto", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        Return Nothing
+    End Function
 
     ' ─────────────────────────────────────────────────────────────────────
     '  Helpers de layout
@@ -326,11 +387,14 @@ Public Class Form_Muros_Opciones
         End If
 
         _tbFy.Text = muros.Opt_fy_Diseno.ToString("0")
+        MostrarCondiciones(MurosFichaService.LimitesALR.De(muros), MurosMacroService.CriterioProtagonicos.De(muros))
     End Sub
 
     Private Sub OnOK(sender As Object, e As EventArgs)
         Try
             Dim muros = proyecto.Elementos.Muros
+            Dim cond = LeerCondiciones()
+            If cond Is Nothing Then Return
 
             ' NDE (sincroniza con ParametrosSismicos)
             Dim nde As eDisipasion
@@ -368,6 +432,17 @@ Public Class Form_Muros_Opciones
             muros.Opt_fy_Diseno = ParseSingleSafe(_tbFy.Text, 420.0F)
             muros.Opt_Validado_Usuario = True
 
+            muros.Opt_ALR_Moderado = cond(0)
+            muros.Opt_ALR_Alerta = cond(1)
+            muros.Opt_ALR_Limite = cond(2)
+            If muros.Opt_Prot_Minimo <> cond(3) OrElse muros.Opt_Prot_Maximo <> cond(4) OrElse muros.Opt_Prot_Salto <> cond(5) Then
+                muros.Opt_Prot_Minimo = cond(3)
+                muros.Opt_Prot_Maximo = cond(4)
+                muros.Opt_Prot_Salto = cond(5)
+                If muros.Lista_Muros.Any(Function(m) m IsNot Nothing AndAlso m.Porc_Vs > 0) Then MurosMacroService.ActualizarProtagonicos(muros)
+                Form_Muros_Protagonicos.NotificarCambio()
+            End If
+
             Me.DialogResult = DialogResult.OK
             Me.Close()
         Catch ex As Exception
@@ -402,6 +477,7 @@ Public Class Form_Muros_Opciones
         muros.Opt_Validado_Usuario = False
         muros.AsegurarDefaultsOpciones()
         FormOnLoad(sender, e)
+        MostrarCondiciones(New MurosFichaService.LimitesALR(), New MurosMacroService.CriterioProtagonicos())
     End Sub
 
     Private Function ParseSingleSafe(s As String, fallback As Single) As Single

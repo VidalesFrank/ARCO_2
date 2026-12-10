@@ -436,6 +436,19 @@ Public Class Form_InformeEstadoMuros
                                                .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
         AddHandler btnRestablecer.Click, Sub(s, e) LlenarTextosDeArco()
         controles.Add(btnRestablecer)
+        Dim btnProt As New Button With {.Text = "Elegir muros protagónicos…", .Location = New Point(210, y), .Width = 200, .Height = 26,
+                                        .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
+        AddHandler btnProt.Click, Sub(s, e)
+                                      If Form_Muros_Protagonicos.Abrir(Me, _proyecto) Then ActualizarTextosDeArco()
+                                  End Sub
+        Dim btnCond As New Button With {.Text = "Condiciones del proyecto…", .Location = New Point(420, y), .Width = 200, .Height = 26,
+                                        .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
+        AddHandler btnCond.Click, Sub(s, e)
+                                      Using dlg As New Form_Muros_Opciones()
+                                          If dlg.ShowDialog(Me) = DialogResult.OK Then ActualizarTextosDeArco()
+                                      End Using
+                                  End Sub
+        controles.AddRange({btnProt, btnCond})
         y += 36
 
         Dim CrearObservacion = Function(etiqueta As String, alto As Integer) As TextBox
@@ -454,7 +467,7 @@ Public Class Form_InformeEstadoMuros
         _txtObsProtagonicos = CrearObservacion("Anexos — Determinación de los muros protagónicos", 80)
         _txtObsEspesores = CrearObservacion("Resumen — Espesor de muros", 70)
         _txtObsResumenALR = CrearObservacion("Resumen — ALR máxima por grupo", 60)
-        _txtObsFactorForma = CrearObservacion("Resumen — Factor de forma", 50)
+        _txtObsFactorForma = CrearObservacion("Resumen — Factor de forma y torsión", 110)
 
         panel.Controls.AddRange(controles.ToArray())
         tab.Controls.Add(panel)
@@ -563,20 +576,40 @@ Public Class Form_InformeEstadoMuros
         _proyecto.Elementos.Muros.ChecklistDetallesAvance = LeerChecklist(DetallesAvance, _filasAvance)
     End Sub
 
+    ''' <summary>Cuadro → redacción de ARCO con los datos dados (los que dependen de protagónicos y límites incluidos).</summary>
+    Private Function TextosDeArco(d As DatosInformeEstado) As Dictionary(Of TextBox, String)
+        Return New Dictionary(Of TextBox, String) From {
+            {_txtObsDensidad, InformeEstadoMurosRedaccion.Densidad(d).Texto},
+            {_txtObsDerivas, InformeEstadoMurosRedaccion.Derivas(d).Texto},
+            {_txtObsALR, InformeEstadoMurosRedaccion.ALR(d).Texto},
+            {_txtObsProtagonicos, InformeEstadoMurosRedaccion.Protagonicos(d)},
+            {_txtObsEspesores, InformeEstadoMurosRedaccion.Espesores(d).Texto},
+            {_txtObsResumenALR, InformeEstadoMurosRedaccion.ResumenALR(d).Texto},
+            {_txtObsFactorForma, InformeEstadoMurosRedaccion.FactorForma(d).Texto},
+            {_txtRecomendaciones, String.Join(Environment.NewLine, InformeEstadoMurosRedaccion.Recomendaciones(d))}}
+    End Function
+
+    ''' <summary>
+    ''' Cambiaron los protagónicos o los límites: rehace los textos de ARCO y deja los que el ingeniero editó.
+    ''' </summary>
+    Private Sub ActualizarTextosDeArco()
+        Dim antes = If(_datos Is Nothing, Nothing, TextosDeArco(_datos))
+        _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
+        If _perfil IsNot Nothing Then _perfil.AplicarA(_datos)
+        For Each par In TextosDeArco(_datos)
+            If antes Is Nothing OrElse par.Key.Text.Trim() = "" OrElse par.Key.Text = antes(par.Key) Then par.Key.Text = par.Value
+        Next
+        _textoDerivasArco = InformeEstadoMurosRedaccion.Derivas(_datos).Texto
+    End Sub
+
     ''' <summary>Pone en cada cuadro la redacción de ARCO (InformeEstadoMurosRedaccion).</summary>
     Private Sub LlenarTextosDeArco()
         If _datos Is Nothing Then _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
         If _perfil IsNot Nothing Then _perfil.AplicarA(_datos)
-        Dim d = _datos
-        _txtObsDensidad.Text = InformeEstadoMurosRedaccion.Densidad(d).Texto
-        _txtObsDerivas.Text = InformeEstadoMurosRedaccion.Derivas(d).Texto
+        For Each par In TextosDeArco(_datos)
+            par.Key.Text = par.Value
+        Next
         _textoDerivasArco = _txtObsDerivas.Text
-        _txtObsALR.Text = InformeEstadoMurosRedaccion.ALR(d).Texto
-        _txtObsProtagonicos.Text = InformeEstadoMurosRedaccion.Protagonicos(d)
-        _txtObsEspesores.Text = InformeEstadoMurosRedaccion.Espesores(d).Texto
-        _txtObsResumenALR.Text = InformeEstadoMurosRedaccion.ResumenALR(d).Texto
-        _txtObsFactorForma.Text = InformeEstadoMurosRedaccion.FactorForma(d).Texto
-        _txtRecomendaciones.Text = String.Join(Environment.NewLine, InformeEstadoMurosRedaccion.Recomendaciones(d))
     End Sub
 
     ''' <summary>Nombre por defecto propuesto en el SaveFileDialog: código y nombre del

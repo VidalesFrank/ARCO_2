@@ -23,8 +23,26 @@ Imports ARCO.eNumeradores
 ' ════════════════════════════════════════════════════════════════════════════
 Public Module MurosFichaService
 
-    Public Const ALR_MODERADO As Double = 0.2
-    Public Const ALR_LIMITE As Double = 0.35
+    ' Valores de la empresa; cada proyecto puede cambiarlos (cMuros.Opt_ALR_*). Para decidir o
+    ' dibujar usar LimitesALR.De(cm), no estas constantes.
+    Public Const ALR_MODERADO_DEF As Single = 0.2F
+    Public Const ALR_ALERTA_DEF As Single = 0.25F
+    Public Const ALR_LIMITE_DEF As Single = 0.35F
+
+    ''' <summary>Límites de ALR del proyecto (fracciones de f'c·Ag).</summary>
+    Public Class LimitesALR
+        Public Property Moderado As Double = CDbl(CDec(ALR_MODERADO_DEF))
+        Public Property Alerta As Double = CDbl(CDec(ALR_ALERTA_DEF))
+        Public Property Limite As Double = CDbl(CDec(ALR_LIMITE_DEF))
+
+        Public Shared Function De(cm As cMuros) As LimitesALR
+            If cm Is Nothing Then Return New LimitesALR()
+            cm.AsegurarCondicionesProyecto()
+            ' Por Decimal: 0.35F → 0.35 exacto, no 0.3499999940.
+            Return New LimitesALR With {.Moderado = CDbl(CDec(cm.Opt_ALR_Moderado)), .Alerta = CDbl(CDec(cm.Opt_ALR_Alerta)),
+                                        .Limite = CDbl(CDec(cm.Opt_ALR_Limite))}
+        End Function
+    End Class
     Public Const VNORM_CUANTIA_MIN As Double = 0.083
     Public Const VNORM_ALFA_C As Double = 0.17
     Public Const VNORM_TOPE As Double = 0.75 * 0.83

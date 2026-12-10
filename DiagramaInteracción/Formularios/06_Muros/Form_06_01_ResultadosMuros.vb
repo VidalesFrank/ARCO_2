@@ -1107,6 +1107,8 @@ Public Class Form_06_01_ResultadosMuros
         ' ── Ver ──
         Dim ver = ItemMenu("Ver", Nothing, Nothing)
         ver.DropDownItems.Add(ItemMenu("Planta de muros…", "Planta por piso con los muros coloreados por C/D y el alzado del muro elegido", AddressOf AbrirPlantaMuros))
+        ver.DropDownItems.Add(ItemMenu("Muros protagónicos…", "Elegir en planta los muros protagónicos y ajustar el criterio de selección",
+                                       Sub(s, ev) Form_Muros_Protagonicos.Abrir(Me, Form_00_PaginaPrincipal.proyecto)))
         ver.DropDownItems.Add(ItemMenu("Dashboard de gráficas…", "Ficha del edificio, mapa ALR–cortante y gráficas de C/D de todos los muros",
                                        Sub(s, ev)
                                            If HayMuros() Then Dim f As New Form_Graficos_Muros() : f.Show(Me)

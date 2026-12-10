@@ -167,8 +167,8 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                                                .TextAlignment = StringAlignment.Far})
     End Sub
 
-    Private Shared Sub LeyendaRefALR(c As Chart)
-        For Each par In {Tuple.Create("ALR 20 %", ColModerado), Tuple.Create("ALR 35 %", ColLimite)}
+    Private Shared Sub LeyendaRefALR(c As Chart, lim As MurosFichaService.LimitesALR)
+        For Each par In {Tuple.Create($"Moderado {InformeEstadoMurosRedaccion.PctCorto(lim.Moderado)}", ColModerado), Tuple.Create($"Límite {InformeEstadoMurosRedaccion.PctCorto(lim.Limite)}", ColLimite)}
             c.Legends(0).CustomItems.Add(New LegendItem With {.Name = par.Item1, .ImageStyle = LegendImageStyle.Line, .Color = par.Item2,
                                                               .BorderWidth = Trazo(1.2F), .BorderDashStyle = ChartDashStyle.Dash})
         Next
@@ -436,6 +436,12 @@ Public NotInheritable Class InformeEstadoMurosGraficos
     ' ═════════════════════════════════════════════════════════════════════════
     Public Const ALR_MAX_EN_RESUMEN As Integer = 15
 
+    ''' <summary>Máximo del eje (%): que quepan el mayor ALR y el límite del proyecto.</summary>
+    Private Shared Function EjeALR(d As DatosInformeEstado, holgura As Double) As Double
+        Dim m = Math.Max(d.ALR.Max(Function(x) x.ALR_D) * 100 * holgura, d.LimALR.Limite * 100 + 5)
+        Return Math.Ceiling(Math.Round(m, 6) / 5) * 5
+    End Function
+
     Private Shared Function EtiquetaALR(m As MuroALRInforme) As String
         Return $"{m.Label} ({m.Direccion})"
     End Function
@@ -443,7 +449,7 @@ Public NotInheritable Class InformeEstadoMurosGraficos
     ''' <summary>
     ''' Resumen para la celda del análisis conceptual: los muros protagónicos con mayor ALR
     ''' (hasta 15, con nombre), gravitacional y envolvente, y en el título cuántos muros superan
-    ''' el 20 % y el 35 %. El detalle de todos los muros va en el anexo (<see cref="ALRTodos"/>).
+    ''' el nivel moderado y el límite del proyecto. El detalle de todos los muros va en el anexo (<see cref="ALRTodos"/>).
     ''' Antes: una barra por cada uno de los 111 muros en 10 cm, ilegible.
     ''' </summary>
     Public Shared Function ALRMuros(d As DatosInformeEstado) As Byte()
@@ -463,7 +469,7 @@ Public NotInheritable Class InformeEstadoMurosGraficos
             For Each m In Enumerable.Reverse(lista)
                 sg.Points.AddXY(EtiquetaALR(m), m.ALR_G * 100)
                 Dim pt = sd.Points(sd.Points.AddXY(EtiquetaALR(m), m.ALR_D * 100))
-                If m.ALR_D > MurosFichaService.ALR_LIMITE Then pt.Color = ColLimite
+                If m.ALR_D > d.LimALR.Limite Then pt.Color = ColLimite
             Next
             c.Series.Add(sg) : c.Series.Add(sd)
             a.AxisX.Interval = 1
@@ -471,19 +477,19 @@ Public NotInheritable Class InformeEstadoMurosGraficos
             a.AxisX.LabelStyle.Font = FC(6.5F)
             a.AxisY.Title = "ALR = N / (f'c·Ag)  (%)"
             a.AxisY.Minimum = 0
-            a.AxisY.Maximum = Math.Ceiling(Math.Max(d.ALR.Max(Function(x) x.ALR_D) * 100 * 1.12, 40) / 5) * 5
+            a.AxisY.Maximum = EjeALR(d, 1.12)
             a.AxisY.Interval = 10
-            LineaRef(a.AxisY, MurosFichaService.ALR_MODERADO * 100, ColModerado, Nothing)
-            LineaRef(a.AxisY, MurosFichaService.ALR_LIMITE * 100, ColLimite, Nothing)
-            LeyendaRefALR(c)
+            LineaRef(a.AxisY, d.LimALR.Moderado * 100, ColModerado, Nothing)
+            LineaRef(a.AxisY, d.LimALR.Limite * 100, ColLimite, Nothing)
+            LeyendaRefALR(c, d.LimALR)
 
-            Dim n20 = d.ALR.Where(Function(m) m.ALR_D > MurosFichaService.ALR_MODERADO).Count()
-            Dim n35 = d.ALR.Where(Function(m) m.ALR_D > MurosFichaService.ALR_LIMITE).Count()
+            Dim n20 = d.ALR.Where(Function(m) m.ALR_D > d.LimALR.Moderado).Count()
+            Dim n35 = d.ALR.Where(Function(m) m.ALR_D > d.LimALR.Limite).Count()
             Dim titulo = If(prot.Count > 0,
                             If(lista.Count < prot.Count, $"{lista.Count} de {prot.Count} protagónicos con mayor ALR", $"Muros protagónicos ({prot.Count})"),
                             $"{lista.Count} muros con mayor ALR")
             c.Titles.Add(New Title(titulo, Docking.Top) With {.Font = FC(7.5F, titulo:=True), .ForeColor = ColTexto})
-            c.Titles.Add(New Title($"Todos los muros ({d.ALR.Count}): {n20} sobre 20 % · {n35} sobre 35 % — detalle en anexos", Docking.Top) With {
+            c.Titles.Add(New Title($"Todos los muros ({d.ALR.Count}): {n20} sobre {InformeEstadoMurosRedaccion.PctCorto(d.LimALR.Moderado)} · {n35} sobre {InformeEstadoMurosRedaccion.PctCorto(d.LimALR.Limite)} — detalle en anexos", Docking.Top) With {
                          .Font = FC(6.5F, FontStyle.Italic), .ForeColor = GraficosResumen.ColGris})
             Return Png(c)
         End Using
@@ -502,7 +508,7 @@ Public NotInheritable Class InformeEstadoMurosGraficos
         Dim alto = Math.Min(23.0, 3.0 + 0.3 * nFilas)
         ' Letra según el alto de cada fila: 0.3 cm → 6 pt, entre 4.5 y 6.5 pt.
         Dim ptEtiqueta = CSng(Math.Max(4.5, Math.Min(6.5, (alto - 3.0) / Math.Max(1, nFilas) * 20)))
-        Dim maxEje = Math.Ceiling(Math.Max(d.ALR.Max(Function(x) x.ALR_D) * 100 * 1.08, 40) / 5) * 5
+        Dim maxEje = EjeALR(d, 1.08)
 
         Using c = NuevoChart(ANCHO_PAGINA_CM, alto)
             c.ChartAreas.Clear()
@@ -518,8 +524,8 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                 a.AxisX.IsReversed = True    ' el mayor arriba
                 a.AxisY.Minimum = 0 : a.AxisY.Maximum = maxEje : a.AxisY.Interval = 10
                 a.AxisY.Title = "ALR (%)"
-                LineaRef(a.AxisY, MurosFichaService.ALR_MODERADO * 100, ColModerado, Nothing)
-                LineaRef(a.AxisY, MurosFichaService.ALR_LIMITE * 100, ColLimite, Nothing)
+                LineaRef(a.AxisY, d.LimALR.Moderado * 100, ColModerado, Nothing)
+                LineaRef(a.AxisY, d.LimALR.Limite * 100, ColLimite, Nothing)
                 c.ChartAreas.Add(a)
                 c.Titles.Add(New Title($"Dirección {dirr} ({lista.Count} muros)", Docking.Top) With {
                              .DockedToChartArea = a.Name, .IsDockedInsideChartArea = False, .Font = FC(7.5F, titulo:=True), .ForeColor = ColTexto})
@@ -537,7 +543,7 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                     Dim eti = m.Label & If(m.Protagonico, " ★", "")
                     Dim pt = sd.Points(sd.Points.AddXY(i + 1, m.ALR_D * 100))
                     pt.AxisLabel = eti
-                    pt.Color = If(m.ALR_D > MurosFichaService.ALR_LIMITE, ColLimite, If(m.Protagonico, colDir, ColDemas))
+                    pt.Color = If(m.ALR_D > d.LimALR.Limite, ColLimite, If(m.Protagonico, colDir, ColDemas))
                     sg.Points.AddXY(i + 1, m.ALR_G * 100)
                 Next
                 c.Series.Add(sd) : c.Series.Add(sg)
@@ -546,9 +552,9 @@ Public NotInheritable Class InformeEstadoMurosGraficos
             c.Legends(0).CustomItems.Add(New LegendItem("Protagónico X ★", ColX, ""))
             c.Legends(0).CustomItems.Add(New LegendItem("Protagónico Y ★", ColY, ""))
             c.Legends(0).CustomItems.Add(New LegendItem("Demás muros", ColDemas, ""))
-            c.Legends(0).CustomItems.Add(New LegendItem("Supera 35 %", ColLimite, ""))
+            c.Legends(0).CustomItems.Add(New LegendItem($"Supera {InformeEstadoMurosRedaccion.PctCorto(d.LimALR.Limite)}", ColLimite, ""))
             c.Legends(0).CustomItems.Add(New LegendItem("Gravitacional (barra interior)", Color.FromArgb(40, 40, 40), ""))
-            LeyendaRefALR(c)
+            LeyendaRefALR(c, d.LimALR)
             Return Png(c)
         End Using
     End Function
@@ -569,7 +575,7 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                     Dim cat = $"{If(prot, "Protagónicos", "Demás muros")} {dirr} ({g.Count})"
                     sg.Points.AddXY(cat, g.Max(Function(x) x.ALR_G) * 100)
                     Dim pt = sd.Points(sd.Points.AddXY(cat, g.Max(Function(x) x.ALR_D) * 100))
-                    If g.Max(Function(x) x.ALR_D) > MurosFichaService.ALR_LIMITE Then pt.Color = ColLimite
+                    If g.Max(Function(x) x.ALR_D) > d.LimALR.Limite Then pt.Color = ColLimite
                 Next
             Next
             c.Series.Add(sg) : c.Series.Add(sd)
@@ -577,10 +583,10 @@ Public NotInheritable Class InformeEstadoMurosGraficos
             a.AxisX.Interval = 1
             a.AxisY.Title = "ALR máximo (%)"
             a.AxisY.Minimum = 0
-            a.AxisY.Maximum = Math.Ceiling(Math.Max(d.ALR.Max(Function(x) x.ALR_D) * 100 * 1.2, 40) / 5) * 5
+            a.AxisY.Maximum = EjeALR(d, 1.2)
             a.AxisY.Interval = 10
-            LineaRef(a.AxisY, MurosFichaService.ALR_MODERADO * 100, ColModerado, "20 %")
-            LineaRef(a.AxisY, MurosFichaService.ALR_LIMITE * 100, ColLimite, "35 %")
+            LineaRef(a.AxisY, d.LimALR.Moderado * 100, ColModerado, InformeEstadoMurosRedaccion.PctCorto(d.LimALR.Moderado))
+            LineaRef(a.AxisY, d.LimALR.Limite * 100, ColLimite, InformeEstadoMurosRedaccion.PctCorto(d.LimALR.Limite))
             Return Png(c)
         End Using
     End Function
@@ -597,7 +603,7 @@ Public NotInheritable Class InformeEstadoMurosGraficos
         Dim porDir = {eDireccion.X, eDireccion.Y}.Select(Function(dr) d.Muros.Where(Function(m) m.Direccion = dr AndAlso m.PorcV > 0).
                                                      OrderByDescending(Function(m) m.PorcV).ToList()).ToList()
         If porDir.All(Function(l) l.Count = 0) Then Return Nothing
-        Using c = NuevoChart(ANCHO_PAGINA_CM, 9)
+        Using c = NuevoChart(ANCHO_PAGINA_CM, 9.8)
             c.ChartAreas.Clear()
             For k = 0 To 1
                 Dim lista = porDir(k)
@@ -605,7 +611,7 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                 Dim colDir = If(dirr = eDireccion.X, ColX, ColY)
                 Dim a As New ChartArea("A" & k)
                 EstilarArea(a)
-                a.Position = New ElementPosition(k * 50, 7, 50, 85)
+                a.Position = New ElementPosition(k * 50, 7, 50, 77)
                 a.AxisX.MajorGrid.Enabled = False
                 a.AxisX.Minimum = 0.5 : a.AxisX.Maximum = Math.Max(1, lista.Count) + 0.5
                 a.AxisX.LabelStyle.Font = FC(5.5F)
@@ -630,7 +636,10 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                 Dim sa As New Series("Acum" & k) With {.ChartType = SeriesChartType.Line, .ChartArea = a.Name, .YAxisType = AxisType.Secondary,
                                                        .Color = ColTexto, .BorderWidth = Trazo(1.4F), .IsVisibleInLegend = False}
                 Dim acum As Double = 0
-                Dim rotular = Function(i As Integer) lista(i).Protagonico OrElse (i > 0 AndAlso lista(i - 1).Protagonico) OrElse lista.Count <= 30
+                Dim rotular = Function(i As Integer) lista(i).Protagonico OrElse lista(i).AjusteManual <> 0 OrElse (i > 0 AndAlso lista(i - 1).Protagonico) OrElse lista.Count <= 30
+                ' Con muchos muros los nombres no caben (2.3 mm cada uno): uno de cada cadaK; los ajustados a mano, siempre.
+                Dim cadaK = Math.Max(1, CInt(Math.Ceiling(2.3 * lista.Count / 62.0)))
+                Dim ultimoRotulo = -cadaK
                 sa.Points.AddXY(0.5, 0)
                 For i = 0 To lista.Count - 1
                     Dim m = lista(i)
@@ -638,15 +647,25 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                     pt.Color = If(m.Protagonico, colDir, ColDemas)
                     acum += m.PorcV * 100
                     sa.Points.AddXY(i + 1, acum)
-                    If rotular(i) Then a.AxisX.CustomLabels.Add(New CustomLabel(i + 0.5, i + 1.5, m.Label, 0, LabelMarkStyle.None))
+                    Dim cabe = i - ultimoRotulo >= cadaK AndAlso
+                               Not lista.Skip(i + 1).Take(cadaK - 1).Any(Function(x) x.AjusteManual <> 0)
+                    If m.AjusteManual <> 0 OrElse (rotular(i) AndAlso cabe) Then ultimoRotulo = i
+                    If ultimoRotulo = i Then a.AxisX.CustomLabels.Add(New CustomLabel(i + 0.5, i + 1.5, m.Label & If(m.AjusteManual > 0, " (+)", If(m.AjusteManual < 0, " (–)", "")), 0, LabelMarkStyle.None))
                 Next
                 c.Series.Add(sb) : c.Series.Add(sa)
-                If nProt > 0 AndAlso nProt < lista.Count Then
+                ' Umbrales del criterio sobre el eje del acumulado: como series, para que queden encima de las barras.
+                For Each u In {Tuple.Create("Min" & k, d.Criterio.Minimo, ColModerado), Tuple.Create("Tope" & k, d.Criterio.Maximo, ColLimite)}
+                    Dim su As New Series(u.Item1) With {.ChartType = SeriesChartType.Line, .ChartArea = a.Name, .YAxisType = AxisType.Secondary,
+                                                        .Color = u.Item3, .BorderWidth = Trazo(1.2F), .BorderDashStyle = ChartDashStyle.Dash, .IsVisibleInLegend = False}
+                    su.Points.AddXY(0.5, u.Item2 * 100) : su.Points.AddXY(lista.Count + 0.5, u.Item2 * 100)
+                    c.Series.Add(su)
+                Next
+                ' Con ajustes a mano los protagónicos pueden no ser los primeros: ahí no hay un corte que marcar.
+                Dim contiguos = lista.Take(nProt).All(Function(m) m.Protagonico)
+                If nProt > 0 AndAlso nProt < lista.Count AndAlso contiguos Then
                     a.AxisX.StripLines.Add(New StripLine With {
-                        .IntervalOffset = nProt + 0.5, .StripWidth = 0, .BorderColor = ColLimite, .BorderWidth = Trazo(1.2F),
-                        .BorderDashStyle = ChartDashStyle.Dash, .Text = $"corte · {InformeEstadoMurosRedaccion.N(acumProt, 0)} %",
-                        .ForeColor = ColLimite, .Font = FC(6.5F, FontStyle.Bold),
-                        .TextOrientation = TextOrientation.Rotated270, .TextAlignment = StringAlignment.Far})
+                        .IntervalOffset = nProt + 0.5, .StripWidth = 0, .BorderColor = ColTexto, .BorderWidth = Trazo(1.2F),
+                        .BorderDashStyle = ChartDashStyle.Dot})
                 End If
             Next
             c.Legends(0).CustomItems.Add(New LegendItem("Protagónico X", ColX, ""))
@@ -654,6 +673,15 @@ Public NotInheritable Class InformeEstadoMurosGraficos
             c.Legends(0).CustomItems.Add(New LegendItem("Demás muros", ColDemas, ""))
             Dim li As New LegendItem With {.Name = "%Vb acumulado", .ImageStyle = LegendImageStyle.Line, .Color = ColTexto, .BorderWidth = Trazo(1.4F)}
             c.Legends(0).CustomItems.Add(li)
+            For Each u In {Tuple.Create("Mínimo " & InformeEstadoMurosRedaccion.PctCorto(d.Criterio.Minimo), ColModerado),
+                           Tuple.Create("Tope " & InformeEstadoMurosRedaccion.PctCorto(d.Criterio.Maximo), ColLimite)}
+                c.Legends(0).CustomItems.Add(New LegendItem With {.Name = u.Item1, .ImageStyle = LegendImageStyle.Line, .Color = u.Item2,
+                                                                  .BorderWidth = Trazo(1.2F), .BorderDashStyle = ChartDashStyle.Dash})
+            Next
+            If d.Muros.Any(Function(m) m.AjusteManual <> 0) Then
+                c.Titles.Add(New Title("(+) incluido   (–) retirado por criterio del ingeniero", Docking.Bottom) With {
+                             .Font = FC(6.5F, FontStyle.Italic), .ForeColor = ColTexto})
+            End If
             Return Png(c)
         End Using
     End Function
@@ -910,10 +938,78 @@ Public NotInheritable Class InformeEstadoMurosGraficos
     ' ═════════════════════════════════════════════════════════════════════════
     '  FACTOR DE FORMA
     ' ═════════════════════════════════════════════════════════════════════════
-    ''' <summary>Huella de los muros con su rectángulo envolvente y las cotas BL y BT.</summary>
+    ''' <summary>
+    ''' Huella de los muros con su envolvente y las cotas BL y BT y, si hay tabla de ETABS, debajo la
+    ''' relación Δmáx/Δprom por piso con los límites 1.2 y 1.4 (torsión).
+    ''' </summary>
     Public Shared Function FactorForma(d As DatosInformeEstado) As Byte()
+        Dim planta = HuellaEnPlanta(d)
+        Dim tor = TorsionPorPiso(d)
+        If planta Is Nothing OrElse tor Is Nothing Then Return If(planta, tor)
+        Using msA As New MemoryStream(planta), msB As New MemoryStream(tor), imA As New Bitmap(msA), imB As New Bitmap(msB)
+            Using bmp As New Bitmap(Math.Max(imA.Width, imB.Width), imA.Height + imB.Height)
+                bmp.SetResolution(DPI, DPI)
+                Using g = Graphics.FromImage(bmp)
+                    g.Clear(Color.White)
+                    g.DrawImage(imA, New Rectangle(0, 0, imA.Width, imA.Height), 0, 0, imA.Width, imA.Height, GraphicsUnit.Pixel)
+                    g.DrawImage(imB, New Rectangle(0, imA.Height, imB.Width, imB.Height), 0, 0, imB.Width, imB.Height, GraphicsUnit.Pixel)
+                End Using
+                Return PngDe(bmp)
+            End Using
+        End Using
+    End Function
+
+    ''' <summary>Δmáx/Δprom por piso (mayor entre los casos de sismo de la dirección). Nothing sin datos.</summary>
+    Private Shared Function TorsionPorPiso(d As DatosInformeEstado) As Byte()
+        If d.TorsionX.Count = 0 AndAlso d.TorsionY.Count = 0 Then Return Nothing
+        Using c = NuevoChart(ANCHO_CELDA_CM, 5.2)
+            Dim a = c.ChartAreas(0)
+            Dim pisos = d.TorsionX.Concat(d.TorsionY).GroupBy(Function(p) p.Piso, StringComparer.OrdinalIgnoreCase).
+                          Select(Function(gr) gr.First()).OrderBy(Function(p) p.Z).ToList()
+            Dim maxV = Math.Max(MurosTorsionService.LIMITE_EXTREMA, d.TorsionX.Concat(d.TorsionY).Max(Function(p) p.Relacion))
+            a.AxisX.Minimum = 1
+            a.AxisX.Interval = If(maxV > 2.5, 0.5, 0.1)
+            a.AxisX.Maximum = Math.Ceiling(Math.Round((maxV + 0.05) / a.AxisX.Interval, 6)) * a.AxisX.Interval
+            a.AxisX.LabelStyle.Format = "0.0"
+            a.AxisX.Title = "Deriva máxima / deriva promedio"
+            a.AxisY.Minimum = 0.5 : a.AxisY.Maximum = pisos.Count + 0.5
+            a.AxisY.MajorGrid.Enabled = False
+            a.AxisY.MajorTickMark.Enabled = False
+            a.AxisY.Title = "Piso"
+            Dim k = Math.Max(1, CInt(Math.Ceiling(pisos.Count / 9.0)))
+            For i = pisos.Count - 1 To 0 Step -1
+                If (pisos.Count - 1 - i) Mod k <> 0 Then Continue For
+                a.AxisY.CustomLabels.Add(New CustomLabel(i + 1 - k / 2.0, i + 1 + k / 2.0, pisos(i).Piso, 0, LabelMarkStyle.None))
+            Next
+            For Each par In {Tuple.Create("X", d.TorsionX, ColX), Tuple.Create("Y", d.TorsionY, ColY)}
+                If par.Item2.Count = 0 Then Continue For
+                Dim s As New Series($"{par.Item1}: máx. {InformeEstadoMurosRedaccion.N(par.Item2.Max(Function(p) p.Relacion))}") With {
+                    .ChartType = SeriesChartType.Line, .Color = par.Item3, .BorderWidth = Trazo(1.6F),
+                    .MarkerStyle = MarkerStyle.Circle, .MarkerSize = Trazo(3.5F)}
+                For Each p In par.Item2.OrderBy(Function(x) x.Z)
+                    Dim nombre = p.Piso
+                    s.Points.AddXY(Math.Max(1, p.Relacion), pisos.FindIndex(Function(x) x.Piso.Equals(nombre, StringComparison.OrdinalIgnoreCase)) + 1)
+                Next
+                c.Series.Add(s)
+            Next
+            For Each lim In {Tuple.Create(MurosTorsionService.LIMITE_IRREGULAR, "irregular (1,2)", ColModerado),
+                             Tuple.Create(MurosTorsionService.LIMITE_EXTREMA, "extrema (1,4)", ColLimite)}
+                Dim s As New Series(lim.Item2) With {.ChartType = SeriesChartType.Line, .Color = lim.Item3,
+                                                     .BorderWidth = Trazo(1.2F), .BorderDashStyle = ChartDashStyle.Dash}
+                s.Points.AddXY(lim.Item1, a.AxisY.Minimum) : s.Points.AddXY(lim.Item1, a.AxisY.Maximum)
+                c.Series.Add(s)
+            Next
+            c.Titles.Add(New Title("Torsión por piso (sismo en cada dirección)", Docking.Top) With {.Font = FC(7.5F, titulo:=True), .ForeColor = ColTexto})
+            Return Png(c)
+        End Using
+    End Function
+
+    Private Shared Function HuellaEnPlanta(d As DatosInformeEstado) As Byte()
         If d.Huella.Count = 0 OrElse d.LargoX <= 0 OrElse d.LargoY <= 0 Then Return Nothing
-        Const ANCHO_CM As Double = ANCHO_CELDA_CM, ALTO_CM As Double = 7.0
+        ' Alto a la medida de la planta (una muy alargada dejaba media figura en blanco); con torsión debajo, tope 5.6 cm.
+        Const ANCHO_CM As Double = ANCHO_CELDA_CM
+        Dim tope = If(d.TorsionX.Count + d.TorsionY.Count > 0, 5.6, 7.0)
+        Dim ALTO_CM = Math.Max(4.2, Math.Min(tope, 2.4 + (ANCHO_CM - 1.4) * d.LargoY / d.LargoX))
         Using bmp = Lienzo(ANCHO_CM, ALTO_CM), g = Grafico(bmp)
             Dim izq = Mm(10), der = Mm(4), sup = Mm(9), inf = Mm(15)
             Dim x0 = d.Huella.Min(Function(r) r.Left), y0 = d.Huella.Min(Function(r) r.Top)
@@ -940,8 +1036,10 @@ Public NotInheritable Class InformeEstadoMurosGraficos
             Dim xEsL = d.LargoX >= d.LargoY
             Cota(g, rx1, ry2 + Mm(4), rx2, ry2 + Mm(4), $"{If(xEsL, "BL", "BT")} = {InformeEstadoMurosRedaccion.N(d.LargoX, 1)} m", False)
             Cota(g, rx1 - Mm(4), ry1, rx1 - Mm(4), ry2, $"{If(xEsL, "BT", "BL")} = {InformeEstadoMurosRedaccion.N(d.LargoY, 1)} m", True)
-            Using ft = FG(9, FontStyle.Bold, titulo:=True), br As New SolidBrush(ColTexto)
-                Dim tit = $"BL/BT = {InformeEstadoMurosRedaccion.N(d.FactorForma)}"
+            Dim muyAlargada = InformeEstadoMurosRedaccion.EsMuyAlargada(d)
+            Using ft = FG(9, FontStyle.Bold, titulo:=True), br As New SolidBrush(If(muyAlargada, ColLimite, ColTexto))
+                Dim tit = $"BL/BT = {InformeEstadoMurosRedaccion.N(d.FactorForma)}" &
+                          If(muyAlargada, $"  ≥ {InformeEstadoMurosRedaccion.N(InformeEstadoMurosRedaccion.FACTOR_FORMA_ADVERTENCIA, 1)} — planta muy alargada", "")
                 Dim sz = g.MeasureString(tit, ft)
                 g.DrawString(tit, ft, br, bmp.Width / 2.0F - sz.Width / 2, Mm(1.5))
             End Using

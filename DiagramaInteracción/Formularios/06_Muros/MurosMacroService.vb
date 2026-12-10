@@ -123,28 +123,97 @@ Public Module MurosMacroService
         Return parte / total
     End Function
 
+    ' ── Muros protagónicos ───────────────────────────────────────────────
+    ' Regla (acordada con el ingeniero el 2026-12-10): de mayor a menor %Vb, se agregan muros hasta
+    ' acumular al menos el MÍNIMO; desde ahí se sigue mientras no haya un SALTO (%Vb del muro ≤ salto
+    ' × el del anterior) y se para al llegar al TOPE. Los tres valores son por proyecto y el ingeniero
+    ' puede incluir o sacar muros a mano: no es una regla de norma.
+    ' Antes: los dos primeros siempre y luego solo el salto del 75 %, sin mínimo ni tope.
+    Public Const PROT_MINIMO_DEF As Single = 0.4F
+    Public Const PROT_MAXIMO_DEF As Single = 0.8F
+    Public Const PROT_SALTO_DEF As Single = 0.75F
+
+    Public Enum eCorteProtagonicos
+        SinDato      ' sin %Vb sísmico en la dirección
+        Salto        ' el siguiente muro toma bastante menos que el anterior
+        Tope         ' se llegó al %Vb acumulado máximo
+        Todos        ' se acabaron los muros
+    End Enum
+
+    Public Class CriterioProtagonicos
+        Public Property Minimo As Double = CDbl(CDec(PROT_MINIMO_DEF))
+        Public Property Maximo As Double = CDbl(CDec(PROT_MAXIMO_DEF))
+        Public Property Salto As Double = CDbl(CDec(PROT_SALTO_DEF))
+
+        Public Shared Function De(cm As cMuros) As CriterioProtagonicos
+            If cm Is Nothing Then Return New CriterioProtagonicos()
+            cm.AsegurarCondicionesProyecto()
+            ' Por Decimal: 0.4F → 0.4 exacto, no 0.4000000059.
+            Return New CriterioProtagonicos With {.Minimo = CDbl(CDec(cm.Opt_Prot_Minimo)),
+                                                  .Maximo = CDbl(CDec(cm.Opt_Prot_Maximo)),
+                                                  .Salto = CDbl(CDec(cm.Opt_Prot_Salto))}
+        End Function
+    End Class
+
     ''' <summary>
-    ''' Clasifica protagónicos / complemento en una dirección. La lista viene
-    ''' ordenada de mayor a menor %Vbasal. Los dos primeros son protagónicos;
-    ''' desde el tercero sigue siéndolo mientras su % sea &gt; 75 % del anterior,
-    ''' y desde el primer corte todos son complemento (regla de siempre, ahora
-    ''' sin reventar con menos de dos muros ni con porcentajes en 0).
+    ''' Cuántos de los primeros muros (porc ordenado de mayor a menor, fracciones) son protagónicos
+    ''' por la regla automática. Los muros sin cortante nunca entran.
     ''' </summary>
-    Public Sub ClasificarProtagonicos(ordenados As IList(Of Muro))
+    Public Function NumeroProtagonicos(porc As IList(Of Double), crit As CriterioProtagonicos,
+                                       Optional ByRef corte As eCorteProtagonicos = eCorteProtagonicos.SinDato) As Integer
+        corte = eCorteProtagonicos.SinDato
+        If porc Is Nothing OrElse porc.Count = 0 OrElse Not porc(0) > 0 Then Return 0
+        Const TOL As Double = 0.000001      ' los %Vb son Single: 0.1F + 0.3F no da 0.4 exacto
+        Dim tope = Math.Max(crit.Maximo, crit.Minimo)
+        Dim acum = porc(0)
+        For i = 1 To porc.Count - 1
+            If acum >= tope - TOL Then
+                corte = eCorteProtagonicos.Tope
+                Return i
+            End If
+            If Not porc(i) > 0 Then Exit For
+            If acum >= crit.Minimo - TOL AndAlso porc(i) / porc(i - 1) <= crit.Salto + TOL Then
+                corte = eCorteProtagonicos.Salto
+                Return i
+            End If
+            acum += porc(i)
+        Next
+        corte = eCorteProtagonicos.Todos
+        Return porc.Where(Function(p) p > 0).Count()
+    End Function
+
+    ''' <summary>
+    ''' Clasifica los muros de una dirección (lista de mayor a menor %Vbasal): regla automática y
+    ''' encima los ajustes del ingeniero (por Muro.Name).
+    ''' </summary>
+    Public Sub ClasificarProtagonicos(ordenados As IList(Of Muro), Optional crit As CriterioProtagonicos = Nothing,
+                                      Optional incluidos As ICollection(Of String) = Nothing,
+                                      Optional excluidos As ICollection(Of String) = Nothing)
         If ordenados Is Nothing Then Return
-        Dim corte As Boolean = False
+        Dim nAuto = NumeroProtagonicos(ordenados.Select(Function(m) CDbl(m.Porc_Vs)).ToList(), If(crit, New CriterioProtagonicos()))
         For i = 0 To ordenados.Count - 1
-            If i < 2 Then
-                ordenados(i).TipoMuro = eTipoMuro.Protagonico
-                Continue For
-            End If
-            Dim previo = ordenados(i - 1).Porc_Vs
-            If Not corte AndAlso previo > 0 AndAlso ordenados(i).Porc_Vs / previo > 0.75F Then
-                ordenados(i).TipoMuro = eTipoMuro.Protagonico
-            Else
-                ordenados(i).TipoMuro = eTipoMuro.Complemento
-                corte = True
-            End If
+            Dim prot = i < nAuto
+            If incluidos IsNot Nothing AndAlso incluidos.Contains(ordenados(i).Name) Then prot = True
+            If excluidos IsNot Nothing AndAlso excluidos.Contains(ordenados(i).Name) Then prot = False
+            ordenados(i).TipoMuro = If(prot, eTipoMuro.Protagonico, eTipoMuro.Complemento)
+        Next
+    End Sub
+
+    ''' <summary>Muros de la dirección, de mayor a menor %Vb sísmico (el orden de la regla).</summary>
+    Public Function OrdenadosPorVb(muros As IEnumerable(Of Muro), dirr As eDireccion) As List(Of Muro)
+        If muros Is Nothing Then Return New List(Of Muro)()
+        Return muros.Where(Function(m) m IsNot Nothing AndAlso m.Direccion = dirr).OrderByDescending(Function(m) m.Porc_Vs).ToList()
+    End Function
+
+    ''' <summary>
+    ''' ÚNICA ruta para clasificar el proyecto: criterio y ajustes guardados en cMuros. La llaman los
+    ''' macroparámetros, el selector y el reporte (que así corrige los .esm clasificados con la regla vieja).
+    ''' </summary>
+    Public Sub ActualizarProtagonicos(cm As cMuros)
+        If cm Is Nothing OrElse cm.Lista_Muros Is Nothing Then Return
+        Dim crit = CriterioProtagonicos.De(cm)
+        For Each dirr In {eDireccion.X, eDireccion.Y}
+            ClasificarProtagonicos(OrdenadosPorVb(cm.Lista_Muros, dirr), crit, cm.Prot_Incluidos, cm.Prot_Excluidos)
         Next
     End Sub
 
