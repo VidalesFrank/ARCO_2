@@ -352,6 +352,17 @@ los objetos en memoria.
 - **Reglas de sobrescritura**: `match_quality = ambiguo` nunca escribe;
   `#9`/`#11` en columna se reportan como no importables y el resto sí se
   aplica; `Ref_Modificado = True` se respeta salvo override explícito.
+- **Columnas: cotas y tramos sin dato** (2026-12-10). `Emparejar` hace tres pasadas:
+  (1) `Story|Label`; (2) por **cotas**, cada extremo (Bottom/Top) por separado contra
+  `tramo_plano` (el empalme del plano no coincide con los niveles de ETABS); (3)
+  `CompletarConVecinos`: barras no leídas = tramo de **arriba** (si no hay, abajo); estribos y
+  ramas = tramo de **abajo** (si no hay, arriba). Un tramo que el plano no trae solo se completa
+  si queda entre dos con dato; no se extrapola. Las cotas salen de `modelo_origen.pisos`:
+  `Tramo_Columna.Coordenadas` **no lo llena ningún flujo** (solo las pruebas).
+- **Lo omitido se ve**: la vista previa de columnas lista también lo que excluyen los filtros
+  (`MotivoExclusion`), y al aplicar se reportan los tramos que siguen sin barras.
+- **El armado de un extremo de columna es una unidad**: se llena si está vacío o se reemplaza
+  completo; no se mezclan calibres viejos y nuevos. (En vigas `FusionarBarras` sigue por calibre.)
 - **Trazabilidad por elemento** (campos nuevos `<OptionalField>`): en `cFrame`
   `Ref_Modificado`, `NombrePlano_Rotulo`, `MatchQuality`, `Confianza`; en
   `Columna` `NombrePlano_Columna`, `MatchQuality`, `Confianza`. En `cFrame`

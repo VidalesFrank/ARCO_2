@@ -439,6 +439,169 @@ Public Class RefuerzoImportTests
     End Sub
 
     ' ─────────────────────────────────────────────────────────────────────
+    '  Cotas desde el JSON y completar con el tramo vecino (caso I2, San Fernando)
+    ' ─────────────────────────────────────────────────────────────────────
+
+    Private Shared Function Extremo(inf As Double, sup As Double, ParamArray barras() As Object) As RefuerzoExtremoColumnaDTO
+        Dim d As Dictionary(Of String, Integer) = Nothing
+        If barras.Length > 0 Then
+            d = New Dictionary(Of String, Integer)
+            For i = 0 To barras.Length - 1 Step 2
+                d(CStr(barras(i))) = CInt(barras(i + 1))
+            Next
+        End If
+        Return New RefuerzoExtremoColumnaDTO With {.Barras = d, .Confianza = "alta",
+            .TramoPlano = New RefuerzoTramoPlanoColumnaDTO With {.NivelInfM = inf, .NivelSupM = sup}}
+    End Function
+
+    Private Shared Function Estribos(largo As Integer, corto As Integer) As RefuerzoEstribosColumnaDTO
+        Return New RefuerzoEstribosColumnaDTO With {.Barra = "#3", .RamasLargo = largo, .RamasCorto = corto, .SepZonaConfinadaM = 0.09}
+    End Function
+
+    Private Shared Function DtoSanFernando(ParamArray columnas() As RefuerzoColumnaDTO) As RefuerzoImportRootDTO
+        Dim niveles = New Dictionary(Of String, Double) From {{"Base_(N-4.00)", -4.0}, {"P00_(N-0.30)", -0.3}, {"P01_(N+0.00)", 0.0},
+                                                             {"P02_(N+4.30)", 4.3}, {"P03_(N+8.30)", 8.3}}
+        Return New RefuerzoImportRootDTO With {.Esquema = "arco-refuerzo/1.0", .Vigas = New List(Of RefuerzoVigaDTO),
+            .Columnas = columnas.ToList(),
+            .ModeloOrigen = New RefuerzoModeloOrigenDTO With {
+                .Pisos = niveles.Select(Function(kv) New RefuerzoPisoDTO With {.Story = kv.Key, .NivelM = kv.Value}).ToList()}}
+    End Function
+
+    ''' <summary>Como queda un proyecto real importado de ETABS: sin Coordenadas ni Joints.</summary>
+    Private Shared Function ProyectoI2(ParamArray pisos() As String) As Proyecto
+        Dim p As New Proyecto()
+        Dim col As New Columna With {.Name_Elemento = "C51", .Name_Label = "C51"}
+        For Each piso In pisos
+            col.Lista_Tramos_Columnas.Add(New Tramo_Columna With {.Name_Elemento = "C51", .Piso = piso, .B_Plano = 0.45, .H_Plano = 1.0})
+        Next
+        p.Elementos.Columnas.Lista_Columnas.Add(col)
+        Return p
+    End Function
+
+    Private Shared Function Tramo(p As Proyecto, piso As String) As Tramo_Columna
+        Return p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas.First(Function(t) t.Piso = piso)
+    End Function
+
+    Private Shared Sub VerificarBarras(r As Tramo_Columna.Refuerzo_Longitudinal, n6 As Integer, n8 As Integer, msg As String)
+        Assert.AreEqual(n6, r.Barras_6, msg & " #6")
+        Assert.AreEqual(n8, r.Barras_8, msg & " #8")
+    End Sub
+
+    Private Shared ReadOnly PisosI2 As String() = {"P02_(N+4.30)", "P01_(N+0.00)", "P00_(N-0.30)"}
+
+    <TestMethod>
+    Public Sub Columna_PorElevacion_UsaCotasDelJson_YRespetaElEmpalmeDelPlano()
+        ' El plano empalma en -1.90; P00 y P01 no vienen como Story en el JSON y el tramo
+        ' de ARCO NO trae Coordenadas (así es en todos los proyectos reales).
+        Dim dto = DtoSanFernando(
+            New RefuerzoColumnaDTO With {.Story = "SOTANO", .Label = "C51", .MatchQuality = "exacto", .Confianza = "alta",
+                .Bottom = Extremo(-4.0, -1.9, "#8", 16), .Top = Extremo(-1.9, 0.0, "#6", 12, "#8", 4), .Estribos = Estribos(3, 7)},
+            New RefuerzoColumnaDTO With {.Story = "P02_(N+4.30)", .Label = "C51", .MatchQuality = "exacto", .Confianza = "alta",
+                .Bottom = Extremo(0.0, 4.3, "#6", 10), .Top = Extremo(0.0, 4.3, "#6", 10), .Estribos = Estribos(3, 7)})
+        Dim p = ProyectoI2(PisosI2)
+        Dim res = RefuerzoImportService.Emparejar(dto, p)
+        Assert.AreEqual(2, res.Columnas.Where(Function(c) c.MatchTipo = "Elevacion").Count())
+        Assert.AreEqual(0, res.ColumnasEnARCOSinJSON.Count)
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        VerificarBarras(Tramo(p, "P00_(N-0.30)").Refuerzo_Col_Bottom, 0, 16, "P00 Bottom (plano -4.00 a -1.90)")
+        VerificarBarras(Tramo(p, "P00_(N-0.30)").Refuerzo_Col_Top, 12, 4, "P00 Top (plano -1.90 a 0.00)")
+        VerificarBarras(Tramo(p, "P01_(N+0.00)").Refuerzo_Col_Bottom, 12, 4, "P01 Bottom: no debe tomar el tramo que arranca en 0.00")
+        VerificarBarras(Tramo(p, "P01_(N+0.00)").Refuerzo_Col_Top, 12, 4, "P01 Top")
+        Assert.AreEqual(7, Tramo(p, "P01_(N+0.00)").Num_Ramas_Corto)
+    End Sub
+
+    <TestMethod>
+    Public Sub Columna_PorElevacion_MismoTramoDelPlanoRepetido_NoEsAmbiguo()
+        Dim dto = DtoSanFernando(
+            New RefuerzoColumnaDTO With {.Story = "X1", .Label = "C51", .MatchQuality = "dividido", .Confianza = "alta",
+                .Bottom = Extremo(-4.0, 0.0, "#8", 16), .Top = Extremo(-4.0, 0.0, "#8", 16)},
+            New RefuerzoColumnaDTO With {.Story = "X2", .Label = "C51", .MatchQuality = "dividido", .Confianza = "alta",
+                .Bottom = Extremo(-4.0, 0.0, "#8", 16), .Top = Extremo(-4.0, 0.0, "#8", 16)})
+        Dim res = RefuerzoImportService.Emparejar(dto, ProyectoI2("P01_(N+0.00)"))
+        Assert.AreEqual(AccionImport.Importar, res.Columnas.Single(Function(c) c.MatchTipo = "Elevacion").Accion)
+    End Sub
+
+    Private Shared Function DtoI2BarrasNoLeidas() As RefuerzoImportRootDTO
+        ' E-01_Refuerzo_ARCO.json antes del 2026-12-10: el tramo -1.90 a 0.00 vino sin barras.
+        Return DtoSanFernando(
+            New RefuerzoColumnaDTO With {.Story = "P00_(N-0.30)", .Label = "C51", .MatchQuality = "compuesto", .Confianza = "baja",
+                .Bottom = Extremo(-4.0, -1.9, "#8", 16), .Top = Extremo(-1.9, 0.0), .Estribos = Estribos(3, 7)},
+            New RefuerzoColumnaDTO With {.Story = "P01_(N+0.00)", .Label = "C51", .MatchQuality = "dividido", .Confianza = "baja",
+                .Bottom = Extremo(-1.9, 0.0), .Top = Extremo(-1.9, 0.0),
+                .Estribos = New RefuerzoEstribosColumnaDTO With {.Barra = "#3"}},
+            New RefuerzoColumnaDTO With {.Story = "P02_(N+4.30)", .Label = "C51", .MatchQuality = "exacto", .Confianza = "alta",
+                .Bottom = Extremo(0.0, 4.3, "#6", 12, "#8", 4), .Top = Extremo(0.0, 4.3, "#6", 12, "#8", 4), .Estribos = Estribos(5, 5)})
+    End Function
+
+    <TestMethod>
+    Public Sub Columna_BarrasNoLeidas_TomaLasDeArriba_YRamasDeAbajo()
+        Dim p = ProyectoI2(PisosI2)
+        Dim res = RefuerzoImportService.Emparejar(DtoI2BarrasNoLeidas(), p)
+        Dim st = RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones With {.IncluirConfianzaBaja = True})
+        VerificarBarras(Tramo(p, "P00_(N-0.30)").Refuerzo_Col_Bottom, 0, 16, "P00 Bottom leído: no se toca")
+        VerificarBarras(Tramo(p, "P00_(N-0.30)").Refuerzo_Col_Top, 12, 4, "P00 Top")
+        VerificarBarras(Tramo(p, "P01_(N+0.00)").Refuerzo_Col_Bottom, 12, 4, "P01 Bottom")
+        VerificarBarras(Tramo(p, "P01_(N+0.00)").Refuerzo_Col_Top, 12, 4, "P01 Top")
+        Assert.AreEqual(3, Tramo(p, "P01_(N+0.00)").Num_Ramas_Largo, "ramas del tramo de ABAJO (3/7), no del de arriba (5/5)")
+        Assert.AreEqual(2, st.TramosCompletados)
+        Assert.AreEqual(0, st.TramosSinBarras.Count)
+        StringAssert.Contains(res.Columnas.First(Function(c) c.Clave.StartsWith("P01")).OrigenCompletado, "P02_(N+4.30)")
+    End Sub
+
+    <TestMethod>
+    Public Sub Columna_CompletarDesactivado_DejaVacio_YLoReporta()
+        Dim p = ProyectoI2(PisosI2)
+        Dim res = RefuerzoImportService.Emparejar(DtoI2BarrasNoLeidas(), p)
+        Dim st = RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones With {.IncluirConfianzaBaja = True, .CompletarConVecino = False})
+        VerificarBarras(Tramo(p, "P01_(N+0.00)").Refuerzo_Col_Top, 0, 0, "P01 Top")
+        Assert.AreEqual(2, st.TramosSinBarras.Count, "P00 (Top) y P01 quedan sin barras y se reportan")
+    End Sub
+
+    <TestMethod>
+    Public Sub Columna_ConfianzaBaja_SeExcluyeConMotivoVisible()
+        Dim res = RefuerzoImportService.Emparejar(DtoI2BarrasNoLeidas(), ProyectoI2(PisosI2))
+        Dim p01 = res.Columnas.First(Function(c) c.Clave.StartsWith("P01"))
+        Assert.AreEqual("confianza baja", RefuerzoImportService.MotivoExclusion(p01, New RefuerzoImportOpciones()))
+        Assert.AreEqual("", RefuerzoImportService.MotivoExclusion(p01, New RefuerzoImportOpciones With {.IncluirConfianzaBaja = True}))
+    End Sub
+
+    <TestMethod>
+    Public Sub Columna_TramoFueraDelPlano_SoloSeCompletaSiQuedaEntreDosConDato()
+        Dim fila = Function(story As String, inf As Double, sup As Double)
+                       Return New RefuerzoColumnaDTO With {.Story = story, .Label = "C51", .MatchQuality = "exacto", .Confianza = "alta",
+                           .Bottom = Extremo(inf, sup, "#8", 16), .Top = Extremo(inf, sup, "#8", 16), .Estribos = Estribos(3, 7)}
+                   End Function
+        ' Hueco en P01, entre P00 y P02 → se completa.
+        Dim p = ProyectoI2(PisosI2)
+        Dim res = RefuerzoImportService.Emparejar(DtoSanFernando(fila("P00_(N-0.30)", -4.0, -0.3), fila("P02_(N+4.30)", 0.0, 4.3)), p)
+        Assert.AreEqual("Vecino", res.Columnas.Single(Function(c) c.Clave.StartsWith("P01")).MatchTipo)
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones())
+        VerificarBarras(Tramo(p, "P01_(N+0.00)").Refuerzo_Col_Bottom, 0, 16, "P01")
+        ' El plano arranca en P02 → no se extrapola hacia la cimentación; queda reportado.
+        Dim res2 = RefuerzoImportService.Emparejar(DtoSanFernando(fila("P02_(N+4.30)", 0.0, 4.3)), ProyectoI2(PisosI2))
+        Assert.AreEqual(2, res2.ColumnasEnARCOSinJSON.Count)
+    End Sub
+
+    <TestMethod>
+    Public Sub Columna_Sobrescribir_ReemplazaElArmadoCompleto_EnTodosLosPisos()
+        Dim p = ProyectoI2(PisosI2)
+        For Each t In p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas
+            t.Refuerzo_Col_Top.Barras_5 = 20 : t.Refuerzo_Col_Bottom.Barras_5 = 20
+        Next
+        Dim res = RefuerzoImportService.Emparejar(DtoI2BarrasNoLeidas(), p)
+        ' Solo vacíos: no mezcla calibres nuevos dentro de un armado que ya existe.
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones With {.IncluirConfianzaBaja = True})
+        VerificarBarras(Tramo(p, "P01_(N+0.00)").Refuerzo_Col_Top, 0, 0, "solo vacíos no mezcla")
+        ' Sobrescribir: reemplaza el armado y llega a todos los pisos, no solo al primero.
+        p.Elementos.Columnas.Lista_Columnas(0).Ref_Modificado = False
+        RefuerzoImportService.Aplicar(res, New RefuerzoImportOpciones With {.IncluirConfianzaBaja = True, .SobrescribirConValor = True})
+        For Each t In p.Elementos.Columnas.Lista_Columnas(0).Lista_Tramos_Columnas
+            VerificarBarras(t.Refuerzo_Col_Top, 12, 4, t.Piso)
+            Assert.AreEqual(0, t.Refuerzo_Col_Top.Barras_5, t.Piso & ": el armado viejo debe desaparecer")
+        Next
+    End Sub
+
+    ' ─────────────────────────────────────────────────────────────────────
     '  Serialización: campos nuevos en .esm
     ' ─────────────────────────────────────────────────────────────────────
 

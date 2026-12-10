@@ -96,7 +96,8 @@ Public NotInheritable Class RefuerzoImportExcelService
         Dim ws = wb.Worksheets.Add("Columnas")
         Dim encabezados = {"Story", "Label", "Match tipo", "Match", "Confianza", "Acción", "Ref_Modificado",
                            "B_Plano (ARCO)", "H_Plano (ARCO)", "Ramas largo (plano)", "Ramas corto (plano)",
-                           "Ramas giradas", "Barras no importables", "Banderas", "Notas", "Motivo"}
+                           "Ramas giradas", "Barras no importables", "Banderas", "Notas", "Motivo",
+                           "Barras Bottom (plano)", "Barras Top (plano)", "Completado con tramo vecino"}
         For i = 0 To encabezados.Length - 1
             ws.Cell(1, i + 1).Value = encabezados(i)
         Next
@@ -124,6 +125,9 @@ Public NotInheritable Class RefuerzoImportExcelService
             ws.Cell(fila, 14).Value = If(c.Dto?.Banderas Is Nothing, "", String.Join(", ", c.Dto.Banderas))
             ws.Cell(fila, 15).Value = If(c.Dto?.Notas Is Nothing, "", String.Join(" | ", c.Dto.Notas))
             ws.Cell(fila, 16).Value = If(c.Motivo, "")
+            ws.Cell(fila, 17).Value = RefuerzoImportService.TextoBarras(c.Dto?.Bottom?.Barras)
+            ws.Cell(fila, 18).Value = RefuerzoImportService.TextoBarras(c.Dto?.Top?.Barras)
+            ws.Cell(fila, 19).Value = If(c.OrigenCompletado, "")
             fila += 1
         Next
         ws.Columns().AdjustToContents()

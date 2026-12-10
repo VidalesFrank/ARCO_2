@@ -22,9 +22,9 @@ Public Class Form_02_ImportarRefuerzo
     Private _lblResumen As Label
     Private _chkPorCoord As CheckBox, _chkParcial As CheckBox, _chkBaja As CheckBox
     Private _rdoSoloVacios As RadioButton, _rdoSobrescribir As RadioButton
-    Private _chkRespetarRefMod As CheckBox, _chkImportarRamas As CheckBox
+    Private _chkRespetarRefMod As CheckBox, _chkImportarRamas As CheckBox, _chkCompletar As CheckBox
 
-    Public ReadOnly Property Opciones As RefuerzoImportOpciones
+    Public Property Opciones As RefuerzoImportOpciones
     Public Property Estadisticas As RefuerzoImportEstadisticas
 
     ' =========================================================================
@@ -84,13 +84,13 @@ Public Class Form_02_ImportarRefuerzo
     ' =========================================================================
     Private Sub BuildUI()
         Me.Text = "Cargar refuerzo de columnas (JSON) — vista previa"
-        Me.Size = New Size(1150, 640)
+        Me.Size = New Size(1280, 640)
         Me.MinimumSize = New Size(920, 500)
         Me.StartPosition = FormStartPosition.CenterParent
         Me.FormBorderStyle = FormBorderStyle.Sizable
         Me.Font = New Font("Segoe UI", 9)
 
-        Dim top As New Panel With {.Dock = DockStyle.Top, .Height = 90, .BackColor = Color.FromArgb(245, 245, 248),
+        Dim top As New Panel With {.Dock = DockStyle.Top, .Height = 112, .BackColor = Color.FromArgb(245, 245, 248),
                                     .Padding = New Padding(12, 10, 12, 4)}
         _lblResumen = New Label With {.Dock = DockStyle.Fill, .TextAlign = ContentAlignment.TopLeft,
                                        .Font = New Font("Segoe UI", 9)}
@@ -100,10 +100,15 @@ Public Class Form_02_ImportarRefuerzo
         _chkPorCoord = New CheckBox With {.Text = "Incluir ""por_coordenadas""", .AutoSize = True, .Location = New Point(0, 6)}
         _chkParcial = New CheckBox With {.Text = "Incluir ""parcial""", .AutoSize = True, .Location = New Point(220, 6)}
         _chkBaja = New CheckBox With {.Text = "Incluir confianza ""baja""", .AutoSize = True, .Location = New Point(380, 6)}
-        AddHandler _chkPorCoord.CheckedChanged, Sub(s, e) RefrescarGrilla()
-        AddHandler _chkParcial.CheckedChanged, Sub(s, e) RefrescarGrilla()
-        AddHandler _chkBaja.CheckedChanged, Sub(s, e) RefrescarGrilla()
-        filtros.Controls.AddRange({_chkPorCoord, _chkParcial, _chkBaja})
+        _chkCompletar = New CheckBox With {.Text = "Completar lo que el plano no trae con el tramo vecino", .Checked = True,
+                                            .AutoSize = True, .Location = New Point(580, 6)}
+        For Each chk In {_chkPorCoord, _chkParcial, _chkBaja, _chkCompletar}
+            AddHandler chk.CheckedChanged, Sub(s, e)
+                                               RefrescarResumen()
+                                               RefrescarGrilla()
+                                           End Sub
+        Next
+        filtros.Controls.AddRange({_chkPorCoord, _chkParcial, _chkBaja, _chkCompletar})
 
         _grid = New DataGridView With {.Dock = DockStyle.Fill, .ReadOnly = True,
                                         .SelectionMode = DataGridViewSelectionMode.FullRowSelect,
@@ -116,6 +121,8 @@ Public Class Form_02_ImportarRefuerzo
         _grid.Columns.Add("Match", "Match")
         _grid.Columns.Add("Conf", "Confianza")
         _grid.Columns.Add("BxH", "B×H (plano)")
+        _grid.Columns.Add("Bottom", "Barras Bottom")
+        _grid.Columns.Add("Top", "Barras Top")
         _grid.Columns.Add("RamasPlano", "Ramas largo/corto (plano)")
         _grid.Columns.Add("RamasARCO", "Mapeado (ARCO B≤H)")
         _grid.Columns.Add("Accion", "Acción")
@@ -173,14 +180,26 @@ Public Class Form_02_ImportarRefuerzo
         Dim conBarraNoImp = _resultado.Columnas.Where(Function(c) c.BarrasNoImportables).Count()
 
         Dim porStoryLabel = _resultado.Columnas.Where(Function(c) String.Equals(c.MatchTipo, "Story|Label", StringComparison.OrdinalIgnoreCase)).Count()
+        Dim porVecino = _resultado.Columnas.Where(Function(c) c.MatchTipo = "Vecino").Count()
         Dim porElev = _resultado.Columnas.Where(Function(c) String.Equals(c.MatchTipo, "Elevacion", StringComparison.OrdinalIgnoreCase)).Count()
 
         Dim sb As New Text.StringBuilder()
         sb.AppendLine($"Fuente: {Path.GetFileName(_rutaJson)}  ·  Estructura: {_resultado.Dto?.Estructura}  ·  ETABS: {Path.GetFileName(If(_resultado.Dto?.ModeloOrigen?.Etabs, ""))}")
-        sb.AppendLine($"Emparejadas: {empareja} de {total} (Story|Label: {porStoryLabel}, por elevación: {porElev})  ·  en ARCO sin JSON: {_resultado.ColumnasEnARCOSinJSON.Count}  ·  con barras no importables (#9/#11): {conBarraNoImp}")
+        sb.AppendLine($"Emparejadas: {empareja} de {total} (Story|Label: {porStoryLabel}, por elevación: {porElev}, por tramo vecino: {porVecino})  ·  en ARCO sin JSON: {_resultado.ColumnasEnARCOSinJSON.Count}  ·  con barras no importables (#9/#11): {conBarraNoImp}")
         sb.AppendLine("Match: " & String.Join(" · ", {"exacto", "dividido", "compuesto", "por_coordenadas", "parcial", "ambiguo"}.
                       Select(Function(k) $"{k} {ValorO(porMq, k)}")))
         sb.AppendLine($"Confianza: alta {ValorO(porConf, "alta")} · media {ValorO(porConf, "media")} · baja {ValorO(porConf, "baja")}")
+        ' Lo que tiene refuerzo pero queda por fuera con los filtros actuales no puede pasar desapercibido.
+        Dim op = LeerOpciones()
+        Dim fuera = _resultado.Columnas.Where(Function(c) c.Accion = AccionImport.Importar) _
+                                       .Select(Function(c) RefuerzoImportService.MotivoExclusion(c, op)) _
+                                       .Where(Function(mot) mot <> "").GroupBy(Function(mot) mot).ToList()
+        If fuera.Count > 0 Then
+            sb.AppendLine($"⚠ NO se importarán {fuera.Sum(Function(g) g.Count())} tramos: " &
+                          String.Join(" · ", fuera.Select(Function(g) $"{g.Key} {g.Count()}")) &
+                          ". Marque la casilla correspondiente para incluirlos.")
+        End If
+        _lblResumen.ForeColor = If(fuera.Count > 0, Color.FromArgb(160, 60, 0), Color.Black)
         _lblResumen.Text = sb.ToString()
     End Sub
 
@@ -193,24 +212,27 @@ Public Class Form_02_ImportarRefuerzo
     Private Sub RefrescarGrilla()
         If _grid Is Nothing OrElse _resultado Is Nothing Then Return
         _grid.Rows.Clear()
+        Dim op = LeerOpciones()
         For Each c In _resultado.Columnas
-            If Not PasaFiltros(c) Then Continue For
+            Dim excluido = If(c.Accion = AccionImport.Importar, RefuerzoImportService.MotivoExclusion(c, op), "")
             Dim idx = _grid.Rows.Add(New Object() {
                 c.Dto?.Story, c.Dto?.Label, If(c.MatchTipo, ""), c.Dto_MatchQuality, c.Dto_Confianza,
-                BxHTexto(c), RamasPlanoTexto(c), RamasARCOTexto(c),
-                c.Accion.ToString(), ComponerMotivo(c)
+                BxHTexto(c), RefuerzoImportService.TextoBarras(c.BarrasBottom(op)), RefuerzoImportService.TextoBarras(c.BarrasTop(op)),
+                RamasPlanoTexto(c), RamasARCOTexto(c, op),
+                If(excluido = "", c.Accion.ToString(), $"Omitir ({excluido})"), ComponerMotivo(c, op)
             })
-            TeñirFila(_grid.Rows(idx), c)
+            TeñirFila(_grid.Rows(idx), c, excluido <> "")
         Next
     End Sub
 
-    Private Function PasaFiltros(c As ColumnaMatchInfo) As Boolean
-        Dim mq = If(c.Dto_MatchQuality, "").ToLowerInvariant()
-        Dim conf = If(c.Dto_Confianza, "").ToLowerInvariant()
-        If mq = "por_coordenadas" AndAlso Not _chkPorCoord.Checked Then Return False
-        If mq = "parcial" AndAlso Not _chkParcial.Checked Then Return False
-        If conf = "baja" AndAlso Not _chkBaja.Checked Then Return False
-        Return True
+    Private Function LeerOpciones() As RefuerzoImportOpciones
+        Return New RefuerzoImportOpciones With {
+            .SobrescribirConValor = _rdoSobrescribir.Checked,
+            .SobrescribirRefModificado = _chkRespetarRefMod.Checked,
+            .IncluirPorCoordenadasYParcial = _chkPorCoord.Checked OrElse _chkParcial.Checked,
+            .IncluirConfianzaBaja = _chkBaja.Checked,
+            .ImportarRamasColumnas = _chkImportarRamas.Checked,
+            .CompletarConVecino = _chkCompletar.Checked}
     End Function
 
     Private Shared Function BxHTexto(c As ColumnaMatchInfo) As String
@@ -225,8 +247,8 @@ Public Class Form_02_ImportarRefuerzo
         Return $"{e.RamasLargo.Value} / {e.RamasCorto.Value}"
     End Function
 
-    Private Shared Function RamasARCOTexto(c As ColumnaMatchInfo) As String
-        Dim e = c.Dto?.Estribos
+    Private Shared Function RamasARCOTexto(c As ColumnaMatchInfo, op As RefuerzoImportOpciones) As String
+        Dim e = c.RamasEfectivas(op)
         If e Is Nothing OrElse Not e.RamasLargo.HasValue OrElse Not e.RamasCorto.HasValue Then Return ""
         If c.Tramo Is Nothing Then Return ""
         Dim largo = e.RamasLargo.Value, corto = e.RamasCorto.Value
@@ -237,9 +259,10 @@ Public Class Form_02_ImportarRefuerzo
         Return $"{largo} / {corto}"
     End Function
 
-    Private Shared Function ComponerMotivo(c As ColumnaMatchInfo) As String
+    Private Shared Function ComponerMotivo(c As ColumnaMatchInfo, op As RefuerzoImportOpciones) As String
         Dim partes As New List(Of String)
         If Not String.IsNullOrWhiteSpace(c.Motivo) Then partes.Add(c.Motivo)
+        If op.CompletarConVecino AndAlso Not String.IsNullOrEmpty(c.OrigenCompletado) Then partes.Add("COMPLETADO: " & c.OrigenCompletado)
         If c.Columna IsNot Nothing AndAlso c.Columna.Ref_Modificado Then partes.Add("ya editado en ARCO")
         If c.BarrasNoImportables Then partes.Add("barras #9/#11 no importables (se omiten; el resto se aplica)")
         If c.Dto?.Banderas IsNot Nothing AndAlso c.Dto.Banderas.Count > 0 Then partes.Add("banderas: " & String.Join(", ", c.Dto.Banderas))
@@ -247,15 +270,20 @@ Public Class Form_02_ImportarRefuerzo
         Return String.Join(" · ", partes)
     End Function
 
-    Private Shared Sub TeñirFila(fila As DataGridViewRow, c As ColumnaMatchInfo)
+    Private Shared Sub TeñirFila(fila As DataGridViewRow, c As ColumnaMatchInfo, excluido As Boolean)
+        If excluido Then
+            fila.DefaultCellStyle.BackColor = Color.FromArgb(245, 245, 245)
+            fila.DefaultCellStyle.ForeColor = Color.FromArgb(160, 60, 0)
+            Return
+        End If
         Select Case c.Accion
             Case AccionImport.Omitir : fila.DefaultCellStyle.BackColor = Color.FromArgb(245, 245, 245)
             Case AccionImport.Revisar : fila.DefaultCellStyle.BackColor = Color.FromArgb(255, 243, 205)
             Case AccionImport.Importar
                 Dim requirioGiro = c.Tramo IsNot Nothing AndAlso c.Tramo.B_Plano > c.Tramo.H_Plano
-                If String.Equals(c.MatchTipo, "Elevacion", StringComparison.OrdinalIgnoreCase) Then
-                    ' Cyan suave: rescate por elevación (segunda pasada). Resalta que el rótulo
-                    ' del plano cubre varios subniveles de ARCO; el ingeniero debe confirmar.
+                If c.MatchTipo = "Elevacion" OrElse Not String.IsNullOrEmpty(c.OrigenCompletado) Then
+                    ' Cyan suave: emparejado por cotas o completado con el tramo vecino.
+                    ' El dato no es lectura directa de ese piso; el ingeniero debe confirmar.
                     fila.DefaultCellStyle.BackColor = Color.FromArgb(220, 240, 245)
                 ElseIf c.BarrasNoImportables OrElse requirioGiro Then
                     fila.DefaultCellStyle.BackColor = Color.FromArgb(255, 249, 220) ' amarillo pálido
@@ -284,11 +312,7 @@ Public Class Form_02_ImportarRefuerzo
     End Sub
 
     Private Sub Aplicar_Click(sender As Object, e As EventArgs)
-        Opciones.SobrescribirConValor = _rdoSobrescribir.Checked
-        Opciones.SobrescribirRefModificado = _chkRespetarRefMod.Checked
-        Opciones.IncluirPorCoordenadasYParcial = _chkPorCoord.Checked OrElse _chkParcial.Checked
-        Opciones.IncluirConfianzaBaja = _chkBaja.Checked
-        Opciones.ImportarRamasColumnas = _chkImportarRamas.Checked
+        Opciones = LeerOpciones()
 
         ' Pasamos _proyecto para que el servicio corra derivados (as, cuantía,
         ' distribución de barras) y el cálculo completo (DI, cortante, confinamiento,
@@ -307,6 +331,16 @@ Public Class Form_02_ImportarRefuerzo
         resumen.AppendLine($"Columnas recalculadas (DI + cortante + ALR): {Estadisticas.ColumnasRecalculadas}")
         resumen.AppendLine($"Celdas sobrescritas: {Estadisticas.CeldasSobrescritas}")
         resumen.AppendLine($"Barras no importables (#9/#11): {Estadisticas.CeldasNoImportables}")
+        resumen.AppendLine($"Tramos completados con el tramo vecino: {Estadisticas.TramosCompletados}")
+        If Estadisticas.TramosSinBarras.Count > 0 Then
+            Const MAXIMO As Integer = 15
+            resumen.AppendLine()
+            resumen.AppendLine($"⚠ {Estadisticas.TramosSinBarras.Count} tramos siguen sin barras en Top o Bottom:")
+            For Each t In Estadisticas.TramosSinBarras.Take(MAXIMO)
+                resumen.AppendLine("   " & t)
+            Next
+            If Estadisticas.TramosSinBarras.Count > MAXIMO Then resumen.AppendLine($"   … y {Estadisticas.TramosSinBarras.Count - MAXIMO} más")
+        End If
         If Not String.IsNullOrEmpty(Estadisticas.AvisoRecalculo) Then
             resumen.AppendLine()
             resumen.AppendLine(Estadisticas.AvisoRecalculo)
