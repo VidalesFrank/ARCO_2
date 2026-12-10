@@ -1322,25 +1322,9 @@ Public Class Form_06_00_PagInfoMuros
                                                            Nothing)
 
         ' Mínimo prescriptivo NSR-10 C.21.9.6.2: LV ≥ max(Lw, Mu/(4·Vu))
-        ' Cotas defensivas:
-        '   • Si Vu < umbral (1% de V_max_sísmico o 1 kN), ignorar Mu/(4·Vu)
-        '     porque la combinación gobernante tiene cortante despreciable y la
-        '     fórmula pierde sentido físico. Se usa solo Lw.
-        '   • LvMin se topa con Hw (altura total del muro). Nunca puede exceder
-        '     la altura real; valores mayores son artefacto numérico.
+        ' (cotas de Vu despreciable y Hw en MuroCService.LvPorDemanda)
         If muros.Opt_Aplicar_LwMu4Vu Then
-            Dim secBase = secs(0)
-            Dim LwBase As Single = secBase.Lw_Planos
-            Dim Mu As Single = Math.Max(secBase.Mu_Gob_Top, secBase.Mu_Gob_Bot)
-            Dim Vu As Single = Math.Max(secBase.Vu_Gob_Top, secBase.Vu_Gob_Bot)
-
-            Dim umbralVu As Single = Math.Max(1.0F, 0.01F * muro.Vmax_S)
-            Dim LvMin As Single = LwBase
-            If Vu > umbralVu Then
-                LvMin = Math.Max(LvMin, Mu / (4.0F * Vu))
-            End If
-
-            If muro.Hw > 0 Then LvMin = Math.Min(LvMin, muro.Hw)
+            Dim LvMin As Single = MuroCService.LvPorDemanda(muro)
 
             Dim hayReqDef_I As Boolean = (muro.LV_EB_I_Req_Def > 0)
             Dim hayReqDef_D As Boolean = (muro.LV_EB_D_Req_Def > 0)

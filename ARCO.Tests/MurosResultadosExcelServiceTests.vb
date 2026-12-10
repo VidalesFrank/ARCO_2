@@ -77,4 +77,57 @@ Public Class MurosResultadosExcelServiceTests
         End Using
     End Sub
 
+    ' ── LV por demanda (Opt_LV_Reporte_Demanda) ──────────────────────────
+
+    Private Shared Function MuroLv(mu As Single, vu As Single) As Muro
+        Dim m = Proyecto()(0)
+        m.Hw = 30
+        m.Lista_Secciones(0).Mu_Gob_Bot = mu : m.Lista_Secciones(0).Vu_Gob_Bot = vu
+        Return m
+    End Function
+
+    <TestMethod>
+    Public Sub LvPorDemanda_MaximoEntreLwYMuSobre4Vu_ConCotas()
+        Assert.AreEqual(6.0F, MuroCService.LvPorDemanda(MuroLv(24000, 1000)), 0.001F, "Mu/4Vu")
+        Assert.AreEqual(4.0F, MuroCService.LvPorDemanda(MuroLv(8000, 1000)), 0.001F, "gobierna Lw")
+        Assert.AreEqual(4.0F, MuroCService.LvPorDemanda(MuroLv(24000, 0.5F)), 0.001F, "Vu despreciable → Lw")
+        Assert.AreEqual(30.0F, MuroCService.LvPorDemanda(MuroLv(240000, 1000)), 0.001F, "tope Hw")
+    End Sub
+
+    <TestMethod>
+    Public Sub Resumen_LvPorDemandaReemplazaLaSumaDePisos()
+        Dim m = MuroLv(24000, 1000)          ' Mu/4Vu = 6
+        m.LV_EB_I_Req_Def = 15 : m.LV_EB_I_Req_Esf = 20 : m.LV_EB_I_Col_Esp = 6
+        Using wb = MurosResultadosExcelService.ResumenPorMuro({m})
+            Assert.AreEqual(20.0, wb.Worksheet(1).Cell(3, 20).GetDouble(), 0.001, "por defecto, como siempre")
+            Assert.AreEqual("LV req (m)", wb.Worksheet(1).Cell(2, 20).GetString())
+            Assert.IsTrue(wb.Worksheet(1).Cell(5, 1).IsEmpty())
+        End Using
+        Using wb = MurosResultadosExcelService.ResumenPorMuro({m}, lvPorDemanda:=True)
+            Dim ws = wb.Worksheet(1)
+            Assert.AreEqual(6.0, ws.Cell(3, 20).GetDouble(), 0.001)
+            Assert.AreEqual(1.0, ws.Cell(3, 22).GetDouble(), 0.001, "LV col/req con el LV por demanda")
+            StringAssert.Contains(ws.Cell(2, 20).GetString(), "Mu/4Vu")
+            Assert.AreEqual(MurosResultadosExcelService.NOTA_LV_DEMANDA, ws.Cell(5, 1).GetString())
+        End Using
+        Assert.AreEqual(15.0F, m.LV_EB_I_Req_Def, "el reporte no modifica el muro")
+    End Sub
+
+    <TestMethod>
+    Public Sub LvPorDemanda_SinRequerirPorDeformacionesNoReporta()
+        Dim m = MuroLv(24000, 1000)
+        m.LV_EB_I_Req_Def = 0 : m.LV_EB_I_Req_Esf = 9
+        Assert.AreEqual(0.0F, MurosResultadosExcelService.LvRequerido(m, True, porDemanda:=True))
+        Assert.AreEqual(9.0F, MurosResultadosExcelService.LvRequerido(m, True, porDemanda:=False))
+    End Sub
+
+    <TestMethod>
+    Public Sub LvReportePorDemanda_SoloConMetodoPorDeformaciones()
+        Dim cm As New cMuros With {.Opt_Validado_Usuario = True, .Opt_LV_Reporte_Demanda = True,
+                                   .Opt_Metodo_EB = cMuros.eMetodoEB.Ambos}
+        Assert.IsFalse(cm.LvReportePorDemanda())
+        cm.Opt_Metodo_EB = cMuros.eMetodoEB.Deformaciones
+        Assert.IsTrue(cm.LvReportePorDemanda())
+    End Sub
+
 End Class

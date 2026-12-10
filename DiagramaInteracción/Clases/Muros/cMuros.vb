@@ -79,6 +79,9 @@ Public Class cMuros
     <OptionalField> Public Opt_Metodo_EB As eMetodoEB
     <OptionalField> Public Opt_Chequeo_C As eChequeoC
     <OptionalField> Public Opt_Aplicar_LwMu4Vu As Boolean
+    ''' <summary>Excel de resumen: LV requerido = máx(Lw, Mu/4Vu) en vez de la suma de pisos que requieren EB.
+    ''' Solo aplica con el método por deformaciones; leerla por LvReportePorDemanda.</summary>
+    <OptionalField> Public Opt_LV_Reporte_Demanda As Boolean
     <OptionalField> Public Opt_Descontinuar_015fc As Boolean
     <OptionalField> Public Opt_Factor_CLim As Single
     <OptionalField> Public Opt_Fuente_C_Chequeo As eFuenteC
@@ -127,9 +130,15 @@ Public Class cMuros
             Opt_Fuente_C_Chequeo = eFuenteC.ARCO
             Opt_DuX_YaAmplificado = False
             Opt_DuY_YaAmplificado = False
+            Opt_LV_Reporte_Demanda = False
             If Opt_fy_Diseno <= 0 Then Opt_fy_Diseno = 420.0F
         End If
     End Sub
+
+    ''' <summary>¿El Excel reporta el LV requerido por demanda (Mu/4Vu)? Exige método por deformaciones.</summary>
+    Public Function LvReportePorDemanda() As Boolean
+        Return Opt_LV_Reporte_Demanda AndAlso Opt_Metodo_EB = eMetodoEB.Deformaciones
+    End Function
 
     ' Combinaciones para c de los muros en la dirección dada. Sin validar, la
     ' propuesta automática; validadas, la lista del usuario. En ambos casos

@@ -127,6 +127,28 @@ Public Module MuroCService
         Return If(esIzquierdo, sec.Esf_I_Bot, sec.Esf_D_Bot)
     End Function
 
+    ' LV por demanda, NSR-10 C.21.9.6.2(b): máx(Lw, Mu/(4·Vu)) en la sección de base, con el
+    ' Mu y el Vu de la combinación que gobierna c. Única definición: la usan el mínimo
+    ' prescriptivo (AcumularLVEB) y el Excel de resumen con Opt_LV_Reporte_Demanda.
+    ' Cotas defensivas:
+    '   • Si Vu < umbral (1% de V_max_sísmico o 1 kN), ignorar Mu/(4·Vu)
+    '     porque la combinación gobernante tiene cortante despreciable y la
+    '     fórmula pierde sentido físico. Se usa solo Lw.
+    '   • Se topa con Hw (altura total del muro). Nunca puede exceder
+    '     la altura real; valores mayores son artefacto numérico.
+    Public Function LvPorDemanda(muro As Muro) As Single
+        Dim secBase = muro?.Lista_Secciones?.Where(Function(s) s IsNot Nothing).OrderBy(Function(s) s.Coor_Z_Bot).FirstOrDefault()
+        If secBase Is Nothing Then Return 0
+        Dim Mu As Single = Math.Max(secBase.Mu_Gob_Top, secBase.Mu_Gob_Bot)
+        Dim Vu As Single = Math.Max(secBase.Vu_Gob_Top, secBase.Vu_Gob_Bot)
+
+        Dim umbralVu As Single = Math.Max(1.0F, 0.01F * muro.Vmax_S)
+        Dim lv As Single = secBase.Lw_Planos
+        If Vu > umbralVu Then lv = Math.Max(lv, Mu / (4.0F * Vu))
+        If muro.Hw > 0 Then lv = Math.Min(lv, muro.Hw)
+        Return lv
+    End Function
+
     ' Detalle para la auditoría: TODAS las combinaciones de diseño (para ver σ
     ' de cada una), pero el c gobernante se elige solo entre las de sismo en la
     ' dirección del muro — el mismo que usa VerificarMuro.

@@ -499,7 +499,8 @@ Public Class Form_06_01_ResultadosMuros
     End Sub
 
     Private Sub ResultadosAExcelToolStripMenuItem1_Click(sender As Object, e As EventArgs) Handles ResultadosAExcelToolStripMenuItem1.Click
-        ExportarExcel("Resumen de resultados", Function(muros) MurosResultadosExcelService.ResumenPorMuro(muros))
+        ExportarExcel("Resumen de resultados",
+                      Function(muros) MurosResultadosExcelService.ResumenPorMuro(muros, proyecto.Elementos.Muros.LvReportePorDemanda()))
     End Sub
 
     ''' <summary>
