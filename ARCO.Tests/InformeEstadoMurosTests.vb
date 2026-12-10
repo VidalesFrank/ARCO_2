@@ -52,12 +52,10 @@ Public Class InformeEstadoMurosTests
         Dim pisos = MurosAlturaService.Pisos(g)
         Dim e = InformeEstadoMurosDatos.EspesoresDe(g, eDireccion.X, True, pisos)
         Assert.AreEqual(0.2, e.TwBase, 0.0001)
-        Assert.AreEqual(2, e.Reducciones.Count, "0.15 y 0.1500001 son el mismo espesor")
-        Assert.AreEqual(0.15, e.Reducciones(0).Key, 0.0001)
-        Assert.AreEqual("P3", e.Reducciones(0).Value, "primer piso (más bajo) con 0.15")
-        Assert.AreEqual("P4", e.Reducciones(1).Value)
-        Assert.AreEqual("los muros protagónicos en dirección X tienen 0,20 m en la base, con reducción a 0,15 m a partir del piso P3 y 0,10 m a partir del piso P4",
-                        InformeEstadoMurosRedaccion.DescribirGrupo(e))
+        Assert.AreEqual(2, e.Patrones.Count, "cada muro tiene su variación; 0.15 y 0.1500001 son el mismo espesor")
+        Dim texto = InformeEstadoMurosRedaccion.DescribirGrupo(e)
+        StringAssert.Contains(texto, "1 tiene 0,20 m en la base y 0,15 m desde el piso P3 y 0,10 m desde el piso P4")
+        StringAssert.Contains(texto, "1 tiene 0,20 m en la base y 0,15 m desde el piso P4")
     End Sub
 
     <TestMethod>
@@ -300,9 +298,9 @@ Public Class InformeEstadoMurosTests
                 End Using
                 nImagenes = z.Entries.Where(Function(e) e.FullName.StartsWith("media/")).Count()   ' imágenes nuevas de OpenXml; las de la plantilla están en word/media
             End Using
-            Dim texto = Regex.Replace(Regex.Replace(xml, "<w:br/>", vbLf), "<[^>]+>", "")
+            Dim texto = Regex.Replace(Regex.Replace(xml, "<w:br/>", vbLf), "<[^>]+>", "").Replace(ChrW(160), " "c)
             For Each t In {"Prueba", "0,35 %", "0,20 %", "0,60 % en Y (piso P4)", "MX2 (40 %)",
-                           "con reducción a 0,15 m a partir del piso P3", "Revisor Uno", "Parcial.",
+                           "0,20 m en la base y 0,15 m desde el piso P3", "Revisor Uno", "Parcial.",
                            "De acuerdo con el análisis preliminar"}
                 StringAssert.Contains(texto, t)
             Next
@@ -504,4 +502,155 @@ Public Class InformeEstadoMurosTests
         Assert.IsNotNull(png)
     End Sub
 
+    ' ── Límite de deriva del proyecto (2026-12-10) ───────────────────────────
+
+    <TestMethod>
+    Public Sub LimiteDeriva_AjustadoDecideYSeDiceEnElTexto()
+        Dim d = DatosBase()
+        d.DerivasX.Add(Deriva("P4", 12, 0.0115)) : d.DerivasY.Add(Deriva("P4", 12, 0.009))
+        Assert.AreEqual(VerificacionInforme.NoCumple, InformeEstadoMurosRedaccion.Derivas(d).Verificacion)
+        d.LimDeriva.Elastico = 0.0125
+        d.LimDeriva.Sustento = "análisis no lineal."
+        Dim s = InformeEstadoMurosRedaccion.Derivas(d)
+        Assert.AreEqual(VerificacionInforme.Cumple, s.Verificacion)
+        StringAssert.Contains(s.Texto, "inferior al límite de 1,25 % adoptado para el proyecto (el numeral A.6.4.1 de la NSR-10 fija 1,0 %)")
+        StringAssert.Contains(s.Texto, "Sustento del límite adoptado: análisis no lineal.")
+        Dim rec = String.Join("|", InformeEstadoMurosRedaccion.Recomendaciones(d))
+        StringAssert.Contains(rec, "cumplen el límite adoptado para el proyecto")
+    End Sub
+
+    <TestMethod>
+    Public Sub LimiteDeriva_FisuradoSigueAlElasticoSalvoQueSeFije()
+        Dim d = DatosBase()
+        d.DerivasX.Add(Deriva("P4", 12, 0.008)) : d.DerivasY.Add(Deriva("P4", 12, 0.008))
+        d.DerivasCrX.Add(Deriva("P4", 12, 0.016)) : d.DerivasCrY.Add(Deriva("P4", 12, 0.012))
+        Assert.AreEqual(0.01 / 0.7, d.LimDeriva.Fisurado, 0.0000001)
+        Assert.AreEqual(VerificacionInforme.NoCumple, InformeEstadoMurosRedaccion.Derivas(d).Verificacion)
+        d.LimDeriva.Elastico = 0.012     ' 1.2 / 0.7 = 1.71 % > 1.6 %
+        Assert.AreEqual(VerificacionInforme.Cumple, InformeEstadoMurosRedaccion.Derivas(d).Verificacion)
+        d.LimDeriva.FisuradoPropio = 0.015
+        Dim s = InformeEstadoMurosRedaccion.Derivas(d)
+        Assert.AreEqual(VerificacionInforme.NoCumple, s.Verificacion)
+        StringAssert.Contains(s.Texto, "1,60 % en X y 1,20 % en Y, por encima del límite de 1,5 % adoptado")
+    End Sub
+
+    <TestMethod>
+    Public Sub LimiteDeriva_SeGuardaEnElProyecto_YEsmViejoTomaLaNorma()
+        Dim cm As New cMuros With {.Opt_Deriva_Limite = 0, .Opt_Deriva_Sustento = Nothing}
+        Dim lim = MurosAlturaService.LimitesDeriva.De(cm)
+        Assert.AreEqual(0.01, lim.Elastico)
+        Assert.IsFalse(lim.ElasticoAjustado)
+        lim.Elastico = 0.012 : lim.FisuradoPropio = 0.0171      ' 1.71 % es 1.2/0.7 redondeado: sigue automático
+        lim.Guardar(cm)
+        Assert.AreEqual(0.0F, cm.Opt_Deriva_Limite_Fis)
+        lim.FisuradoPropio = 0.02 : lim.Guardar(cm)
+        Dim bf As New System.Runtime.Serialization.Formatters.Binary.BinaryFormatter()
+        Using ms As New System.IO.MemoryStream()
+            bf.Serialize(ms, cm) : ms.Position = 0
+            Dim copia = MurosAlturaService.LimitesDeriva.De(DirectCast(bf.Deserialize(ms), cMuros))
+            Assert.AreEqual(0.012, copia.Elastico) : Assert.AreEqual(0.02, copia.Fisurado)
+        End Using
+    End Sub
+
+
+    ' ── Perfiles de deriva del plugin y redacción (2026-12-10) ───────────────
+
+    <TestMethod>
+    Public Sub Espesores_MuroDelgadoDesdeLaBase_NoEsReduccion()
+        Dim g = New List(Of Muro) From {
+            MuroDe("M1", eDireccion.X, True, 0.1F, 0.2F, 0.5F, 0.25F, 0.25F, 0.25F, 0.25F),
+            MuroDe("M2", eDireccion.X, True, 0.1F, 0.2F, 0.4F, 0.25F, 0.25F, 0.25F, 0.25F),
+            MuroDe("M3", eDireccion.X, True, 0.1F, 0.2F, 0.3F, 0.2F, 0.2F, 0.2F, 0.2F)}
+        Dim e = InformeEstadoMurosDatos.EspesoresDe(g, eDireccion.X, True, MurosAlturaService.Pisos(g))
+        Assert.AreEqual("de los 3 muros protagónicos en X, 2 tienen 0,25 m en toda la altura; 1 tiene 0,20 m en toda la altura",
+                        InformeEstadoMurosRedaccion.DescribirGrupo(e))
+    End Sub
+
+    Private Shared Function Punto(piso As String, z As Double, razon As Double) As cPuntoDeriva
+        Return New cPuntoDeriva With {.Piso = piso, .Elevacion = z, .Razon = razon}
+    End Function
+
+    Private Shared Function ProyectoConPerfiles() As Proyecto
+        Dim p As New Proyecto()
+        p.Elementos.Muros = New cMuros With {.Lista_Muros = New List(Of Muro) From {
+            MuroDe("MX1", eDireccion.X, True, 0.1F, 0.2F, 0.5F, 0.2F, 0.2F, 0.2F, 0.2F)}}
+        Dim snap = Function(f As Double) New cPerfilDerivaSnapshot With {.Perfiles = New Dictionary(Of String, cPerfilDirXY) From {
+            {"Entrepiso", New cPerfilDirXY With {
+                .X = New List(Of cPuntoDeriva) From {Punto("P2", 6, 0.009 * f), Punto("P1", 3, 0.004 * f), Punto("P1", 3, 0.005 * f), Punto("P2", 6, 0.009 * f)},
+                .Y = New List(Of cPuntoDeriva) From {Punto("P1", 3, 0.003 * f)}}},
+            {"Tangente", New cPerfilDirXY With {
+                .X = New List(Of cPuntoDeriva) From {Punto("P1", 3, 0.002 * f)},
+                .Y = New List(Of cPuntoDeriva) From {Punto("P1", 3, 0.0025 * f)}}},
+            {"CentroMasa", New cPerfilDirXY With {.X = New List(Of cPuntoDeriva), .Y = New List(Of cPuntoDeriva)}}}}
+        p.ParametrosSismicos.PerfilDeriva_Elastico = snap(1)
+        p.ParametrosSismicos.PerfilDeriva_Fisurado = snap(1.5)
+        p.ParametrosSismicos.ModoDerivaPreferido = "Tangente"
+        Return p
+    End Function
+
+    <TestMethod>
+    Public Sub PerfilesDeriva_PorDefectoElPreferidoDelPlugin_YElElegidoManda()
+        Dim p = ProyectoConPerfiles()
+        CollectionAssert.AreEqual(New String() {"Tangente", "Entrepiso"}, PerfilesDeriva.Disponibles(p.ParametrosSismicos), "el modo sin datos no se ofrece")
+        Dim d = InformeEstadoMurosDatos.Recopilar(p)
+        Assert.AreEqual(0.002, d.DerivasX.Single().Deriva, 0.0000001)
+        Assert.AreEqual(0.003, d.DerivasCrX.Single().Deriva, 0.0000001, "también el fisurado")
+        StringAssert.Contains(InformeEstadoMurosRedaccion.Derivas(d).Texto, "deriva tangente")
+
+        p.Elementos.Muros.Opt_Deriva_Perfil = "Entrepiso"
+        d = InformeEstadoMurosDatos.Recopilar(p)
+        Assert.AreEqual(2, d.DerivasX.Count, "una por piso aunque el plugin repita filas")
+        Assert.AreEqual("P1", d.DerivasX(0).Piso)
+        Assert.AreEqual(0.005, d.DerivasX(0).Deriva, 0.0000001, "la mayor del piso")
+
+        p.Elementos.Muros.Opt_Deriva_Perfil = PerfilesDeriva.ETABS
+        Assert.AreEqual(0, InformeEstadoMurosDatos.Recopilar(p).DerivasX.Count, "sin tabla de ETABS no se mezclan los del plugin")
+        p.Elementos.Muros.Opt_Deriva_Perfil = "CentroMasa"
+        Assert.AreEqual("Tangente", PerfilesDeriva.Elegido(p.Elementos.Muros, p.ParametrosSismicos), "un modo sin datos no se usa")
+        Assert.AreEqual(PerfilesDeriva.ETABS, PerfilesDeriva.Elegido(New cMuros(), New cParametrosSismicos()), "proyecto sin JSON: como antes")
+    End Sub
+
+    <TestMethod>
+    Public Sub Derivas_ModeloNoIncluido_NoDecideNiSeRedacta()
+        Dim d = DatosBase()
+        d.DerivasX.Add(Deriva("P4", 12, 0.008)) : d.DerivasY.Add(Deriva("P4", 12, 0.006))
+        d.DerivasCrX.Add(Deriva("P4", 12, 0.02)) : d.DerivasCrY.Add(Deriva("P4", 12, 0.01))
+        d.IncluirAgrietada = False
+        Dim s = InformeEstadoMurosRedaccion.Derivas(d)
+        Assert.AreEqual(VerificacionInforme.Cumple, s.Verificacion)
+        Assert.IsFalse(s.Texto.Contains("E·Icr"))
+        d.IncluirAgrietada = True : d.IncluirElastica = False
+        s = InformeEstadoMurosRedaccion.Derivas(d)
+        Assert.AreEqual(VerificacionInforme.NoCumple, s.Verificacion)
+        StringAssert.Contains(s.Texto, "1,40 % en X y 0,70 % en Y, por encima del límite de 1,0 %")
+        Assert.IsFalse(s.Texto.Contains("E·Ig)"))
+    End Sub
+
+    <TestMethod>
+    Public Sub Recomendaciones_DicenDireccionPisosYMuros_YLaRigidez()
+        Dim d = DatosBase()
+        d.DerivasX.AddRange({Deriva("P1", 3, 0.005), Deriva("P2", 6, 0.012), Deriva("P3", 9, 0.013)})
+        d.DerivasY.AddRange({Deriva("P1", 3, 0.005), Deriva("P2", 6, 0.011), Deriva("P3", 9, 0.009)})
+        d.RigidezX = 20.8 : d.RigidezY = 22.8
+        Dim l = InformeEstadoMurosRedaccion.Recomendaciones(d)
+        StringAssert.Contains(l(0), "Rigidizar la estructura en X")
+        StringAssert.Contains(l(0), "desde el piso P2 hacia arriba")
+        StringAssert.Contains(l(0), "En Y también se supera, en el piso P2")
+        Assert.IsTrue(l.Exists(Function(x) x.Contains("H/Tcr (20,8) está cerca de la zona flexible")))
+        Assert.IsTrue(l.Exists(Function(x) x.Contains("no protagónicos") AndAlso x.Contains("MX2 (40,0 %)")))
+        StringAssert.Contains(InformeEstadoMurosRedaccion.Derivas(d).Texto, "20,8 en X y 22,8 en Y: zona de transición, cerca del límite flexible")
+        Assert.AreEqual("", InformeEstadoMurosRedaccion.Rigidez(DatosBase()), "sin periodos no se comenta")
+    End Sub
+
+    <TestMethod>
+    Public Sub ALR_NombraLosNoProtagonicosMasCargados()
+        Dim d = DatosBase()
+        d.ALR(1).ALR_D = 0.296
+        StringAssert.Contains(InformeEstadoMurosRedaccion.ALR(d).Texto, "1 pasa del nivel moderado (20 %); los más cargados: MX2 (29,6 %)")
+    End Sub
+
+    <TestMethod>
+    Public Sub UnidadJunta_NoSeparaElPorcentaje()
+        Assert.AreEqual("1,32" & ChrW(160) & "% en X y 0,20" & ChrW(160) & "m, 5 muros", InformeEstadoMurosService.UnidadJunta("1,32 % en X y 0,20 m, 5 muros"))
+    End Sub
 End Class

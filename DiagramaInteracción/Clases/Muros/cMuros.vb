@@ -103,6 +103,14 @@ Public Class cMuros
     <OptionalField> Public Opt_Prot_Minimo As Single = MurosMacroService.PROT_MINIMO_DEF
     <OptionalField> Public Opt_Prot_Maximo As Single = MurosMacroService.PROT_MAXIMO_DEF
     <OptionalField> Public Opt_Prot_Salto As Single = MurosMacroService.PROT_SALTO_DEF
+    ''' <summary>Límite de deriva elástica (fracción; NSR-10 A.6.4.1 = 0.01) y fisurada sin el factor 0.7
+    ''' (0 = automático: elástico / 0.7). Sustento: por qué se cambió; sale en el reporte.</summary>
+    <OptionalField> Public Opt_Deriva_Limite As Single = CSng(MurosAlturaService.DERIVA_LIMITE)
+    <OptionalField> Public Opt_Deriva_Limite_Fis As Single
+    <OptionalField> Public Opt_Deriva_Sustento As String = ""
+    ''' <summary>Perfil de derivas del Reporte Inicial: un modo del plugin (Tangente, Entrepiso, CentroMasa,
+    ''' Verticales) o "Etabs" (tabla del proyecto). Vacío = automático, ver PerfilesDeriva.Elegido.</summary>
+    <OptionalField> Public Opt_Deriva_Perfil As String = ""
     ''' <summary>Ajustes del ingeniero sobre la selección automática, por Muro.Name. Van aquí y no en
     ''' Muro para que sobrevivan a una reimportación.</summary>
     <OptionalField> Public Prot_Incluidos As New List(Of String)
@@ -144,6 +152,9 @@ Public Class cMuros
         If Opt_Prot_Minimo <= 0 Then Opt_Prot_Minimo = MurosMacroService.PROT_MINIMO_DEF
         If Opt_Prot_Maximo <= 0 Then Opt_Prot_Maximo = MurosMacroService.PROT_MAXIMO_DEF
         If Opt_Prot_Salto <= 0 Then Opt_Prot_Salto = MurosMacroService.PROT_SALTO_DEF
+        If Opt_Deriva_Limite <= 0 Then Opt_Deriva_Limite = CSng(MurosAlturaService.DERIVA_LIMITE)
+        If Opt_Deriva_Sustento Is Nothing Then Opt_Deriva_Sustento = ""
+        If Opt_Deriva_Perfil Is Nothing Then Opt_Deriva_Perfil = ""
         If Prot_Incluidos Is Nothing Then Prot_Incluidos = New List(Of String)
         If Prot_Excluidos Is Nothing Then Prot_Excluidos = New List(Of String)
     End Sub

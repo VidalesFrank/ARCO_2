@@ -725,7 +725,7 @@ Public Class Form_Graficos_Muros
             Logger.Error(ex, "Form_Graficos_Muros.ArmarVistaDerivas")
         End Try
 
-        Dim lim = MurosAlturaService.DERIVA_LIMITE
+        Dim lim = MurosAlturaService.LimitesDeriva.De(Form_00_PaginaPrincipal.proyecto?.Elementos?.Muros).Elastico
         Dim mx = dx.OrderByDescending(Function(d) d.Deriva).FirstOrDefault()
         Dim my = dy.OrderByDescending(Function(d) d.Deriva).FirstOrDefault()
         Dim nSup = dx.Concat(dy).Where(Function(d) d.Deriva > lim).Select(Function(d) d.Piso).Distinct().Count()
@@ -823,10 +823,10 @@ Public Class Form_Graficos_Muros
             Return fp
         End If
 
-        Dim lim = MurosAlturaService.DERIVA_LIMITE * 100
-        Dim lnLim = fp.Plot.AddVerticalLine(lim, _tema.Rojo, 2.0F, ScottPlot.LineStyle.Dash, $"límite {lim:0.0} %")
+        Dim lim = MurosAlturaService.LimitesDeriva.De(Form_00_PaginaPrincipal.proyecto?.Elementos?.Muros).Elastico * 100
+        Dim lnLim = fp.Plot.AddVerticalLine(lim, _tema.Rojo, 2.0F, ScottPlot.LineStyle.Dash, $"límite {lim:0.0#} %")
         lnLim.PositionLabel = True : lnLim.PositionLabelBackground = _tema.Rojo : lnLim.PositionLabelFont.Color = Color.White
-        lnLim.PositionFormatter = Function(v) v.ToString("0.0") & " %"
+        lnLim.PositionFormatter = Function(v) v.ToString("0.0#") & " %"
 
         ' Escalones: la deriva es constante en la altura del piso.
         Dim zBase = If(pisos.Count > 0, pisos.Min(Function(p) p.ZBot), 0)

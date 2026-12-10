@@ -17,6 +17,47 @@ Public NotInheritable Class MurosAlturaService
     ''' <summary>Deriva máxima de NSR-10 A.6.4.1 para estructuras de concreto reforzado.</summary>
     Public Const DERIVA_LIMITE As Double = 0.01
 
+    ''' <summary>
+    ''' Límites de deriva del proyecto. Por defecto los de NSR-10 A.6.4.1; el ingeniero puede cambiarlos
+    ''' (reporte inicial → Derivas) si hizo un análisis adicional, y el reporte lo dice. Para decidir o
+    ''' dibujar usar De(cm), no DERIVA_LIMITE. El fisurado se compara con la deriva SIN el factor 0.7.
+    ''' </summary>
+    Public Class LimitesDeriva
+        Public Property Elastico As Double = DERIVA_LIMITE
+        ''' <summary>0 = automático: elástico / 0.7 (A.6.4.1.2).</summary>
+        Public Property FisuradoPropio As Double
+        Public Property Sustento As String = ""
+
+        Public ReadOnly Property Fisurado As Double
+            Get
+                Return If(FisuradoPropio > 0, FisuradoPropio, Elastico / InformeEstadoMurosRedaccion.FACTOR_FISURADO)
+            End Get
+        End Property
+
+        Public ReadOnly Property ElasticoAjustado As Boolean
+            Get
+                Return Math.Abs(Elastico - DERIVA_LIMITE) > 0.000001
+            End Get
+        End Property
+
+        Public Shared Function De(cm As cMuros) As LimitesDeriva
+            If cm Is Nothing Then Return New LimitesDeriva()
+            cm.AsegurarCondicionesProyecto()
+            Return New LimitesDeriva With {.Elastico = CDbl(CDec(cm.Opt_Deriva_Limite)),
+                                           .FisuradoPropio = CDbl(CDec(cm.Opt_Deriva_Limite_Fis)),
+                                           .Sustento = If(cm.Opt_Deriva_Sustento, "").Trim()}
+        End Function
+
+        ''' <summary>Guarda en el proyecto. Un fisurado igual (a 0.01 %) al elástico / 0.7 queda en automático.</summary>
+        Public Sub Guardar(cm As cMuros)
+            If cm Is Nothing Then Return
+            cm.Opt_Deriva_Limite = CSng(Elastico)
+            Dim auto = Elastico / InformeEstadoMurosRedaccion.FACTOR_FISURADO
+            cm.Opt_Deriva_Limite_Fis = If(FisuradoPropio <= 0 OrElse Math.Abs(FisuradoPropio - auto) < 0.00006, 0, CSng(FisuradoPropio))
+            cm.Opt_Deriva_Sustento = If(Sustento, "").Trim()
+        End Sub
+    End Class
+
     Public Enum eIndice
         Flexo        ' factor definitivo de flexo-compresión (MurosResumenService.FlexoDefinitivoSeccion)
         Cortante     ' F_Cortante

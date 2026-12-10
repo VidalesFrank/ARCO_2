@@ -287,7 +287,7 @@ viene horneado en la plantilla y se reemplaza al vuelo en `InformeEstadoMurosSer
 - **Índice de rigidez e IM** (desde 2026-12-04): `InformeEstadoMurosGraficos.Derivas(d, ps)` arma una imagen
   compuesta — panel superior **H/Tcr vs sDR_máx** (un marcador por dirección, líneas en 20 y 40 según los
   umbrales empíricos de la empresa `RIGIDEZ_FLEXIBLE`/`RIGIDEZ_RIGIDO`) + panel inferior con los perfiles
-  de deriva **crudos** y sus límites: **1 %** elástico, **1/0.7 ≈ 1.43 %** agrietado (el factor va en el
+  de deriva **crudos** y sus límites: **1 %** elástico, **1/0.7 ≈ 1.43 %** agrietado por defecto, editables (el factor va en el
   límite, no en los valores). Las series que se dibujan dependen de los flags
   `cParametrosSismicos.IncluirDerivaElastica/Agrietada` que el ingeniero marca en la pestaña Derivas. El
   texto de "Densidad de muros" (`InformeEstadoMurosRedaccion.Densidad`) ahora muestra en la columna
@@ -426,6 +426,16 @@ No armar el informe "a mano" con los helpers del Reporte de Revisión: el ingeni
 - **Torsión:** `MurosTorsionService.PorPiso` = Δmáx/Δprom de la tabla Max Over Avg (1.2 / 1.4, Tabla A.3-6). Es relación de
   **derivas**, no de desplazamientos, y solo con sismo en la dirección. BL/BT no concluye torsión: describe, y advierte ≥ 3.5.
 - **Densidad:** sin umbral, informativa (decisión del ingeniero).
+- **Límite de deriva** del proyecto: `MurosAlturaService.LimitesDeriva.De(cm)` (elástico 1 %; agrietado = elástico/0.7 si
+  `Opt_Deriva_Limite_Fis` = 0; sustento en texto). Se edita en Reporte Inicial → Derivas y lo leen el reporte y el dashboard.
+  No decidir con `DERIVA_LIMITE`. En la figura, la leyenda solo lleva los perfiles y tiene posición fija; límites, zonas de
+  rigidez y H/Tcr se rotulan en su sitio (la leyenda automática de MS Chart crecía y tapaba el eje X).
+- **Perfil de derivas del Reporte Inicial:** `PerfilesDeriva.Elegido(cm, ps)` (`InformeEstadoMurosDerivas.vb`): el elegido en la pestaña
+  Derivas (`cMuros.Opt_Deriva_Perfil`) › `ModoDerivaPreferido` del plugin › tabla de ETABS. Los modos del plugin (Tangente, Entrepiso,
+  CentroMasa, Verticales) traen elástico y fisurado; `Puntos` deja **una fila por piso** (Entrepiso las trae repetidas: la mayor).
+  El dashboard de Derivas sigue leyendo la tabla de ETABS. Las casillas elástico/agrietado valen para figura, texto **y** veredicto.
+- **Texto de espesores:** por muro (`EspesoresGrupo.Patrones`), no por grupo: un muro más delgado desde la base no es una "reducción".
+  Las recomendaciones dicen qué hacer y dónde (`RecomendacionDerivas`), no repiten las observaciones.
 
 ### Macroparámetros (`MurosMacroService`)
 - **Pisos:** `MurosMacroService.NumeroPisos` (pisos distintos con muros).

@@ -87,3 +87,106 @@ Public Class PerfilDerivasInforme
                 .Piso = f.Piso, .Z = f.Z, .X = f.X, .Y = f.Y, .CrX = f.CrX, .CrY = f.CrY}).ToList()}
     End Function
 End Class
+
+''' <summary>
+''' Perfiles de deriva entre los que se elige en el Reporte Inicial: los que trae el JSON del plugin NSR-10
+''' (cParametrosSismicos.PerfilDeriva_Elastico/Fisurado, uno por modo de medir) y la tabla de ETABS del
+''' proyecto. Hasta 2026-12-10 los del plugin se importaban pero el reporte no los leía.
+''' </summary>
+Public NotInheritable Class PerfilesDeriva
+    Public Const ETABS As String = "Etabs"
+    Private Shared ReadOnly Orden As String() = {"Tangente", "Entrepiso", "CentroMasa", "Verticales"}
+
+    Public Shared Function Nombre(clave As String) As String
+        Select Case If(clave, "").ToUpperInvariant()
+            Case "CENTROMASA" : Return "Centro de masa"
+            Case "ETABS" : Return "Tabla de ETABS del proyecto"
+            Case Else : Return If(clave, "")
+        End Select
+    End Function
+
+    ''' <summary>Cómo se cita en el reporte.</summary>
+    Public Shared Function Cita(clave As String) As String
+        Dim medida As String
+        Select Case If(clave, "").ToUpperInvariant()
+            Case "TANGENTE" : medida = "deriva tangente"
+            Case "ENTREPISO" : medida = "deriva de entrepiso"
+            Case "CENTROMASA" : medida = "deriva en el centro de masa"
+            Case "VERTICALES" : medida = "deriva en las verticales"
+            Case Else : medida = "perfil " & clave
+        End Select
+        Return "plugin NSR-10 para ETABS, " & medida
+    End Function
+
+    ''' <summary>Modos del plugin con derivas (elásticas o fisuradas), en orden fijo.</summary>
+    Public Shared Function Disponibles(ps As cParametrosSismicos) As List(Of String)
+        Dim claves As New List(Of String)
+        For Each snap In {ps?.PerfilDeriva_Elastico, ps?.PerfilDeriva_Fisurado}
+            If snap?.Perfiles Is Nothing Then Continue For
+            For Each k In snap.Perfiles.Keys
+                If claves.Contains(k, StringComparer.OrdinalIgnoreCase) Then Continue For
+                If Puntos(snap, k, True).Count + Puntos(snap, k, False).Count > 0 Then claves.Add(k)
+            Next
+        Next
+        Return claves.OrderBy(Function(k)
+                                  Dim i = Array.FindIndex(Orden, Function(o) o.Equals(k, StringComparison.OrdinalIgnoreCase))
+                                  Return If(i < 0, Orden.Length, i)
+                              End Function).ToList()
+    End Function
+
+    ''' <summary>El elegido por el ingeniero; si no ha elegido (o ya no existe), el preferido del plugin, y si el
+    ''' proyecto no trae perfiles del plugin, la tabla de ETABS.</summary>
+    Public Shared Function Elegido(cm As cMuros, ps As cParametrosSismicos) As String
+        If String.Equals(cm?.Opt_Deriva_Perfil, ETABS, StringComparison.OrdinalIgnoreCase) Then Return ETABS
+        Dim disp = Disponibles(ps)
+        For Each clave In {cm?.Opt_Deriva_Perfil, ps?.ModoDerivaPreferido}
+            Dim hallado = disp.Find(Function(x) x.Equals(If(clave, ""), StringComparison.OrdinalIgnoreCase))
+            If hallado IsNot Nothing Then Return hallado
+        Next
+        Return If(disp.FirstOrDefault(), ETABS)
+    End Function
+
+    ''' <summary>Derivas de un modo, una por piso (el plugin puede traer varias filas por piso: se toma la mayor),
+    ''' de abajo hacia arriba.</summary>
+    Public Shared Function Puntos(snap As cPerfilDerivaSnapshot, modo As String, enX As Boolean,
+                                  Optional pisos As IList(Of MurosAlturaService.PisoAltura) = Nothing) As List(Of DerivaInforme)
+        Dim r As New List(Of DerivaInforme)
+        If snap?.Perfiles Is Nothing Then Return r
+        Dim perfil = snap.Perfiles.Where(Function(kv) kv.Key.Equals(modo, StringComparison.OrdinalIgnoreCase)).Select(Function(kv) kv.Value).FirstOrDefault()
+        Dim lista = If(enX, perfil?.X, perfil?.Y)
+        If lista Is Nothing Then Return r
+        Dim k = 0
+        For Each g In lista.Where(Function(p) p IsNot Nothing AndAlso p.Razon.HasValue AndAlso Not String.IsNullOrWhiteSpace(p.Piso)).
+                            GroupBy(Function(p) p.Piso.Trim(), StringComparer.OrdinalIgnoreCase)
+            k += 1
+            Dim conZ = g.FirstOrDefault(Function(p) p.Elevacion.HasValue)
+            Dim piso = pisos?.FirstOrDefault(Function(q) String.Equals(q.Nombre, g.Key, StringComparison.OrdinalIgnoreCase))
+            Dim z As Double = k
+            If conZ IsNot Nothing Then
+                z = conZ.Elevacion.Value
+            ElseIf piso IsNot Nothing Then
+                z = piso.ZTop
+            End If
+            r.Add(New DerivaInforme With {.Piso = g.Key, .Z = z, .Deriva = g.Max(Function(p) Math.Abs(p.Razon.Value))})
+        Next
+        Return r.OrderBy(Function(x) x.Z).ToList()
+    End Function
+
+    ''' <summary>Opción del selector con sus máximos, para comparar sin cargarla: "Tangente — elástico 1,31 / 1,18 % · fisurado …".</summary>
+    Public Shared Function Describir(clave As String, ps As cParametrosSismicos) As String
+        If clave = ETABS Then Return Nombre(clave)
+        Dim maximo = Function(snap As cPerfilDerivaSnapshot, enX As Boolean) As String
+                         Dim l = Puntos(snap, clave, enX)
+                         Return If(l.Count = 0, "—", InformeEstadoMurosRedaccion.N(l.Max(Function(p) p.Deriva) * 100))
+                     End Function
+        Dim partes As New List(Of String)
+        For Each m In {Tuple.Create("elástico", ps?.PerfilDeriva_Elastico), Tuple.Create("fisurado", ps?.PerfilDeriva_Fisurado)}
+            If Puntos(m.Item2, clave, True).Count + Puntos(m.Item2, clave, False).Count = 0 Then
+                partes.Add("sin " & m.Item1)
+            Else
+                partes.Add($"{m.Item1} X {maximo(m.Item2, True)} / Y {maximo(m.Item2, False)} %")
+            End If
+        Next
+        Return $"{Nombre(clave)} — {String.Join(" · ", partes)}"
+    End Function
+End Class

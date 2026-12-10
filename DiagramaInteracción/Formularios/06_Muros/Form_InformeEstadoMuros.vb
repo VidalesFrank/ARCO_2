@@ -45,11 +45,15 @@ Public Class Form_InformeEstadoMuros
     Private _perfil As PerfilDerivasInforme
     Private _gridDerivas As DataGridView
     Private _picDerivas As PictureBox
+    Private _numLimE As NumericUpDown
+    Private _numLimA As NumericUpDown
+    Private _txtSustento As TextBox
     Private _lblFuenteDerivas As Label
+    Private _cmbPerfil As ComboBox
+    Private _clavesPerfil As New List(Of String)
     Private _chkIncluirElastica As CheckBox
     Private _chkIncluirAgrietada As CheckBox
     Private _cargandoDerivas As Boolean
-    Private _textoDerivasArco As String = ""
 
     Private _lblEstado As Label
 
@@ -248,31 +252,57 @@ Public Class Form_InformeEstadoMuros
 
     Private Function ConstruirTabDerivas() As TabPage
         Dim tab As New TabPage("Derivas") With {.BackColor = Color.White}
-        Dim arriba As New Panel With {.Dock = DockStyle.Top, .Height = 102, .Padding = New Padding(12, 8, 12, 4)}
-        _lblFuenteDerivas = New Label With {.Location = New Point(12, 8), .AutoSize = False, .Width = 700, .Height = 34,
+        Dim arriba As New Panel With {.Dock = DockStyle.Top, .Height = 168, .Padding = New Padding(12, 8, 12, 4)}
+        _lblFuenteDerivas = New Label With {.Location = New Point(12, 40), .AutoSize = False, .Width = 700, .Height = 34,
                                             .Font = New Font("Segoe UI", 9)}
-        Dim btnEtabs As New Button With {.Text = "Restablecer desde ETABS", .Location = New Point(12, 40), .Width = 180, .Height = 26,
-                                         .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
-        AddHandler btnEtabs.Click, Sub(s2, e2) RestablecerDerivas()
-        Dim nota As New Label With {.Text = "Derivas en %. Valores crudos (el reporte muestra el límite 1 % elástico y 1/0,7 ≈ 1,43 % agrietado). Celda vacía = sin dato.",
-                                    .Location = New Point(205, 45), .AutoSize = True, .ForeColor = Color.FromArgb(120, 120, 120),
+        Dim lblPerfil As New Label With {.Text = "Perfil:", .Location = New Point(12, 12), .AutoSize = True, .Font = New Font("Segoe UI Semibold", 9)}
+        _cmbPerfil = New ComboBox With {.Location = New Point(60, 8), .Width = 420, .DropDownStyle = ComboBoxStyle.DropDownList, .Font = New Font("Segoe UI", 9)}
+        AddHandler _cmbPerfil.SelectionChangeCommitted, Sub(s2, e2) CambiarPerfilDerivas()
+        Dim btnJson As New Button With {.Text = "Importar JSON…", .Location = New Point(490, 7), .Width = 110, .Height = 26,
+                                        .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
+        AddHandler btnJson.Click, Sub(s2, e2) ImportarJsonDerivas()
+        Dim btnRestablecer As New Button With {.Text = "Restablecer", .Location = New Point(606, 7), .Width = 90, .Height = 26,
+                                               .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
+        AddHandler btnRestablecer.Click, Sub(s2, e2) RestablecerDerivas()
+        Dim nota As New Label With {.Text = "Derivas en %, valores crudos de ETABS (el 0,7 de A.6.4.1.2 va en el límite agrietado). Celda vacía = sin dato.",
+                                    .Location = New Point(12, 76), .AutoSize = True, .ForeColor = Color.FromArgb(120, 120, 120),
                                     .Font = New Font("Segoe UI", 8, FontStyle.Italic)}
-        _chkIncluirElastica = New CheckBox With {.Text = "Incluir modelo elástico (límite 1 %)",
-                                                   .Location = New Point(12, 72), .AutoSize = True, .Checked = True,
+        _chkIncluirElastica = New CheckBox With {.Text = "Modelo elástico · límite (%)",
+                                                   .Location = New Point(12, 102), .AutoSize = True, .Checked = True,
                                                    .Font = New Font("Segoe UI", 9)}
-        _chkIncluirAgrietada = New CheckBox With {.Text = "Incluir modelo agrietado (límite 1/0,7 ≈ 1,43 %)",
-                                                    .Location = New Point(280, 72), .AutoSize = True, .Checked = True,
+        _chkIncluirAgrietada = New CheckBox With {.Text = "Modelo agrietado · límite (%)",
+                                                    .Location = New Point(290, 102), .AutoSize = True, .Checked = True,
                                                     .Font = New Font("Segoe UI", 9)}
         AddHandler _chkIncluirElastica.CheckedChanged, Sub(s2, e2) PersistirFlagsDerivas()
         AddHandler _chkIncluirAgrietada.CheckedChanged, Sub(s2, e2) PersistirFlagsDerivas()
-        arriba.Controls.AddRange({_lblFuenteDerivas, btnEtabs, nota, _chkIncluirElastica, _chkIncluirAgrietada})
+        _numLimE = CrearLimite(New Point(205, 100))
+        _numLimA = CrearLimite(New Point(490, 100))
+        AddHandler _numLimE.ValueChanged, Sub(s2, e2) LimiteDerivaCambiado(False)
+        AddHandler _numLimA.ValueChanged, Sub(s2, e2) LimiteDerivaCambiado(True)
+        Dim btnNorma As New Button With {.Text = "Valores NSR-10", .Location = New Point(570, 99), .Width = 120, .Height = 26,
+                                         .FlatStyle = FlatStyle.Flat, .Cursor = Cursors.Hand}
+        AddHandler btnNorma.Click, Sub(s2, e2)
+                                       GuardarLimitesDeriva(New MurosAlturaService.LimitesDeriva())
+                                       MostrarLimitesDeriva()
+                                   End Sub
+        Dim lblSus As New Label With {.Text = "Sustento si cambia el límite:", .Location = New Point(12, 137), .AutoSize = True,
+                                      .Font = New Font("Segoe UI", 9)}
+        _txtSustento = New TextBox With {.Location = New Point(205, 134), .Width = 485, .Font = New Font("Segoe UI", 9)}
+        Dim ayuda As New ToolTip()
+        ayuda.SetToolTip(btnJson, "Archivo *.nsr10.arco.json del plugin NSR-10 para ETABS: trae los perfiles elástico y fisurado de cada modo.")
+        ayuda.SetToolTip(btnRestablecer, "Descarta lo editado en la tabla y vuelve a leer el perfil elegido.")
+        ayuda.SetToolTip(_txtSustento, "Por ejemplo: análisis no lineal adicional. Sale en la observación de derivas del reporte.")
+        AddHandler tab.Disposed, Sub(s2, e2) ayuda.Dispose()
+        AddHandler _txtSustento.Leave, Sub(s2, e2) LimiteDerivaCambiado(Nothing)
+        arriba.Controls.AddRange({lblPerfil, _cmbPerfil, btnJson, btnRestablecer, _lblFuenteDerivas, nota, _chkIncluirElastica, _chkIncluirAgrietada,
+                                  _numLimE, _numLimA, btnNorma, lblSus, _txtSustento})
 
         Dim split As New SplitContainer With {.Dock = DockStyle.Fill, .Orientation = Orientation.Vertical}
         _gridDerivas = New DataGridView With {
             .Dock = DockStyle.Fill, .AllowUserToAddRows = True, .AllowUserToDeleteRows = True, .RowHeadersWidth = 24,
             .AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, .BackgroundColor = Color.White,
             .BorderStyle = BorderStyle.None}
-        For Each c In {"Piso", "Z (m)", "Deriva X", "Deriva Y", "Fisurada X", "Fisurada Y"}
+        For Each c In {"Piso", "Z (m)", "Deriva X", "Deriva Y", "Fisur. X", "Fisur. Y"}
             _gridDerivas.Columns.Add(c.Replace(" ", "").Replace("(", "").Replace(")", ""), c)
         Next
         _gridDerivas.Columns(0).FillWeight = 130
@@ -299,8 +329,49 @@ Public Class Form_InformeEstadoMuros
         Else
             _perfil = PerfilDerivasInforme.DesdeDatos(_datos)
         End If
+        LlenarComboPerfil()
         MostrarPerfil()
         CargarFlagsDerivas()
+        MostrarLimitesDeriva()
+    End Sub
+
+    Private Shared Function CrearLimite(donde As Point) As NumericUpDown
+        Return New NumericUpDown With {.Location = donde, .Width = 62, .DecimalPlaces = 2, .Increment = 0.05D, .Minimum = 0.1D, .Maximum = 10D,
+                                       .TextAlign = HorizontalAlignment.Right, .Font = New Font("Segoe UI", 9)}
+    End Function
+
+    Private Sub MostrarLimitesDeriva()
+        Dim lim = MurosAlturaService.LimitesDeriva.De(_proyecto?.Elementos?.Muros)
+        Dim enRango = Function(n As NumericUpDown, v As Double) Math.Min(n.Maximum, Math.Max(n.Minimum, CDec(Math.Round(v * 100, 2))))
+        _cargandoDerivas = True
+        Try
+            _numLimE.Value = enRango(_numLimE, lim.Elastico)
+            _numLimA.Value = enRango(_numLimA, lim.Fisurado)
+            If _txtSustento.Text.Trim() <> lim.Sustento Then _txtSustento.Text = lim.Sustento
+        Finally
+            _cargandoDerivas = False
+        End Try
+    End Sub
+
+    ''' <summary>El ingeniero movió un límite (esAgrietado) o el sustento (Nothing). Mientras el agrietado no se
+    ''' toque, sigue al elástico / 0.7.</summary>
+    Private Sub LimiteDerivaCambiado(esAgrietado As Boolean?)
+        If _cargandoDerivas Then Return
+        Dim lim = MurosAlturaService.LimitesDeriva.De(_proyecto?.Elementos?.Muros)
+        If esAgrietado.HasValue Then
+            If esAgrietado.Value Then lim.FisuradoPropio = CDbl(_numLimA.Value) / 100 Else lim.Elastico = CDbl(_numLimE.Value) / 100
+        End If
+        lim.Sustento = _txtSustento.Text
+        GuardarLimitesDeriva(lim)
+        If esAgrietado.HasValue Then MostrarLimitesDeriva()
+    End Sub
+
+    ''' <summary>Guarda los límites en el proyecto y rehace vista previa y textos (no pisa lo editado a mano).</summary>
+    Private Sub GuardarLimitesDeriva(lim As MurosAlturaService.LimitesDeriva)
+        If _proyecto?.Elementos?.Muros Is Nothing Then Return
+        lim.Guardar(_proyecto.Elementos.Muros)
+        ActualizarTextosDeArco()
+        DibujarPerfil()
     End Sub
 
     ''' <summary>Vuelca las flags IncluirDerivaElastica/Agrietada de cParametrosSismicos
@@ -322,15 +393,62 @@ Public Class Form_InformeEstadoMuros
         If ps Is Nothing Then Return
         ps.IncluirDerivaElastica = _chkIncluirElastica.Checked
         ps.IncluirDerivaAgrietada = _chkIncluirAgrietada.Checked
+        ActualizarTextosDeArco()
         DibujarPerfil()
     End Sub
 
+    ''' <summary>Opciones del selector: los modos que trajo el JSON del plugin, con sus máximos, y la tabla de ETABS.</summary>
+    Private Sub LlenarComboPerfil()
+        Dim ps = _proyecto?.ParametrosSismicos
+        _clavesPerfil = PerfilesDeriva.Disponibles(ps)
+        _clavesPerfil.Add(PerfilesDeriva.ETABS)
+        _cmbPerfil.Items.Clear()
+        For Each k In _clavesPerfil
+            _cmbPerfil.Items.Add(PerfilesDeriva.Describir(k, ps))
+        Next
+        _cmbPerfil.SelectedIndex = _clavesPerfil.IndexOf(PerfilesDeriva.Elegido(_proyecto?.Elementos?.Muros, ps))
+    End Sub
+
+    ''' <summary>El ingeniero eligió otro perfil: se guarda en el proyecto y se rehacen tabla, vista previa y textos.</summary>
+    Private Sub CambiarPerfilDerivas()
+        Dim cm = _proyecto?.Elementos?.Muros
+        If cm Is Nothing OrElse _cmbPerfil.SelectedIndex < 0 Then Return
+        Dim clave = _clavesPerfil(_cmbPerfil.SelectedIndex)
+        If clave = PerfilesDeriva.Elegido(cm, _proyecto.ParametrosSismicos) Then Return
+        If _perfil IsNot Nothing AndAlso _perfil.Editado AndAlso
+           MessageBox.Show(Me, "Al cambiar de perfil se pierden los valores editados en la tabla. ¿Continuar?", "Perfil de derivas",
+                           MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then
+            LlenarComboPerfil()
+            Return
+        End If
+        cm.Opt_Deriva_Perfil = clave
+        RestablecerDerivas()
+    End Sub
+
+    Private Sub ImportarJsonDerivas()
+        If Not Form_ParametrosSismicosEdificio.PedirEImportar(Me, _proyecto) Then Return
+        If _perfil IsNot Nothing AndAlso _perfil.Editado AndAlso
+           MessageBox.Show(Me, "La tabla tiene valores editados a mano. ¿Reemplazarlos por el perfil importado?", "Perfil de derivas",
+                           MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then
+            LlenarComboPerfil()
+            ActualizarTextosDeArco()
+            DibujarPerfil()
+            Return
+        End If
+        ' Quien importa quiere ver lo importado: si estaba en la tabla de ETABS, vuelve al automático.
+        Dim cm = _proyecto.Elementos?.Muros
+        If cm IsNot Nothing AndAlso cm.Opt_Deriva_Perfil = PerfilesDeriva.ETABS Then cm.Opt_Deriva_Perfil = ""
+        RestablecerDerivas()
+    End Sub
+
+    ''' <summary>Vuelve a leer el perfil elegido (descarta lo editado) y rehace textos, sin pisar los editados a mano.</summary>
     Private Sub RestablecerDerivas()
         If _proyecto?.Elementos?.Muros IsNot Nothing Then _proyecto.Elementos.Muros.PerfilDerivasInforme = Nothing
-        _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
+        _perfil = Nothing
+        ActualizarTextosDeArco()
         _perfil = PerfilDerivasInforme.DesdeDatos(_datos)
+        LlenarComboPerfil()
         MostrarPerfil()
-        ActualizarTextoDerivas()
     End Sub
 
     Private Shared Function Celda(v As Double) As String
@@ -346,12 +464,13 @@ Public Class Form_InformeEstadoMuros
         _cargandoDerivas = False
         Dim origen As String
         If Not _perfil.TieneDatos Then
-            origen = "El proyecto NO tiene derivas cargadas. Importe la tabla de desplazamientos (con Pier Forces) o Story Drifts " &
-                     "en el menú Derivas, o escríbalas aquí."
+            origen = "Este perfil no tiene derivas. Importe el JSON del plugin, la tabla de desplazamientos (con Pier Forces) o " &
+                     "Story Drifts en el menú Derivas, o escríbalas aquí."
         ElseIf _perfil.Editado Then
             origen = $"Perfil revisado por el ingeniero (guardado en el proyecto). Origen: {If(_perfil.Fuente = "", "ingresado a mano", _perfil.Fuente)}."
         Else
-            origen = $"Leído del proyecto: {_perfil.Fuente}. Fisuradas: {If(_perfil.Filas.Any(Function(f) Not Double.IsNaN(f.CrX)), "menú Derivas (modelo fisurado)", "no cargadas")}."
+            origen = $"Leído del proyecto: {_perfil.Fuente}." &
+                     If(_perfil.Filas.Any(Function(f) Not Double.IsNaN(f.CrX) OrElse Not Double.IsNaN(f.CrY)), "", " Sin derivas del modelo fisurado.")
         End If
         _lblFuenteDerivas.Text = origen
         DibujarPerfil()
@@ -390,20 +509,21 @@ Public Class Form_InformeEstadoMuros
                 .X = LeerCelda(r.Cells(2).Value) / 100, .Y = LeerCelda(r.Cells(3).Value) / 100,
                 .CrX = LeerCelda(r.Cells(4).Value) / 100, .CrY = LeerCelda(r.Cells(5).Value) / 100})
         Next
+        Dim antes = TextosDeArco(_datos)
         _perfil.Filas = filas
         _perfil.Editado = True
         _perfil.AplicarA(_datos)
         If _proyecto?.Elementos?.Muros IsNot Nothing Then _proyecto.Elementos.Muros.PerfilDerivasInforme = _perfil.Clonar()
         _lblFuenteDerivas.Text = $"Perfil revisado por el ingeniero (se guarda con el proyecto). Origen: {If(_perfil.Fuente = "", "ingresado a mano", _perfil.Fuente)}."
         DibujarPerfil()
-        ActualizarTextoDerivas()
+        PonerTextosNuevos(antes)
     End Sub
 
-    ''' <summary>Rehace el texto de derivas con el perfil nuevo, salvo que el ingeniero lo haya cambiado a mano.</summary>
-    Private Sub ActualizarTextoDerivas()
-        Dim nuevo = InformeEstadoMurosRedaccion.Derivas(_datos).Texto
-        If _txtObsDerivas.Text.Trim() = "" OrElse _txtObsDerivas.Text = _textoDerivasArco Then _txtObsDerivas.Text = nuevo
-        _textoDerivasArco = nuevo
+    ''' <summary>Pone los textos de ARCO con los datos actuales en los cuadros que siguen como ARCO los había dejado.</summary>
+    Private Sub PonerTextosNuevos(antes As Dictionary(Of TextBox, String))
+        For Each par In TextosDeArco(_datos)
+            If antes Is Nothing OrElse par.Key.Text.Trim() = "" OrElse par.Key.Text = antes(par.Key) Then par.Key.Text = par.Value
+        Next
     End Sub
 
     ''' <summary>Guarda el área en Información General y recalcula la densidad (y su texto).</summary>
@@ -518,6 +638,8 @@ Public Class Form_InformeEstadoMuros
 
         CargarPerfilInicial()
         LlenarTextosDeArco()
+        AddHandler _txtDireccion.TextChanged, Sub(s, e) _lblEstado.Text = FaltantesPortada()
+        _lblEstado.Text = FaltantesPortada()
         CargarChecklistsGuardados()
         EngancharPersistenciaChecklists()
     End Sub
@@ -596,10 +718,7 @@ Public Class Form_InformeEstadoMuros
         Dim antes = If(_datos Is Nothing, Nothing, TextosDeArco(_datos))
         _datos = InformeEstadoMurosDatos.Recopilar(_proyecto)
         If _perfil IsNot Nothing Then _perfil.AplicarA(_datos)
-        For Each par In TextosDeArco(_datos)
-            If antes Is Nothing OrElse par.Key.Text.Trim() = "" OrElse par.Key.Text = antes(par.Key) Then par.Key.Text = par.Value
-        Next
-        _textoDerivasArco = InformeEstadoMurosRedaccion.Derivas(_datos).Texto
+        PonerTextosNuevos(antes)
     End Sub
 
     ''' <summary>Pone en cada cuadro la redacción de ARCO (InformeEstadoMurosRedaccion).</summary>
@@ -609,7 +728,6 @@ Public Class Form_InformeEstadoMuros
         For Each par In TextosDeArco(_datos)
             par.Key.Text = par.Value
         Next
-        _textoDerivasArco = _txtObsDerivas.Text
     End Sub
 
     ''' <summary>Nombre por defecto propuesto en el SaveFileDialog: código y nombre del
@@ -633,6 +751,14 @@ Public Class Form_InformeEstadoMuros
             End If
         Next
         Return sb.ToString()
+    End Function
+
+    ''' <summary>Datos del proyecto que dejan un hueco en la portada; "" si están todos.</summary>
+    Private Function FaltantesPortada() As String
+        Dim f As New List(Of String)
+        If _proyecto?.Info?.Imagen Is Nothing Then f.Add("imagen del proyecto")
+        If _txtDireccion.Text.Trim() = "" Then f.Add("dirección")
+        Return If(f.Count = 0, "", "La portada sale sin " & String.Join(" ni ", f) & ".")
     End Function
 
     ' =========================================================================
@@ -682,7 +808,8 @@ Public Class Form_InformeEstadoMuros
             InformeEstadoMurosService.GenerarInforme(_proyecto, opciones, dlg.FileName)
 
             _lblEstado.Text = "Reporte generado correctamente."
-            Dim abrir = MessageBox.Show("¿Desea abrir el archivo ahora?", "Reporte generado",
+            Dim abrir = MessageBox.Show(If(FaltantesPortada() = "", "", FaltantesPortada() & Environment.NewLine & Environment.NewLine) &
+                                        "¿Desea abrir el archivo ahora?", "Reporte generado",
                                         MessageBoxButtons.YesNo, MessageBoxIcon.Information)
             If abrir = DialogResult.Yes Then
                 Process.Start(New ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})

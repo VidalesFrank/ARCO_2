@@ -246,14 +246,13 @@ Public NotInheritable Class InformeEstadoMurosGraficos
     ''' flexible ≤ 20, rígido ≥ 40. Entre ambos es zona de transición.
     Public Const RIGIDEZ_FLEXIBLE As Double = 20
     Public Const RIGIDEZ_RIGIDO As Double = 40
-    Public Const DERIVA_LIMITE_ELASTICA As Double = 0.01     ' NSR-10 A.6.4.1 (1 %).
-    Public Const DERIVA_LIMITE_AGRIETADA As Double = 0.01 / InformeEstadoMurosRedaccion.FACTOR_FISURADO
 
     ''' <summary>
     ''' Imagen compuesta del análisis conceptual de rigidez y desplazamientos:
     '''  — Panel superior (opcional): Índice de rigidez H/Tcr vs sDR_max. Solo si hay T_cr y altura.
     '''  — Panel inferior: perfiles de deriva por dirección, con las series y los límites que
-    '''    correspondan a los modelos marcados (elástico = 1 %, agrietado = 1/0.7 ≈ 1.43 %).
+    '''    correspondan a los modelos marcados (d.LimDeriva: por defecto 1 % elástico, 1/0.7 ≈ 1.43 % agrietado).
+    ''' La leyenda solo lleva los perfiles; lo demás se rotula en su sitio (antes tapaba el eje X).
     ''' Nothing si no hay nada que dibujar. <paramref name="ps"/> = Nothing conserva el
     ''' comportamiento previo (ambos perfiles, sin índice de rigidez).
     ''' </summary>
@@ -276,68 +275,68 @@ Public NotInheritable Class InformeEstadoMurosGraficos
             If hayRigidez Then
                 Dim aRig As New ChartArea("Rigidez")
                 EstilarArea(aRig)
-                ' Posiciones relativas en %; dejamos espacio para la leyenda inferior.
-                aRig.Position = New ElementPosition(3, 2, 94, 28)
-                aDer.Position = New ElementPosition(3, 34, 94, 56)
+                aRig.Position = New ElementPosition(1, 1, 98, 30)
                 c.ChartAreas.Add(aRig)
                 DibujarIndiceRigidez(c, aRig, d, tcrX, tcrY, h)
             End If
+            ' Alto fijo para la leyenda: una fila por modelo. Con posición explícita no puede montarse en el eje.
+            Dim altoLey = If(hayE AndAlso hayA, 9.5F, 5.5F)
+            Dim yDer = If(hayRigidez, 32.0F, 1.0F)
+            aDer.Position = New ElementPosition(1, yDer, 98, 99 - altoLey - yDer)
+            Dim ley = c.Legends(0)
+            ley.Position = New ElementPosition(1, 99 - altoLey, 98, altoLey)
+            ley.LegendStyle = LegendStyle.Table : ley.TableStyle = LegendTableStyle.Wide
+            ley.TextWrapThreshold = 0 : ley.IsTextAutoFit = False
             DibujarPerfilesDeDeriva(c, aDer, d, hayE, hayA)
             Return Png(c)
         End Using
     End Function
 
-    ''' <summary>Panel "Índice de rigidez": x = H/Tcr, y = sDR_max (%). Un marcador por dirección
-    ''' con T_cr disponible. Líneas de referencia en 20 (flexible) y 40 (rígido) con etiquetas.</summary>
+    ''' <summary>Panel "Índice de rigidez": x = H/Tcr, y = deriva máxima (%). Un marcador por dirección con
+    ''' T_cr, rotulado en el punto; las tres zonas (flexible, transición, rígido) van como bandas con nombre.</summary>
     Private Shared Sub DibujarIndiceRigidez(c As Chart, a As ChartArea, d As DatosInformeEstado,
                                              tcrX As Single, tcrY As Single, h As Single)
-        a.AxisX.Title = "H / T_cr"
-        a.AxisY.Title = "sDR máx (%)"
+        a.AxisX.Title = "Índice de rigidez H/Tcr (m/s)"
+        a.AxisY.Title = "Deriva máx. (%)"
         a.AxisX.LabelStyle.Format = "0"
-        a.AxisY.LabelStyle.Format = "0.00"
-        Dim serieX As New Series("Dirección X (rigidez)") With {.ChartType = SeriesChartType.Point,
-                                                                .MarkerStyle = MarkerStyle.Circle, .MarkerSize = Trazo(8),
-                                                                .Color = ColX, .MarkerColor = ColX,
-                                                                .MarkerBorderColor = Color.White, .MarkerBorderWidth = Trazo(1)}
-        Dim serieY As New Series("Dirección Y (rigidez)") With {.ChartType = SeriesChartType.Point,
-                                                                .MarkerStyle = MarkerStyle.Square, .MarkerSize = Trazo(8),
-                                                                .Color = ColY, .MarkerColor = ColY,
-                                                                .MarkerBorderColor = Color.White, .MarkerBorderWidth = Trazo(1)}
-        Dim maxX As Double = 50, maxY As Double = 0.5
-        Dim agregarPunto = Sub(serie As Series, tcr As Single, sdr As Double)
-                               If tcr <= 0 Then Return
-                               Dim ratio = h / tcr
-                               serie.Points.AddXY(ratio, sdr * 100)
-                               maxX = Math.Max(maxX, ratio)
-                               maxY = Math.Max(maxY, sdr * 100)
-                               serie.Name = $"{serie.Name.Replace(" (rigidez)", "")}: H/Tcr = {InformeEstadoMurosRedaccion.N(ratio, 1)}, sDR = {InformeEstadoMurosRedaccion.N(sdr * 100)} %"
-                           End Sub
-        agregarPunto(serieX, tcrX, SDRMax(d.DerivasX, d.DerivasCrX))
-        agregarPunto(serieY, tcrY, SDRMax(d.DerivasY, d.DerivasCrY))
-        If serieX.Points.Count > 0 Then
-            serieX.ChartArea = a.Name : c.Series.Add(serieX)
-        End If
-        If serieY.Points.Count > 0 Then
-            serieY.ChartArea = a.Name : c.Series.Add(serieY)
-        End If
+        a.AxisY.LabelStyle.Format = "0.0"
+        Dim pts As New List(Of Tuple(Of String, Double, Double, Color))
+        If tcrX > 0 Then pts.Add(Tuple.Create("X", CDbl(h / tcrX), SDRMax(d.DerivasX, d.DerivasCrX) * 100, ColX))
+        If tcrY > 0 Then pts.Add(Tuple.Create("Y", CDbl(h / tcrY), SDRMax(d.DerivasY, d.DerivasCrY) * 100, ColY))
 
         a.AxisX.Minimum = 0
-        a.AxisX.Maximum = Math.Max(RIGIDEZ_RIGIDO + 10, Math.Ceiling(maxX * 1.12 / 10) * 10)
+        a.AxisX.Maximum = Math.Max(RIGIDEZ_RIGIDO + 20, Math.Ceiling(pts.Max(Function(p) p.Item2) * 1.12 / 10) * 10)
         a.AxisX.Interval = 10
+        a.AxisX.MajorGrid.Enabled = False
+        ' Un cuarto del alto libre arriba: ahí van los nombres de las zonas.
+        Dim maxY = Math.Max(0.5, pts.Max(Function(p) p.Item3)) * 1.35
+        Dim pasoY = If(maxY <= 1, 0.25, If(maxY <= 2.5, 0.5, 1))
         a.AxisY.Minimum = 0
-        a.AxisY.Maximum = Math.Max(0.5, Math.Ceiling(maxY * 1.3 * 10) / 10)
-        a.AxisY.Interval = If(a.AxisY.Maximum <= 1.0, 0.2, 0.5)
-        a.AxisX.MajorGrid.LineDashStyle = ChartDashStyle.Dot
+        a.AxisY.Maximum = Math.Ceiling(maxY / pasoY) * pasoY
+        a.AxisY.Interval = pasoY
+        If pasoY = 0.25 Then a.AxisY.LabelStyle.Format = "0.00"
 
-        LineaVertical(c, a, RIGIDEZ_FLEXIBLE, $"Flexible (H/Tcr = {RIGIDEZ_FLEXIBLE:0})", ColLimite)
-        LineaVertical(c, a, RIGIDEZ_RIGIDO, $"Rígido (H/Tcr = {RIGIDEZ_RIGIDO:0})", Color.FromArgb(50, 110, 70))
-    End Sub
+        Dim zona = Sub(x0 As Double, x1 As Double, nombre As String, fondo As Color)
+                       a.AxisX.StripLines.Add(New StripLine With {
+                           .IntervalOffset = x0, .StripWidth = x1 - x0, .BackColor = fondo, .Text = nombre, .Font = FC(6.5F, FontStyle.Italic),
+                           .ForeColor = ColTexto, .TextOrientation = TextOrientation.Horizontal,
+                           .TextAlignment = StringAlignment.Center, .TextLineAlignment = StringAlignment.Near})
+                   End Sub
+        zona(0, RIGIDEZ_FLEXIBLE, $"Flexible (< {RIGIDEZ_FLEXIBLE:0})", Color.FromArgb(252, 236, 234))
+        zona(RIGIDEZ_FLEXIBLE, RIGIDEZ_RIGIDO, "Transición", Color.FromArgb(247, 247, 247))
+        zona(RIGIDEZ_RIGIDO, a.AxisX.Maximum, $"Rígido (> {RIGIDEZ_RIGIDO:0})", Color.FromArgb(233, 244, 236))
 
-    Private Shared Sub LineaVertical(c As Chart, a As ChartArea, x As Double, nombre As String, col As Color)
-        Dim s As New Series(nombre) With {.ChartType = SeriesChartType.Line, .Color = col,
-                                           .BorderWidth = Trazo(1.2F), .BorderDashStyle = ChartDashStyle.Dash,
-                                           .ChartArea = a.Name}
-        s.Points.AddXY(x, a.AxisY.Minimum) : s.Points.AddXY(x, a.AxisY.Maximum)
+        ' Con dos puntos, el de la izquierda se rotula a su izquierda: con valores parecidos no se pisan.
+        Dim s As New Series("Rigidez") With {.ChartType = SeriesChartType.Point, .ChartArea = a.Name, .IsVisibleInLegend = False,
+                                             .MarkerStyle = MarkerStyle.Circle, .MarkerSize = Trazo(8), .Font = FC(7, FontStyle.Bold)}
+        s.SmartLabelStyle.Enabled = False
+        Dim izq = If(pts.Count > 1, pts.OrderBy(Function(p) p.Item2).First(), Nothing)
+        For Each p In pts
+            Dim pt = s.Points(s.Points.AddXY(p.Item2, p.Item3))
+            pt.Color = p.Item4 : pt.MarkerBorderColor = Color.White : pt.MarkerBorderWidth = Trazo(1)
+            pt.Label = $"{p.Item1}: {InformeEstadoMurosRedaccion.N(p.Item2, 1)}" : pt.LabelForeColor = p.Item4
+            pt("LabelStyle") = If(p Is izq, "Left", "Right")
+        Next
         c.Series.Add(s)
     End Sub
 
@@ -378,18 +377,20 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                           Next
                           c.Series.Add(s)
                       End Sub
+        ' El modelo solo se nombra si hay dos; con uno, basta la dirección.
+        Dim suf = Function(m As String) If(incE AndAlso incA, $" ({m})", "")
         If incE Then
-            agregar("Modelo elástico X", d.DerivasX, ColX, False)
-            agregar("Modelo elástico Y", d.DerivasY, ColY, False)
+            agregar("X" & suf("elástico"), d.DerivasX, ColX, False)
+            agregar("Y" & suf("elástico"), d.DerivasY, ColY, False)
         End If
         If incA Then
-            agregar("Modelo agrietado X", d.DerivasCrX, ColX, True)
-            agregar("Modelo agrietado Y", d.DerivasCrY, ColY, True)
+            agregar("X" & suf("agrietado"), d.DerivasCrX, ColX, True)
+            agregar("Y" & suf("agrietado"), d.DerivasCrY, ColY, True)
         End If
 
-        Dim limE = DERIVA_LIMITE_ELASTICA * 100
-        Dim limA = DERIVA_LIMITE_AGRIETADA * 100
-        Dim limMax = If(incA, limA, limE)
+        Dim limE = d.LimDeriva.Elastico * 100
+        Dim limA = d.LimDeriva.Fisurado * 100
+        Dim limMax = If(incE AndAlso incA, Math.Max(limA, limE), If(incA, limA, limE))
         a.AxisX.Title = "Deriva (%)"
         Dim paso = If(Math.Max(maxV, limMax) <= 1.6, 0.2, 0.5)
         a.AxisX.Minimum = 0
@@ -405,7 +406,7 @@ Public NotInheritable Class InformeEstadoMurosGraficos
         If puntos.Count = 0 Then Return
         Dim zMax = puntos.Max(Function(p) p.Z)
         a.AxisY.Minimum = 0
-        a.AxisY.Maximum = zMax * 1.04
+        a.AxisY.Maximum = zMax * 1.1      ' franja libre arriba para el rótulo de los límites
         a.AxisY.Title = "Piso"
         a.AxisY.MajorGrid.Enabled = False
         a.AxisY.MajorTickMark.Enabled = False
@@ -419,15 +420,26 @@ Public NotInheritable Class InformeEstadoMurosGraficos
         a.AxisY.MajorGrid.Enabled = True
         a.AxisY.MajorGrid.LineColor = ColRejilla
 
-        If incE Then AgregarLimite(c, a, limE, $"Límite elástico ({InformeEstadoMurosRedaccion.N(limE, 1)} %)", ColLimite)
-        If incA Then AgregarLimite(c, a, limA, $"Límite agrietado ({InformeEstadoMurosRedaccion.N(limA, 2)} %)", Color.FromArgb(50, 110, 70))
+        ' Zona que no cumple: a la derecha del límite (con los dos modelos, del mayor).
+        a.AxisX.StripLines.Add(New StripLine With {.IntervalOffset = limMax, .StripWidth = Math.Max(0.001, a.AxisX.Maximum - limMax),
+                                                   .BackColor = Color.FromArgb(253, 240, 238)})
+        Dim dosLimites = incE AndAlso incA
+        If incE Then AgregarLimite(c, a, limE, If(dosLimites, "Elástico ", "Límite ") & InformeEstadoMurosRedaccion.PctLimite(limE / 100), ColLimite, limE > limA OrElse Not dosLimites)
+        If incA Then AgregarLimite(c, a, limA, If(dosLimites, "Agrietado ", "Límite ") & InformeEstadoMurosRedaccion.PctLimite(limA / 100),
+                                   If(dosLimites, ColTexto, ColLimite), limA >= limE OrElse Not dosLimites)
     End Sub
 
-    Private Shared Sub AgregarLimite(c As Chart, a As ChartArea, x As Double, nombre As String, col As Color)
-        Dim s As New Series(nombre) With {.ChartType = SeriesChartType.Line, .Color = col,
+    ''' <summary>Línea vertical del límite, rotulada en su extremo superior (no en la leyenda).</summary>
+    Private Shared Sub AgregarLimite(c As Chart, a As ChartArea, x As Double, rotulo As String, col As Color, aLaDerecha As Boolean)
+        Dim s As New Series("Límite " & c.Series.Count) With {.ChartType = SeriesChartType.Line, .Color = col, .IsVisibleInLegend = False,
                                            .BorderWidth = Trazo(1.4F), .BorderDashStyle = ChartDashStyle.Dash,
-                                           .ChartArea = a.Name}
-        s.Points.AddXY(x, 0) : s.Points.AddXY(x, a.AxisY.Maximum)
+                                           .ChartArea = a.Name, .Font = FC(7, FontStyle.Bold)}
+        s.SmartLabelStyle.Enabled = False
+        s.Points.AddXY(x, 0)
+        Dim pt = s.Points(s.Points.AddXY(x, a.AxisY.Maximum * 0.965))
+        pt.Label = rotulo : pt.LabelForeColor = col
+        pt("LabelStyle") = If(aLaDerecha, "Right", "Left")
+        s.Points.AddXY(x, a.AxisY.Maximum)
         c.Series.Add(s)
     End Sub
 
@@ -591,6 +603,9 @@ Public NotInheritable Class InformeEstadoMurosGraficos
         End Using
     End Function
 
+    ''' <summary>Muros por dirección que se dibujan en la figura de selección (más si hay protagónicos después).</summary>
+    Private Const MUROS_EN_SELECCION As Integer = 30
+
     ' ═════════════════════════════════════════════════════════════════════════
     '  PROTAGÓNICOS: %Vb y acumulado, con el corte del criterio
     ' ═════════════════════════════════════════════════════════════════════════
@@ -613,7 +628,14 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                 EstilarArea(a)
                 a.Position = New ElementPosition(k * 50, 7, 50, 77)
                 a.AxisX.MajorGrid.Enabled = False
-                a.AxisX.Minimum = 0.5 : a.AxisX.Maximum = Math.Max(1, lista.Count) + 0.5
+                ' Con muchos muros se dibujan los que deciden (y unos más); los demás se resumen bajo el eje.
+                Dim ultimo = lista.FindLastIndex(Function(m) m.Protagonico OrElse m.AjusteManual <> 0)
+                Dim nDib = Math.Min(lista.Count, Math.Max(MUROS_EN_SELECCION, ultimo + 4))
+                a.AxisX.Minimum = 0.5 : a.AxisX.Maximum = Math.Max(1, nDib) + 0.5
+                If nDib < lista.Count Then
+                    a.AxisX.Title = $"Los otros {lista.Count - nDib} muros suman el {InformeEstadoMurosRedaccion.Pct(lista.Skip(nDib).Sum(Function(m) m.PorcV), 0)} del cortante"
+                    a.AxisX.TitleFont = FC(6.5F, FontStyle.Italic)
+                End If
                 a.AxisX.LabelStyle.Font = FC(5.5F)
                 a.AxisX.LabelStyle.Angle = -90
                 a.AxisY.Title = "%Vb del muro"
@@ -636,12 +658,12 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                 Dim sa As New Series("Acum" & k) With {.ChartType = SeriesChartType.Line, .ChartArea = a.Name, .YAxisType = AxisType.Secondary,
                                                        .Color = ColTexto, .BorderWidth = Trazo(1.4F), .IsVisibleInLegend = False}
                 Dim acum As Double = 0
-                Dim rotular = Function(i As Integer) lista(i).Protagonico OrElse lista(i).AjusteManual <> 0 OrElse (i > 0 AndAlso lista(i - 1).Protagonico) OrElse lista.Count <= 30
-                ' Con muchos muros los nombres no caben (2.3 mm cada uno): uno de cada cadaK; los ajustados a mano, siempre.
-                Dim cadaK = Math.Max(1, CInt(Math.Ceiling(2.3 * lista.Count / 62.0)))
+                Dim rotular = Function(i As Integer) lista(i).Protagonico OrElse lista(i).AjusteManual <> 0 OrElse (i > 0 AndAlso lista(i - 1).Protagonico) OrElse nDib <= MUROS_EN_SELECCION
+                ' Con muchos muros los nombres no caben (2 mm cada uno): uno de cada cadaK; los ajustados a mano, siempre.
+                Dim cadaK = Math.Max(1, CInt(Math.Ceiling(2.0 * nDib / 62.0)))
                 Dim ultimoRotulo = -cadaK
                 sa.Points.AddXY(0.5, 0)
-                For i = 0 To lista.Count - 1
+                For i = 0 To nDib - 1
                     Dim m = lista(i)
                     Dim pt = sb.Points(sb.Points.AddXY(i + 1, m.PorcV * 100))
                     pt.Color = If(m.Protagonico, colDir, ColDemas)
@@ -657,12 +679,12 @@ Public NotInheritable Class InformeEstadoMurosGraficos
                 For Each u In {Tuple.Create("Min" & k, d.Criterio.Minimo, ColModerado), Tuple.Create("Tope" & k, d.Criterio.Maximo, ColLimite)}
                     Dim su As New Series(u.Item1) With {.ChartType = SeriesChartType.Line, .ChartArea = a.Name, .YAxisType = AxisType.Secondary,
                                                         .Color = u.Item3, .BorderWidth = Trazo(1.2F), .BorderDashStyle = ChartDashStyle.Dash, .IsVisibleInLegend = False}
-                    su.Points.AddXY(0.5, u.Item2 * 100) : su.Points.AddXY(lista.Count + 0.5, u.Item2 * 100)
+                    su.Points.AddXY(0.5, u.Item2 * 100) : su.Points.AddXY(nDib + 0.5, u.Item2 * 100)
                     c.Series.Add(su)
                 Next
                 ' Con ajustes a mano los protagónicos pueden no ser los primeros: ahí no hay un corte que marcar.
                 Dim contiguos = lista.Take(nProt).All(Function(m) m.Protagonico)
-                If nProt > 0 AndAlso nProt < lista.Count AndAlso contiguos Then
+                If nProt > 0 AndAlso nProt < nDib AndAlso contiguos Then
                     a.AxisX.StripLines.Add(New StripLine With {
                         .IntervalOffset = nProt + 0.5, .StripWidth = 0, .BorderColor = ColTexto, .BorderWidth = Trazo(1.2F),
                         .BorderDashStyle = ChartDashStyle.Dot})

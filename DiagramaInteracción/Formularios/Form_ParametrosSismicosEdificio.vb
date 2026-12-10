@@ -468,14 +468,21 @@ Public Class Form_ParametrosSismicosEdificio
     '  Importar desde plugin NSR-10 para ETABS (JSON)
     ' =========================================================================
     Private Sub ImportarJSON_Click(sender As Object, e As EventArgs)
-        If _proyecto?.ParametrosSismicos Is Nothing Then Return
+        ' Refrescar los controles (Ta / CuTa / R / I se recalculan solos al tocar los campos).
+        If PedirEImportar(Me, _proyecto) Then PrellenarDesdeProyecto()
+    End Sub
+
+    ''' <summary>Pide el JSON del plugin y lo vuelca en el proyecto. True si se importó. Lo usa también la pestaña
+    ''' Derivas del Reporte Inicial de Muros.</summary>
+    Public Shared Function PedirEImportar(owner As IWin32Window, proyecto As Proyecto) As Boolean
+        If proyecto?.ParametrosSismicos Is Nothing Then Return False
 
         Using dlg As New OpenFileDialog() With {
             .Title = "Importar parámetros sísmicos desde ETABS",
             .Filter = "JSON NSR-10 (*.nsr10.arco.json)|*.nsr10.arco.json|Archivos JSON (*.json)|*.json",
             .CheckFileExists = True
         }
-            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            If dlg.ShowDialog(owner) <> DialogResult.OK Then Return False
 
             Dim dto As ParametrosSismicosImportDTO
             Try
@@ -484,11 +491,11 @@ Public Class Form_ParametrosSismicosEdificio
                 Logger.Error(ex, "Form_ParametrosSismicosEdificio.ImportarJSON", dlg.FileName)
                 MessageBox.Show("No se pudo leer el archivo:" & Environment.NewLine & ex.Message,
                                  "Importación cancelada", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                Return
+                Return False
             End Try
 
             Dim sobrescribir As Boolean = True
-            If ParametrosSismicosImportService.TieneDatosPrevios(_proyecto.ParametrosSismicos) Then
+            If ParametrosSismicosImportService.TieneDatosPrevios(proyecto.ParametrosSismicos) Then
                 Dim r = MessageBox.Show(
                     "Este proyecto ya tiene parámetros sísmicos cargados." & Environment.NewLine & Environment.NewLine &
                     "¿Desea sobrescribir TODOS los campos?" & Environment.NewLine &
@@ -498,16 +505,13 @@ Public Class Form_ParametrosSismicosEdificio
                 Select Case r
                     Case DialogResult.Yes : sobrescribir = True
                     Case DialogResult.No : sobrescribir = False
-                    Case Else : Return   ' Cancel o cerrar
+                    Case Else : Return False   ' Cancel o cerrar
                 End Select
             End If
 
-            Dim n = ParametrosSismicosImportService.Aplicar(_proyecto.ParametrosSismicos, _proyecto.Info, dto, sobrescribir)
+            Dim n = ParametrosSismicosImportService.Aplicar(proyecto.ParametrosSismicos, proyecto.Info, dto, sobrescribir)
             Logger.Info("Form_ParametrosSismicosEdificio.ImportarJSON",
                          $"Fuente: {dlg.FileName} · schemaVersion={dto.SchemaVersion} · {n} campos aplicados · sobrescribirTodo={sobrescribir}")
-
-            ' Refrescar los controles (Ta / CuTa / R / I se recalculan solos al tocar los campos).
-            PrellenarDesdeProyecto()
 
             Dim origen = ParametrosSismicosImportService.DescribirOrigen(dto)
             Dim msg As String = $"Importados {n} campos desde {origen} (esquema v{dto.SchemaVersion})."
@@ -517,7 +521,8 @@ Public Class Form_ParametrosSismicosEdificio
                         "Para traer perfiles de deriva por modo, resúmenes y P-Δ, re-exporta desde el plugin NSR10Etabs ≥ v1.1."
             End If
             MessageBox.Show(msg, "Importación completada", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return True
         End Using
-    End Sub
+    End Function
 
 End Class

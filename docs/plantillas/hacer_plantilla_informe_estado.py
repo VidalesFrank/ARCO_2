@@ -151,6 +151,12 @@ aj = zin.read('word/settings.xml').decode('utf8')
 assert '<w:compat>' in aj
 aj = aj.replace('<w:compat>', '<w:compat><w:doNotExpandShiftReturn/>', 1)
 
+# --- Paréntesis que faltaba en la definición del ALR: (ALR = N/(f'c·Ag))
+i = x.index('(ALR = N/(')
+j = x.index('<w:t>)</w:t>', i)
+assert j - i < 2500
+x = x[:j] + '<w:t>))</w:t>' + x[j + len('<w:t>)</w:t>'):]
+
 ET.fromstring(x.encode('utf8'))  # XML válido
 zout = zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED)
 for it in zin.infolist():

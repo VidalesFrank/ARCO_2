@@ -99,14 +99,19 @@ No hay umbral de la empresa → la fila es **informativa** (no se inventa un ✓
 **Derivas.** Se ven y se corrigen en la pestaña **Derivas** del diálogo (tabla por piso + vista
 previa). Si el ingeniero cambia algo, el perfil se guarda en el proyecto
 (`cMuros.PerfilDerivasInforme`, `<OptionalField>`) y el texto dice "revisado por el ingeniero";
-"Restablecer desde ETABS" lo borra. Sin edición, la fuente es, en este orden:
+"Restablecer" lo borra. El **selector de perfil** ofrece los modos del JSON del plugin NSR-10 (Tangente,
+Entrepiso, Centro de masa, Verticales; elástico y fisurado, con sus máximos a la vista) y la tabla de ETABS; la
+elección se guarda en `cMuros.Opt_Deriva_Perfil` y el reporte cita la fuente. Sin elegir, se usa el modo preferido del
+plugin. El JSON se puede importar desde la misma pestaña. La tabla de ETABS sale, en este orden, de:
 1. la tabla de desplazamientos de piso guardada en el proyecto (la misma del dashboard;
    `MurosAlturaService.Derivas`, envolvente de todos los casos);
 2. respaldo: Story Drifts del menú Derivas (`ResultadosGlobales.DerivasX/Y`).
 
-Derivas del modelo fisurado (E·Icr): `ResultadosGlobales.DerivaCrX/Y` (menú Derivas →
-modelo fisurado), multiplicadas por **0,7** (NSR-10 A.6.4.1.2). Límite **1 %** (A.6.4.1,
-`MurosAlturaService.DERIVA_LIMITE`). Si cumplen sin fisurar pero no fisuradas, el texto
+Derivas del modelo fisurado (E·Icr): las del mismo perfil del plugin o, con la tabla de ETABS,
+`ResultadosGlobales.DerivaCrX/Y` (menú Derivas → modelo fisurado), multiplicadas por **0,7** (NSR-10 A.6.4.1.2). Límite **1 %** (A.6.4.1) por defecto,
+**editable por proyecto** en la pestaña Derivas (`MurosAlturaService.LimitesDeriva.De(cm)`), con un campo de
+sustento: si se cambia, el texto dice "adoptado para el proyecto", recuerda el de la norma e incluye el
+sustento. El agrietado sigue al elástico / 0,7 salvo que se fije uno propio (entonces se compara sin el 0,7). Si cumplen sin fisurar pero no fisuradas, el texto
 recomienda rigidizar. Valores de ETABS **sin amplificar**. Si falta una dirección, el veredicto
 es "Sin dato" (antes la curva Y del gráfico era una copia de la X).
 
@@ -130,8 +135,8 @@ los desplazamientos… se verificará su detallado de confinamiento").
 3. Espesor de muros: planta de espesores en la base y **pisos con cada espesor** por muro
    protagónico (espesores redondeados a 1 cm: 0,15 y 0,1500001 son el mismo).
 4. **Resumen del análisis de muros** — tabla PARÁMETRO · RESULTADO · VERIFICACIÓN · OBSERVACIÓN:
-   - *Espesor de muros*: por grupo (dirección × protagónico/demás), espesor de base más frecuente
-     y "reducción a 0,15 m a partir del piso P19…" (primer piso, el más bajo, donde aparece).
+   - *Espesor de muros*: por grupo (dirección × protagónico/demás), cuántos muros
+     comparten cada variación en altura (hasta 3), medida en cada muro respecto a su propia base.
    - *ALR máxima por grupo*: estático y dinámico, protagónicos y demás.
    - *Factor de forma* BL/BT de la huella de los muros (`InformeEstadoMurosDatos.CargarHuella`),
      con figura propia (huella + envolvente + cotas). Se describe (alargada si > 2,0) y desde **3,5**
@@ -147,7 +152,8 @@ los desplazamientos… se verificará su detallado de confinamiento").
    pedía y ARCO no generaba).
 
 ### 6. Análisis preliminar y recomendaciones
-Viñetas que ARCO propone (espesores, ALR, derivas) y que el ingeniero edita, borra o
+Viñetas que ARCO propone (dirección que gobierna y desde qué piso, muros por reforzar, rigidez H/Tcr, ALR por
+encima del aviso, forma y torsión; sin repetir las observaciones) y que el ingeniero edita, borra o
 completa (una por línea en el diálogo).
 
 ## Criterios por confirmar con el ingeniero

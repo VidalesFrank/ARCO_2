@@ -119,13 +119,19 @@ Public Class InformeEstadoMurosService
         servicio.Generar(proyecto, opciones, rutaSalida)
     End Sub
 
+    ''' <summary>Espacio duro entre el número y su unidad: Word no deja el "%" solo al comienzo de una línea.</summary>
+    Public Shared Function UnidadJunta(s As String) As String
+        If String.IsNullOrEmpty(s) Then Return s
+        Return System.Text.RegularExpressions.Regex.Replace(s, "(?<=\d) (?=%|m²|m\b)", ChrW(160).ToString())
+    End Function
+
     Private Sub Generar(proyecto As Proyecto, opciones As OpcionesInformeEstadoMuros, rutaSalida As String)
         Dim datos = InformeEstadoMurosDatos.Recopilar(proyecto)
         If opciones.PerfilDerivas IsNot Nothing Then opciones.PerfilDerivas.AplicarA(datos)
 
-        Dim txt = Textos(opciones, datos)
+        Dim txt = Textos(opciones, datos).ToDictionary(Function(kv) kv.Key, Function(kv) UnidadJunta(kv.Value), StringComparer.OrdinalIgnoreCase)
         Dim imgs = Imagenes(proyecto, opciones, datos)
-        Dim lista = Vinetas(opciones, datos)
+        Dim lista = Vinetas(opciones, datos).Select(Function(v) UnidadJunta(v)).ToList()
 
         ' En memoria: los clientes de sync (Dropbox, OneDrive) toman handle al archivo recién
         ' escrito y chocan con WordprocessingDocument.Open(path, True). Ver ReporteRevisionService.

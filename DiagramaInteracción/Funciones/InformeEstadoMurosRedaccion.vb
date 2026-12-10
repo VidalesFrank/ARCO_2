@@ -47,8 +47,14 @@ Public Class EspesoresGrupo
     Public Property NMuros As Integer
     ''' <summary>Espesor más frecuente en la base del grupo (m). NaN si no hay.</summary>
     Public Property TwBase As Double = Double.NaN
-    ''' <summary>Reducciones: espesor menor que el de la base → primer piso (más bajo) donde aparece.</summary>
-    Public Property Reducciones As New List(Of KeyValuePair(Of Double, String))
+    ''' <summary>Muros agrupados por su variación en altura, de más a menos frecuente.</summary>
+    Public Property Patrones As New List(Of PatronEspesor)
+End Class
+
+''' <summary>Variación de espesor que comparten varios muros: (espesor, piso desde el que lo tienen), de abajo hacia arriba.</summary>
+Public Class PatronEspesor
+    Public Property NMuros As Integer
+    Public Property Tramos As New List(Of KeyValuePair(Of Double, String))
 End Class
 
 Public Class MuroALRInforme
@@ -130,6 +136,16 @@ Public Class DatosInformeEstado
     ''' <summary>Derivas del modelo fisurado (E·Icr), sin el factor 0.7.</summary>
     Public Property DerivasCrX As New List(Of DerivaInforme)
     Public Property DerivasCrY As New List(Of DerivaInforme)
+    ''' <summary>Límites de deriva del proyecto (NSR-10 salvo que el ingeniero los haya ajustado).</summary>
+    Public Property LimDeriva As New MurosAlturaService.LimitesDeriva()
+    ''' <summary>Modelos que el ingeniero decidió mostrar (casillas de la pestaña Derivas): valen para figura, texto y veredicto.</summary>
+    Public Property IncluirElastica As Boolean = True
+    Public Property IncluirAgrietada As Boolean = True
+    ''' <summary>Índice de rigidez H/Tcr por dirección (m/s); 0 = sin dato.</summary>
+    Public Property RigidezX As Double
+    Public Property RigidezY As Double
+    ''' <summary>Hoja de desplazamientos que tiene el proyecto ("" si no tiene).</summary>
+    Public Property HojaDesplaz As String = ""
 
     Public Property ALR As New List(Of MuroALRInforme)
     Public Property Espesores As New List(Of EspesoresGrupo)
@@ -164,6 +180,7 @@ Public NotInheritable Class InformeEstadoMurosDatos
         If muros.Any(Function(m) m.Porc_Vs > 0) Then MurosMacroService.ActualizarProtagonicos(cm)
         d.Criterio = MurosMacroService.CriterioProtagonicos.De(cm)
         d.LimALR = MurosFichaService.LimitesALR.De(cm)
+        d.LimDeriva = MurosAlturaService.LimitesDeriva.De(cm)
         CargarHuella(muros, d)
         MarcarAjustes(cm, d, muros)
 
@@ -208,6 +225,13 @@ Public NotInheritable Class InformeEstadoMurosDatos
 
         d.Pisos = pisos.OrderBy(Function(x) x.ZBot).ToList()
         CargarDerivas(proyecto, pisos, d)
+        Dim ps = proyecto.ParametrosSismicos
+        If ps IsNot Nothing Then
+            d.IncluirElastica = ps.IncluirDerivaElastica : d.IncluirAgrietada = ps.IncluirDerivaAgrietada
+            If ps.H > 0 AndAlso ps.T_cr_X > 0 Then d.RigidezX = ps.H / ps.T_cr_X
+            If ps.H > 0 AndAlso ps.T_cr_Y > 0 Then d.RigidezY = ps.H / ps.T_cr_Y
+        End If
+        If proyecto.TablasEtabs?.TablaDesplazPiso IsNot Nothing Then d.HojaDesplaz = If(proyecto.TablasEtabs.HojaDesplazPiso, "")
         Try
             Dim tabla = proyecto.TablasEtabs?.TablaDesplazPiso
             d.TorsionX = MurosTorsionService.PorPiso(tabla, "X", pisos)
@@ -234,8 +258,8 @@ Public NotInheritable Class InformeEstadoMurosDatos
     End Sub
 
     ''' <summary>
-    ''' Espesor de base (el más frecuente entre las secciones de base) y, para cada espesor menor,
-    ''' el piso más bajo donde algún muro del grupo lo tiene. Espesores redondeados a 1 cm para no
+    ''' Espesor de base (el más frecuente entre las secciones de base) y las variaciones en altura,
+    ''' agrupando los muros que comparten la misma. Espesores redondeados a 1 cm para no
     ''' separar 0.15 de 0.1500001.
     ''' </summary>
     Public Shared Function EspesoresDe(grupo As List(Of Muro), dirr As eDireccion, prot As Boolean,
@@ -247,22 +271,22 @@ Public NotInheritable Class InformeEstadoMurosDatos
         If bases.Count = 0 Then Return g
         g.TwBase = bases.GroupBy(Function(t) t).OrderByDescending(Function(x) x.Count()).ThenByDescending(Function(x) x.Key).First().Key
 
-        Dim primerPiso As New Dictionary(Of Double, Tuple(Of Double, String))
+        ' Cada muro con su propia variación: mezclar el grupo hacía pasar por "reducción" a un muro que es más
+        ' delgado desde la base (La Colina: "0,20 m a partir de P2" con todos los muros constantes hasta P19).
+        Dim porVariacion As New Dictionary(Of String, PatronEspesor)
         For Each m In grupo
             If m.Lista_Secciones Is Nothing Then Continue For
-            For Each s In m.Lista_Secciones
-                If s Is Nothing OrElse s.tw_Planos <= 0 Then Continue For
+            Dim p As New PatronEspesor With {.NMuros = 1}
+            For Each s In m.Lista_Secciones.Where(Function(q) q IsNot Nothing AndAlso q.tw_Planos > 0).OrderBy(Function(q) q.Coor_Z_Bot)
                 Dim tw = Math.Round(CDbl(s.tw_Planos), 2)
-                If tw >= g.TwBase Then Continue For
-                Dim previo As Tuple(Of Double, String) = Nothing
-                If Not primerPiso.TryGetValue(tw, previo) OrElse s.Coor_Z_Bot < previo.Item1 Then
-                    primerPiso(tw) = Tuple.Create(CDbl(s.Coor_Z_Bot), s.Piso)
-                End If
+                If p.Tramos.Count = 0 OrElse p.Tramos.Last().Key <> tw Then p.Tramos.Add(New KeyValuePair(Of Double, String)(tw, s.Piso))
             Next
+            If p.Tramos.Count = 0 Then Continue For
+            ' El piso de arranque no distingue: dos muros de 0,20 m constantes son iguales aunque uno empiece más arriba.
+            Dim clave = String.Join("|", p.Tramos.Select(Function(q, k) q.Key.ToString("0.00") & If(k = 0, "", "@" & q.Value)))
+            If porVariacion.ContainsKey(clave) Then porVariacion(clave).NMuros += 1 Else porVariacion(clave) = p
         Next
-        For Each kv In primerPiso.OrderByDescending(Function(x) x.Key)
-            g.Reducciones.Add(New KeyValuePair(Of Double, String)(kv.Key, kv.Value.Item2))
-        Next
+        g.Patrones = porVariacion.Values.OrderByDescending(Function(p) p.NMuros).ThenByDescending(Function(p) p.Tramos(0).Key).ToList()
         Return g
     End Function
 
@@ -300,7 +324,22 @@ Public NotInheritable Class InformeEstadoMurosDatos
         If d.LargoX > 0 AndAlso d.LargoY > 0 Then d.FactorForma = Math.Max(d.LargoX, d.LargoY) / Math.Min(d.LargoX, d.LargoY)
     End Sub
 
+    ''' <summary>Derivas del perfil elegido (PerfilesDeriva.Elegido): un modo del plugin o la tabla de ETABS.</summary>
     Private Shared Sub CargarDerivas(proyecto As Proyecto, pisos As IList(Of MurosAlturaService.PisoAltura), d As DatosInformeEstado)
+        Dim ps = proyecto.ParametrosSismicos
+        Dim clave = PerfilesDeriva.Elegido(proyecto.Elementos?.Muros, ps)
+        If clave = PerfilesDeriva.ETABS Then
+            CargarDerivasDeTablas(proyecto, pisos, d)
+            Return
+        End If
+        d.DerivasX = PerfilesDeriva.Puntos(ps.PerfilDeriva_Elastico, clave, True, pisos)
+        d.DerivasY = PerfilesDeriva.Puntos(ps.PerfilDeriva_Elastico, clave, False, pisos)
+        d.DerivasCrX = PerfilesDeriva.Puntos(ps.PerfilDeriva_Fisurado, clave, True, pisos)
+        d.DerivasCrY = PerfilesDeriva.Puntos(ps.PerfilDeriva_Fisurado, clave, False, pisos)
+        d.FuenteDerivas = PerfilesDeriva.Cita(clave)
+    End Sub
+
+    Private Shared Sub CargarDerivasDeTablas(proyecto As Proyecto, pisos As IList(Of MurosAlturaService.PisoAltura), d As DatosInformeEstado)
         ' 1) Envolvente desde la tabla de desplazamientos guardada (la misma del dashboard).
         Try
             Dim tablas = LaboratorioEB.DesplazamientosLab.DesdeProyecto(proyecto)
@@ -348,13 +387,6 @@ End Class
 '  REDACCIÓN
 ' ═══════════════════════════════════════════════════════════════════════════════
 Public NotInheritable Class InformeEstadoMurosRedaccion
-
-    ''' <summary>Límite de deriva para concreto, NSR-10 A.6.4.1 (el mismo del dashboard).</summary>
-    Public Shared ReadOnly Property DerivaLimite As Double
-        Get
-            Return MurosAlturaService.DERIVA_LIMITE
-        End Get
-    End Property
 
     ''' <summary>Factor de ajuste de las derivas con secciones fisuradas (NSR-10 A.6.4.1.2).</summary>
     Public Const FACTOR_FISURADO As Double = 0.7
@@ -431,6 +463,11 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
     End Function
 
     ' ── Derivas ──────────────────────────────────────────────────────────────
+    ''' <summary>Límite con uno o dos decimales: 1,0 % · 1,25 % · 1,43 %.</summary>
+    Public Shared Function PctLimite(v As Double) As String
+        Return (v * 100).ToString("0.0#", CulturaCO) & " %"
+    End Function
+
     Public Shared Function MaxDeriva(l As IList(Of DerivaInforme)) As DerivaInforme
         If l Is Nothing OrElse l.Count = 0 Then Return Nothing
         Return l.OrderByDescending(Function(x) x.Deriva).First()
@@ -453,63 +490,121 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
         Return Nothing
     End Function
 
+    ''' <summary>Une los datos de X e Y que haya: f recibe la deriva y el nombre de la dirección.</summary>
+    Private Shared Function PorDireccion(x As DerivaInforme, y As DerivaInforme, sep As String,
+                                         f As Func(Of DerivaInforme, String, String)) As String
+        Dim p As New List(Of String)
+        If x IsNot Nothing Then p.Add(f(x, "X"))
+        If y IsNot Nothing Then p.Add(f(y, "Y"))
+        Return String.Join(sep, p)
+    End Function
+
     Public Shared Function Derivas(d As DatosInformeEstado) As SeccionRedactada
         Dim s As New SeccionRedactada
-        Dim mx = MaxDeriva(d.DerivasX), my = MaxDeriva(d.DerivasY)
-        If mx Is Nothing AndAlso my Is Nothing Then
-            s.Texto = "No hay derivas cargadas en el proyecto. Importe la tabla de desplazamientos de piso de ETABS " &
-                      "(con Pier Forces o desde el laboratorio de elementos de borde) o el Story Drifts desde el menú Derivas."
+        If Not d.IncluirElastica AndAlso Not d.IncluirAgrietada Then
+            s.Texto = "El perfil de derivas no se presenta en este reporte."
             Return s
         End If
+        Dim mx = If(d.IncluirElastica, MaxDeriva(d.DerivasX), Nothing), my = If(d.IncluirElastica, MaxDeriva(d.DerivasY), Nothing)
+        Dim cx = If(d.IncluirAgrietada, MaxDeriva(d.DerivasCrX), Nothing), cy = If(d.IncluirAgrietada, MaxDeriva(d.DerivasCrY), Nothing)
+        Dim hayE = mx IsNot Nothing OrElse my IsNot Nothing
+        Dim hayA = cx IsNot Nothing OrElse cy IsNot Nothing
+        If Not hayE AndAlso Not hayA Then
+            s.Texto = "No hay derivas cargadas en el proyecto. Importe el JSON del plugin NSR-10 para ETABS, la tabla de desplazamientos " &
+                      "de piso (con Pier Forces o desde el laboratorio de elementos de borde) o el Story Drifts desde el menú Derivas."
+            Return s
+        End If
+        s.Resultado = "Máx.: " & PorDireccion(If(hayE, mx, cx), If(hayE, my, cy), " · ", Function(v, dr) $"{dr} {Pct(v.Deriva)}")
 
-        Dim lim = DerivaLimite
+        Dim lim = d.LimDeriva.Elastico
+        Dim cumpleSF = True, cumpleCr = True
         Dim partes As New List(Of String)
-        If mx IsNot Nothing Then partes.Add($"{Pct(mx.Deriva)} en X (piso {mx.Piso})")
-        If my IsNot Nothing Then partes.Add($"{Pct(my.Deriva)} en Y (piso {my.Piso})")
-        Dim cortos As New List(Of String)
-        If mx IsNot Nothing Then cortos.Add($"X {Pct(mx.Deriva)}")
-        If my IsNot Nothing Then cortos.Add($"Y {Pct(my.Deriva)}")
-        s.Resultado = "Máx.: " & String.Join(" · ", cortos)
-
-        Dim cumpleSF = (mx Is Nothing OrElse mx.Deriva <= lim) AndAlso (my Is Nothing OrElse my.Deriva <= lim)
-        Dim txt = $"Con secciones sin fisurar (E·Ig), la deriva máxima es {String.Join(" y ", partes)}, " &
-                  If(cumpleSF, $"inferior al límite de {Pct(lim, 1)} del numeral A.6.4.1 de la NSR-10",
-                               $"superior al límite de {Pct(lim, 1)} del numeral A.6.4.1 de la NSR-10") & "."
-        If mx Is Nothing OrElse my Is Nothing Then
-            txt &= $" No hay derivas para la dirección {If(mx Is Nothing, "X", "Y")}: esa dirección queda sin verificar."
+        If hayE Then
+            cumpleSF = (mx Is Nothing OrElse mx.Deriva <= lim) AndAlso (my Is Nothing OrElse my.Deriva <= lim)
+            Dim maximas = PorDireccion(mx, my, " y ", Function(v, dr) $"{Pct(v.Deriva)} en {dr} (piso {v.Piso})")
+            partes.Add($"Con secciones sin fisurar (E·Ig), la deriva máxima es {maximas}, " &
+                       If(cumpleSF, "inferior", "superior") & " al límite de " &
+                       If(d.LimDeriva.ElasticoAjustado,
+                          $"{PctLimite(lim)} adoptado para el proyecto (el numeral A.6.4.1 de la NSR-10 fija {PctLimite(MurosAlturaService.DERIVA_LIMITE)})",
+                          $"{PctLimite(lim)} del numeral A.6.4.1 de la NSR-10") & ".")
+            If mx Is Nothing OrElse my Is Nothing Then
+                partes.Add($"No hay derivas para la dirección {If(mx Is Nothing, "X", "Y")}: esa dirección queda sin verificar.")
+            End If
+            For Each par In {Tuple.Create("X", d.DerivasX), Tuple.Create("Y", d.DerivasY)}
+                Dim salto = SaltoEnUltimoNivel(par.Item2)
+                If salto IsNot Nothing Then
+                    partes.Add($"En {par.Item1} la máxima está en el último nivel ({salto.Item1.Piso}) y es {N(salto.Item1.Deriva / salto.Item2.Deriva, 1)} " &
+                               $"veces la del nivel inferior ({Pct(salto.Item2.Deriva)} en {salto.Item2.Piso}): conviene revisar ese nivel en el modelo " &
+                               "(altura de entrepiso, cubierta o apéndice) antes de concluir.")
+                End If
+            Next
         End If
-        For Each par In {Tuple.Create("X", d.DerivasX), Tuple.Create("Y", d.DerivasY)}
-            Dim salto = SaltoEnUltimoNivel(par.Item2)
-            If salto IsNot Nothing Then
-                txt &= $" En {par.Item1} la máxima está en el último nivel ({salto.Item1.Piso}) y es {N(salto.Item1.Deriva / salto.Item2.Deriva, 1)} " &
-                       $"veces la del nivel inferior ({Pct(salto.Item2.Deriva)} en {salto.Item2.Piso}): conviene revisar ese nivel en el modelo " &
-                       "(altura de entrepiso, cubierta o apéndice) antes de concluir."
-            End If
-        Next
 
-        Dim cx = MaxDeriva(d.DerivasCrX), cy = MaxDeriva(d.DerivasCrY)
-        Dim cumpleCr As Boolean = True
-        If cx IsNot Nothing OrElse cy IsNot Nothing Then
-            Dim vx = If(cx Is Nothing, 0, cx.Deriva * FACTOR_FISURADO)
-            Dim vy = If(cy Is Nothing, 0, cy.Deriva * FACTOR_FISURADO)
-            cumpleCr = vx <= lim AndAlso vy <= lim
-            txt &= $" Con los muros fisurados (E·Icr) y el factor de ajuste de {N(FACTOR_FISURADO, 1)} del mismo numeral, " &
-                   $"la deriva máxima es {Pct(vx)} en X y {Pct(vy)} en Y, " &
-                   If(cumpleCr, "también dentro del límite.", "por encima del límite.")
-            If cumpleSF AndAlso Not cumpleCr Then
-                txt &= " Aunque las derivas sin fisurar cumplen, se recomienda rigidizar la estructura: con secciones fisuradas " &
-                       "no permanecería elástica cuando se demande."
+        If hayA Then
+            Dim limA = d.LimDeriva.Fisurado
+            cumpleCr = (cx Is Nothing OrElse cx.Deriva <= limA) AndAlso (cy Is Nothing OrElse cy.Deriva <= limA)
+            If d.LimDeriva.FisuradoPropio > 0 Then
+                ' Límite fisurado propio: se compara la deriva sin el factor 0.7 (así se fija y se dibuja).
+                Dim maximas = PorDireccion(cx, cy, " y ", Function(v, dr) $"{Pct(v.Deriva)} en {dr}")
+                partes.Add($"Con los muros fisurados (E·Icr), la deriva máxima es {maximas}, " &
+                           $"{If(cumpleCr, "dentro del", "por encima del")} límite de {PctLimite(limA)} adoptado para el proyecto en esa condición.")
+            Else
+                Dim maximas = PorDireccion(cx, cy, " y ", Function(v, dr) $"{Pct(v.Deriva * FACTOR_FISURADO)} en {dr}")
+                Dim veredicto = If(cumpleCr, "dentro del límite", "por encima del límite")
+                If hayE AndAlso cumpleSF = cumpleCr Then veredicto = "también " & veredicto
+                partes.Add($"Con los muros fisurados (E·Icr) y el factor de ajuste de {N(FACTOR_FISURADO, 1)} del " &
+                           If(hayE, "mismo numeral", "numeral A.6.4.1 de la NSR-10") &
+                           $", la deriva máxima es {maximas}, {veredicto}" & If(hayE, ".", $" de {PctLimite(lim)}."))
             End If
+            If hayE AndAlso cumpleSF AndAlso Not cumpleCr Then
+                partes.Add("Aunque las derivas sin fisurar cumplen, se recomienda rigidizar la estructura: con secciones fisuradas " &
+                           "no permanecería elástica cuando se demande.")
+            End If
+            If Not hayE AndAlso (cx Is Nothing OrElse cy Is Nothing) Then
+                partes.Add($"No hay derivas para la dirección {If(cx Is Nothing, "X", "Y")}: esa dirección queda sin verificar.")
+            End If
+        ElseIf d.IncluirAgrietada Then
+            partes.Add("No se cargaron derivas del modelo fisurado; la verificación se limita a secciones sin fisurar.")
         Else
-            txt &= " No se cargaron derivas del modelo fisurado; la verificación se limita a secciones sin fisurar."
+            partes.Add("La verificación se presenta solo para secciones sin fisurar.")
+        End If
+        If d.LimDeriva.Sustento <> "" AndAlso (d.LimDeriva.ElasticoAjustado OrElse d.LimDeriva.FisuradoPropio > 0) Then
+            partes.Add($"Sustento del límite adoptado: {d.LimDeriva.Sustento.TrimEnd("."c)}.")
         End If
 
-        If Not String.IsNullOrEmpty(d.FuenteDerivas) Then txt &= $" Fuente: {d.FuenteDerivas} (valores de ETABS sin amplificar)."
-        s.Texto = txt
-        Dim completo = mx IsNot Nothing AndAlso my IsNot Nothing
+        Dim rig = Rigidez(d)
+        If rig <> "" Then partes.Add(rig)
+        If Not String.IsNullOrEmpty(d.FuenteDerivas) Then partes.Add($"Fuente: {d.FuenteDerivas} (valores de ETABS sin amplificar).")
+        s.Texto = String.Join(" ", partes)
+        Dim completo = If(hayE, mx IsNot Nothing AndAlso my IsNot Nothing, cx IsNot Nothing AndAlso cy IsNot Nothing)
         s.Verificacion = If(Not (cumpleSF AndAlso cumpleCr), VerificacionInforme.NoCumple,
                             If(completo, VerificacionInforme.Cumple, VerificacionInforme.SinDato))
         Return s
+    End Function
+
+    ''' <summary>Hasta cuánto por encima del límite flexible (20) se avisa que el edificio está cerca de él.</summary>
+    Public Const RIGIDEZ_CERCA As Double = 1.15
+
+    ''' <summary>Lectura del índice H/Tcr con los umbrales de la empresa (20 / 40); "" si no hay periodos.</summary>
+    Public Shared Function Rigidez(d As DatosInformeEstado) As String
+        Dim pares = {Tuple.Create("X", d.RigidezX), Tuple.Create("Y", d.RigidezY)}.Where(Function(p) p.Item2 > 0).ToList()
+        If pares.Count = 0 Then Return ""
+        Dim menor = pares.Min(Function(p) p.Item2)
+        Dim flex = InformeEstadoMurosGraficos.RIGIDEZ_FLEXIBLE, rigi = InformeEstadoMurosGraficos.RIGIDEZ_RIGIDO
+        Dim zona = If(menor <= flex, "edificio flexible",
+                   If(menor < rigi, "zona de transición" & If(menor <= flex * RIGIDEZ_CERCA, ", cerca del límite flexible", ""), "edificio rígido"))
+        Return $"El índice de rigidez H/Tcr es {UnirConY(pares.Select(Function(p) $"{N(p.Item2, 1)} en {p.Item1}").ToList())}: {zona} " &
+               $"(flexible ≤ {N(flex, 0)}, rígido ≥ {N(rigi, 0)})."
+    End Function
+
+    ''' <summary>Pisos donde se supera el límite: "desde el piso P15 hacia arriba", "entre los pisos P8 y P20"…</summary>
+    Public Shared Function PisosQueSuperan(l As IEnumerable(Of DerivaInforme), lim As Double) As String
+        Dim orden = l.OrderBy(Function(x) x.Z).ToList()
+        Dim i0 = orden.FindIndex(Function(x) x.Deriva > lim), i1 = orden.FindLastIndex(Function(x) x.Deriva > lim)
+        If i0 < 0 Then Return ""
+        If i0 = i1 Then Return $"en el piso {orden(i0).Piso}"
+        If i1 = orden.Count - 1 Then Return $"desde el piso {orden(i0).Piso} hacia arriba"
+        Return $"entre los pisos {orden(i0).Piso} y {orden(i1).Piso}"
     End Function
 
     ' ── ALR ──────────────────────────────────────────────────────────────────
@@ -558,9 +653,20 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
                    "pero en la revisión se verificará que su detallado de confinamiento sea acorde con esa demanda."
         End If
         If sobre.Count = 0 Then txt &= $" Ningún muro supera el {PctCorto(lim)}."
+        If prot.Count > 0 Then
+            Dim cargados = comp.Where(Function(a) a.ALR_D > moderado AndAlso a.ALR_D <= lim).ToList()
+            If cargados.Count > 0 Then
+                txt &= $" De los {comp.Count} muros no protagónicos, {cargados.Count} {If(cargados.Count = 1, "pasa", "pasan")} del nivel moderado " &
+                       $"({PctCorto(moderado)}){If(sobreComp.Count > 0, " sin llegar al límite", "")}; los más cargados: {ListaMasCargados(cargados, 4)}."
+            End If
+        End If
         s.Texto = txt
         s.Verificacion = If(sobreProt.Count > 0, VerificacionInforme.NoCumple, VerificacionInforme.Cumple)
         Return s
+    End Function
+
+    Private Shared Function ListaMasCargados(l As IEnumerable(Of MuroALRInforme), maximo As Integer) As String
+        Return UnirConY(l.OrderByDescending(Function(a) a.ALR_D).Take(maximo).Select(Function(a) $"{a.Label} ({Pct(a.ALR_D, 1)})").ToList())
     End Function
 
     Private Shared Function ListaLabels(l As IEnumerable(Of MuroALRInforme), Optional maximo As Integer = 8) As String
@@ -598,13 +704,26 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
     End Function
 
     ' ── Espesores ────────────────────────────────────────────────────────────
+    ''' <summary>Variaciones de espesor que se describen por grupo; el resto se cuenta.</summary>
+    Private Const MAX_PATRONES As Integer = 3
+
     Public Shared Function DescribirGrupo(g As EspesoresGrupo) As String
         If Double.IsNaN(g.TwBase) Then Return ""
-        Dim quien = $"los muros {If(g.Protagonicos, "protagónicos", "no protagónicos")} en dirección {g.Direccion}"
-        Dim txt = $"{quien} tienen {N(g.TwBase)} m en la base"
-        If g.Reducciones.Count = 0 Then Return txt & " y lo mantienen en toda la altura"
-        Dim reds = g.Reducciones.Select(Function(r) $"{N(r.Key)} m a partir del piso {r.Value}").ToList()
-        Return txt & ", con reducción a " & UnirConY(reds)
+        Dim tipo = If(g.Protagonicos, "protagónico", "no protagónico")
+        Dim tipos = If(g.Protagonicos, "protagónicos", "no protagónicos")
+        Dim tramos = Function(p As PatronEspesor) As String
+                         If p.Tramos.Count = 1 Then Return $"{N(p.Tramos(0).Key)} m en toda la altura"
+                         Return $"{N(p.Tramos(0).Key)} m en la base y " &
+                                UnirConY(p.Tramos.Skip(1).Select(Function(q) $"{N(q.Key)} m desde el piso {q.Value}").ToList())
+                     End Function
+        If g.Patrones.Count = 1 Then
+            Return If(g.NMuros = 1, $"el muro {tipo} en {g.Direccion} tiene {tramos(g.Patrones(0))}",
+                                    $"los {g.NMuros} muros {tipos} en {g.Direccion} tienen {tramos(g.Patrones(0))}")
+        End If
+        Dim partes = g.Patrones.Take(MAX_PATRONES).Select(Function(p) $"{p.NMuros} {If(p.NMuros = 1, "tiene", "tienen")} {tramos(p)}").ToList()
+        Dim resto = g.Patrones.Skip(MAX_PATRONES).Sum(Function(p) p.NMuros)
+        If resto > 0 Then partes.Add($"{resto} {If(resto = 1, "tiene otra variación", "tienen otras variaciones")}")
+        Return $"de los {g.NMuros} muros {tipos} en {g.Direccion}, {String.Join("; ", partes)}"
     End Function
 
     Public Shared Function Espesores(d As DatosInformeEstado) As SeccionRedactada
@@ -674,7 +793,10 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
     Public Shared Function Torsion(d As DatosInformeEstado) As String
         Dim tx = MaxTorsion(d.TorsionX), ty = MaxTorsion(d.TorsionY)
         If tx Is Nothing AndAlso ty Is Nothing Then
-            Return "La torsión no se evaluó: falta en el proyecto la tabla Story Max Over Avg Displacements de ETABS con casos de sismo."
+            Return "La torsión no se evaluó: " &
+                   If(d.HojaDesplaz <> "" AndAlso d.HojaDesplaz.IndexOf("Max Over Avg", StringComparison.OrdinalIgnoreCase) < 0,
+                      $"el proyecto tiene la tabla {d.HojaDesplaz}, que no trae el desplazamiento máximo y el promedio de cada piso; ", "") &
+                   "falta la tabla Story Max Over Avg Displacements de ETABS con casos de sismo."
         End If
         Dim partes As New List(Of String), juicios As New List(Of String)
         For Each par In {Tuple.Create("X", tx), Tuple.Create("Y", ty)}
@@ -721,25 +843,87 @@ Public NotInheritable Class InformeEstadoMurosRedaccion
     End Function
 
     ' ── Análisis preliminar y recomendaciones ────────────────────────────────
-    ''' <summary>Viñetas que ARCO propone a partir de los datos; el ingeniero las edita o agrega las suyas.</summary>
+    ''' <summary>
+    ''' Viñetas que ARCO propone: qué hacer y dónde, sin repetir las observaciones de las tablas. El ingeniero
+    ''' las edita o agrega las suyas.
+    ''' </summary>
     Public Shared Function Recomendaciones(d As DatosInformeEstado) As List(Of String)
         Dim l As New List(Of String)
-        Dim esp = Espesores(d)
-        If esp.Verificacion <> VerificacionInforme.SinDato Then l.Add("En cuanto a espesores: " & Char.ToLower(esp.Texto(0)) & esp.Texto.Substring(1))
-        Dim axial = ALR(d)
-        If axial.Verificacion <> VerificacionInforme.SinDato Then l.Add(axial.Texto)
-        Dim der = Derivas(d)
-        If der.Verificacion = VerificacionInforme.NoCumple Then
-            l.Add("Las derivas no cumplen el límite de la NSR-10 en todas las condiciones analizadas: se recomienda rigidizar " &
-                  "la estructura (aumentar el espesor o la longitud de los muros protagónicos de la dirección que gobierna).")
-        ElseIf der.Verificacion = VerificacionInforme.Cumple Then
-            l.Add("Las derivas cumplen el límite de la NSR-10 en ambas direcciones.")
+        Dim der = RecomendacionDerivas(d)
+        If der <> "" Then l.Add(der)
+
+        Dim flex = InformeEstadoMurosGraficos.RIGIDEZ_FLEXIBLE
+        Dim rig = {d.RigidezX, d.RigidezY}.Where(Function(v) v > 0).ToList()
+        If rig.Count > 0 AndAlso rig.Min() <= flex * RIGIDEZ_CERCA Then
+            l.Add($"Definir la rigidez lateral antes de avanzar en el refuerzo: el índice H/Tcr ({N(rig.Min(), 1)}) está " &
+                  If(rig.Min() <= flex, "en la zona flexible.", "cerca de la zona flexible."))
         End If
+
+        If d.ALR.Count > 0 Then
+            Dim lim = d.LimALR.Limite, alerta = d.LimALR.Alerta
+            Dim pMal = d.ALR.Where(Function(a) a.Protagonico AndAlso a.ALR_D > lim).ToList()
+            Dim pAviso = d.ALR.Where(Function(a) a.Protagonico AndAlso a.ALR_D > alerta AndAlso a.ALR_D <= lim).ToList()
+            Dim cAviso = d.ALR.Where(Function(a) Not a.Protagonico AndAlso a.ALR_D > alerta).ToList()
+            If pMal.Count > 0 Then l.Add($"Bajar la carga axial de los protagónicos {ListaMasCargados(pMal, 6)}: superan el límite de {PctCorto(lim)} de f'c·Ag (más sección o mayor f'c).")
+            If pAviso.Count > 0 Then l.Add($"Controlar la carga axial de los protagónicos {ListaMasCargados(pAviso, 6)}: pasan del nivel de aviso de {PctCorto(alerta)}.")
+            If cAviso.Count > 0 Then
+                l.Add($"Verificar espesor y confinamiento de los muros no protagónicos con carga axial por encima del {PctCorto(alerta)}: " &
+                      ListaMasCargados(cAviso, 6) & If(cAviso.Count > 6, $" ({cAviso.Count} en total).", "."))
+            End If
+            If pMal.Count + pAviso.Count + cAviso.Count = 0 Then
+                l.Add($"La carga axial no condiciona esta etapa: la relación máxima es {Pct(d.ALR.Max(Function(a) a.ALR_D), 1)} de f'c·Ag, sin pasar del nivel de aviso de {PctCorto(alerta)}.")
+            End If
+        End If
+
         If d.FactorForma > 0 AndAlso EsMuyAlargada(d) Then l.Add(AdvertenciaForma(d))
-        If EsIrregularTorsion(MaxTorsion(d.TorsionX)) OrElse EsIrregularTorsion(MaxTorsion(d.TorsionY)) Then
-            l.Add(Torsion(d) & " Se recomienda confirmar el valor de φp usado para R y revisar la ubicación de los muros.")
+        Dim tx = MaxTorsion(d.TorsionX), ty = MaxTorsion(d.TorsionY)
+        If EsIrregularTorsion(tx) OrElse EsIrregularTorsion(ty) Then
+            Dim partes = {Tuple.Create("X", tx), Tuple.Create("Y", ty)}.Where(Function(p) EsIrregularTorsion(p.Item2)).
+                         Select(Function(p) $"{N(p.Item2.Relacion)} en {p.Item1}").ToList()
+            l.Add($"Confirmar el valor de φp usado para R y revisar la ubicación de los muros: la relación de deriva máxima a promedio llega a {UnirConY(partes)} (irregularidad torsional).")
+        ElseIf tx Is Nothing AndAlso ty Is Nothing AndAlso d.FactorForma > 0 Then
+            l.Add("Evaluar la irregularidad torsional, que queda pendiente: falta la tabla Story Max Over Avg Displacements de ETABS.")
         End If
         Return l
+    End Function
+
+    Private Class CondicionDeriva
+        Public Direccion As String
+        Public Modelo As String
+        Public Perfil As List(Of DerivaInforme)
+        Public Limite As Double
+        Public Function Maxima() As Double
+            Return MaxDeriva(Perfil).Deriva
+        End Function
+    End Class
+
+    ''' <summary>Dirección que gobierna (mayor deriva / límite entre los modelos incluidos), desde qué piso y qué muros.</summary>
+    Private Shared Function RecomendacionDerivas(d As DatosInformeEstado) As String
+        Dim cond As New List(Of CondicionDeriva)
+        If d.IncluirElastica Then
+            cond.Add(New CondicionDeriva With {.Direccion = "X", .Modelo = "sin fisurar", .Perfil = d.DerivasX, .Limite = d.LimDeriva.Elastico})
+            cond.Add(New CondicionDeriva With {.Direccion = "Y", .Modelo = "sin fisurar", .Perfil = d.DerivasY, .Limite = d.LimDeriva.Elastico})
+        End If
+        If d.IncluirAgrietada Then
+            cond.Add(New CondicionDeriva With {.Direccion = "X", .Modelo = "fisurada", .Perfil = d.DerivasCrX, .Limite = d.LimDeriva.Fisurado})
+            cond.Add(New CondicionDeriva With {.Direccion = "Y", .Modelo = "fisurada", .Perfil = d.DerivasCrY, .Limite = d.LimDeriva.Fisurado})
+        End If
+        Dim mal = cond.Where(Function(q) q.Perfil.Count > 0 AndAlso q.Maxima() > q.Limite).OrderByDescending(Function(q) q.Maxima() / q.Limite).ToList()
+        If mal.Count = 0 Then
+            If Derivas(d).Verificacion <> VerificacionInforme.Cumple Then Return ""
+            Return $"Las derivas cumplen el límite {If(d.LimDeriva.ElasticoAjustado OrElse d.LimDeriva.FisuradoPropio > 0, "adoptado para el proyecto", "de la NSR-10")} en ambas direcciones."
+        End If
+        Dim g = mal.First()
+        Dim txt = $"Rigidizar la estructura en {g.Direccion}, la dirección que gobierna: la deriva {g.Modelo} llega a {Pct(g.Maxima())} " &
+                  $"frente a {PctLimite(g.Limite)} y supera el límite {PisosQueSuperan(g.Perfil, g.Limite)}."
+        Dim otra = mal.FirstOrDefault(Function(q) q.Direccion <> g.Direccion)
+        If otra IsNot Nothing Then
+            txt &= $" En {otra.Direccion} también se supera, {PisosQueSuperan(otra.Perfil, otra.Limite)} (deriva {otra.Modelo} de {Pct(otra.Maxima())})."
+        End If
+        Dim dirr = If(g.Direccion = "X", eDireccion.X, eDireccion.Y)
+        Dim muros = d.Muros.Where(Function(m) m.Direccion = dirr AndAlso m.Protagonico).OrderByDescending(Function(m) m.PorcV).Take(4).Select(Function(m) m.Label).ToList()
+        Return txt & " Evaluar mayor espesor o longitud" &
+               If(muros.Count > 0, $", empezando por los protagónicos que toman más cortante en {g.Direccion}: {UnirConY(muros)}.", " de los muros de esa dirección.")
     End Function
 
     Private Shared Function UnirConY(xs As IList(Of String)) As String
