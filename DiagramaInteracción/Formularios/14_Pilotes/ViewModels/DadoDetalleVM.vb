@@ -341,6 +341,32 @@ Public Class DadoDetalleVM
         End Get
     End Property
 
+    ' ── Carga lateral en los pilotes ────────────────────────────
+
+    Public ReadOnly Property CD_Lateral As Double
+        Get
+            Return Resultado.CD_Lateral
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Cortante_Pilote As Double
+        Get
+            Return Resultado.CD_Cortante_Pilote
+        End Get
+    End Property
+
+    Public ReadOnly Property ResumenLateral As String
+        Get
+            If Resultado.Vu_Pilote_Max < 0.01 Then Return "Sin fuerza horizontal en las combinaciones de diseño."
+            Dim tp = If(TipoDado IsNot Nothing AndAlso TipoDado.Pilotes.Count > 0,
+                        Contenedor?.BuscarTipoPilote(TipoDado.Pilotes(0).NombreTipoPilote), Nothing)
+            Dim qlat = If(tp IsNot Nothing AndAlso tp.Qlat_Admisible > 0, $"Qlat = {tp.Qlat_Admisible:0} kN", "Qlat no definido (no se chequea)")
+            Return $"V por pilote = {Resultado.Vu_Pilote_Max:0.0} kN ({Resultado.Combo_Gob_Lateral}) · reparto igual entre " &
+                   $"{Resultado.PorPilote.Count} pilotes (cabezal rígido) · {qlat}. φVc: sección circular, bw = D, d = 0.8D, " &
+                   "con la axial del pilote; solo concreto."
+        End Get
+    End Property
+
     ' ── Dado combinado ─────────────────────────────────────────
 
     Public ReadOnly Property EsCombinado As Boolean

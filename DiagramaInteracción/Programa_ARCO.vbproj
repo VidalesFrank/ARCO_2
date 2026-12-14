@@ -923,6 +923,8 @@
     <Compile Include="Formularios\14_Pilotes\Services\STMService.vb" />
     <Compile Include="Formularios\14_Pilotes\Services\DadoChequeosService.vb" />
     <Compile Include="Formularios\14_Pilotes\Services\DadoCombinadoService.vb" />
+    <Compile Include="Formularios\14_Pilotes\Services\PiloteVeredictoService.vb" />
+    <Compile Include="Formularios\14_Pilotes\Services\PilotesHistorialService.vb" />
     <Compile Include="Formularios\14_Pilotes\ViewModels\ObservableVM.vb" />
     <Compile Include="Formularios\14_Pilotes\ViewModels\RelayCommand.vb" />
     <Compile Include="Formularios\14_Pilotes\ViewModels\TipoPiloteVM.vb" />

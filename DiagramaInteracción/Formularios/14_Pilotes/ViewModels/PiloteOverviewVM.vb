@@ -96,7 +96,10 @@ Public Class PiloteOverviewVM
     ''' <summary>
     ''' Opciones del combo "Colorear por" de la planta de cimentación.
     ''' Las claves coinciden con lo que lee ColorDePorEstado en el code-behind:
-    '''   CDMin        · Peor C/D entre compresión y tracción (default).
+    '''   CDMin        · Peor C/D entre TODOS los chequeos, pilotes y dado (default).
+    '''   CDPilotes    · Peor C/D de los pilotes (axial, lateral, flexo-compresión).
+    '''   CDDado       · Peor C/D del dado (STM, punzonamiento, ld, cuantía, combinado).
+    '''   CDLateral    · Peor entre lateral geotécnico y cortante del pilote.
     '''   CDCompresion · Solo C/D compresión.
     '''   CDTraccion   · Solo C/D tracción (muchos apoyos quedarán grises por N/A).
     '''   CDSTM        · Peor C/D del modelo puntal-tensor (puntal/tensores/nodo).
@@ -105,6 +108,9 @@ Public Class PiloteOverviewVM
     ''' </summary>
     Public ReadOnly Property ModosColorPlanta As New ObservableCollection(Of String) From {
         "C/D mínimo",
+        "C/D pilotes",
+        "C/D dado",
+        "C/D lateral",
         "C/D compresión",
         "C/D tracción",
         "C/D STM",
@@ -134,6 +140,9 @@ Public Class PiloteOverviewVM
 
     Private Shared Function ClaveDesdeLabel(label As String) As String
         Select Case label
+            Case "C/D pilotes" : Return "CDPilotes"
+            Case "C/D dado" : Return "CDDado"
+            Case "C/D lateral" : Return "CDLateral"
             Case "C/D compresión" : Return "CDCompresion"
             Case "C/D tracción" : Return "CDTraccion"
             Case "C/D STM" : Return "CDSTM"
@@ -145,6 +154,9 @@ Public Class PiloteOverviewVM
 
     Private Shared Function LabelDesdeClave(clave As String) As String
         Select Case clave
+            Case "CDPilotes" : Return "C/D pilotes"
+            Case "CDDado" : Return "C/D dado"
+            Case "CDLateral" : Return "C/D lateral"
             Case "CDCompresion" : Return "C/D compresión"
             Case "CDTraccion" : Return "C/D tracción"
             Case "CDSTM" : Return "C/D STM"
@@ -368,7 +380,7 @@ Public Class PiloteOverviewVM
         Get
             ' VB.NET: List(Of T).Count es Property sin parámetros, no acepta
             ' lambda; se usa Where+Count() (feedback_vbnet_count_lambda).
-            Return Modelo.Dados.Where(Function(d) EsCumplimientoOk(d)).Count()
+            Return Modelo.Dados.Where(Function(d) PiloteVeredictoService.Cumple(d)).Count()
         End Get
     End Property
     Public ReadOnly Property PorcentajeCumplimiento As Double
@@ -384,18 +396,10 @@ Public Class PiloteOverviewVM
     ''' </summary>
     Public ReadOnly Property NumNoCumplen As Integer
         Get
-            Return Modelo.Dados.Where(Function(d) NoCumpleAlguno(d)).Count()
+            Return Modelo.Dados.Where(Function(d) PiloteVeredictoService.NoCumple(d)).Count()
         End Get
     End Property
 
-    Private Shared Function NoCumpleAlguno(d As Dado) As Boolean
-        Dim u = PiloteService.UMBRAL_CD
-        If d.CD_Compresion > 0 AndAlso d.CD_Compresion < u Then Return True
-        If d.CD_Traccion > 0 AndAlso d.CD_Traccion < u Then Return True
-        If d.CD_Compresion_Estructural > 0 AndAlso d.CD_Compresion_Estructural < u Then Return True
-        If d.CD_Traccion_Estructural > 0 AndAlso d.CD_Traccion_Estructural < u Then Return True
-        Return False
-    End Function
 
     ''' <summary>Apoyos sin TipoDado asignado (no calculados).</summary>
     Public ReadOnly Property NumSinTipo As Integer
@@ -404,25 +408,19 @@ Public Class PiloteOverviewVM
         End Get
     End Property
 
-    ''' <summary>Top 10 apoyos ordenados por menor C/D compresión (los más críticos).</summary>
+    ''' <summary>
+    ''' Top 10 apoyos más críticos: menor C/D entre TODOS los chequeos (pilotes
+    ''' y dado). Antes ordenaba solo por C/D de compresión geotécnica.
+    ''' </summary>
     Public ReadOnly Property Top10Criticos As List(Of DadoVM)
         Get
             Return Dados.
-                Where(Function(d) d.CD_Compresion > 0).
-                OrderBy(Function(d) d.CD_Compresion).
+                Where(Function(d) d.PeorCD > 0).
+                OrderBy(Function(d) d.PeorCD).
                 Take(10).
                 ToList()
         End Get
     End Property
-
-    Private Function EsCumplimientoOk(d As Dado) As Boolean
-        Dim u = PiloteService.UMBRAL_CD
-        If d.CD_Compresion > 0 AndAlso d.CD_Compresion < u Then Return False
-        If d.CD_Traccion > 0 AndAlso d.CD_Traccion < u Then Return False
-        If d.CD_Compresion_Estructural > 0 AndAlso d.CD_Compresion_Estructural < u Then Return False
-        If d.CD_Traccion_Estructural > 0 AndAlso d.CD_Traccion_Estructural < u Then Return False
-        Return True
-    End Function
 
     ' ── Validación del dado seleccionado ─────────────────────────
 
@@ -461,6 +459,57 @@ Public Class PiloteOverviewVM
     Public ReadOnly Property CmdSeleccionarCombinaciones As RelayCommand
     Public ReadOnly Property CmdExportarExcel As RelayCommand
 
+    ' ── Deshacer (Ctrl+Z): giros, posición y grupos ──────────────
+
+    Public ReadOnly Property Historial As New PilotesHistorial()
+
+    Public ReadOnly Property PuedeDeshacer As Boolean
+        Get
+            Return Historial.PuedeDeshacer
+        End Get
+    End Property
+
+    Public ReadOnly Property TextoDeshacer As String
+        Get
+            Return If(Historial.PuedeDeshacer, "Deshacer: " & Historial.ProximaDescripcion, "Deshacer")
+        End Get
+    End Property
+
+    ''' <summary>Foto del estado ANTES de un cambio de disposición.</summary>
+    Friend Sub RegistrarDeshacer(descripcion As String)
+        Historial.Registrar(Modelo, descripcion)
+        NotificarHistorial()
+    End Sub
+
+    Private Sub NotificarHistorial()
+        OnPropertyChanged(NameOf(PuedeDeshacer))
+        OnPropertyChanged(NameOf(TextoDeshacer))
+    End Sub
+
+    ''' <summary>
+    ''' Deshace el último giro, cambio de posición o agrupación. Devuelve qué
+    ''' se deshizo, o Nothing si no había nada.
+    ''' </summary>
+    Public Function Deshacer() As String
+        Dim seleccionado = DadoSeleccionado?.Modelo
+        Dim desc = Historial.Deshacer(Modelo)
+        If desc Is Nothing Then Return Nothing
+        RefrescarDadosVM()
+        RecalcularYRefrescar()
+        If seleccionado IsNot Nothing Then DadoSeleccionado = Dados.FirstOrDefault(Function(x) x.Modelo Is seleccionado)
+        OnPropertyChanged(NameOf(NumApoyos))
+        OnPropertyChanged(NameOf(CombinacionesDelSeleccionado))
+        OnPropertyChanged(NameOf(TextoHeaderDetalle))
+        NotificarHistorial()
+        Return desc
+    End Function
+
+    Private Shared Function Rotulo(dados As IEnumerable(Of Dado)) As String
+        Dim l = dados.ToList()
+        If l.Count = 1 Then Return l(0).EtiquetaApoyos()
+        Return $"{l.Count} apoyos"
+    End Function
+
     ' ── Rotación de dados ─────────────────────────────────────────
 
     ''' <summary>
@@ -496,15 +545,16 @@ Public Class PiloteOverviewVM
     ''' </summary>
     Public Sub CambiarAngulos(dados As IEnumerable(Of Dado), nuevoAngulo As Func(Of Dado, Double))
         If dados Is Nothing OrElse nuevoAngulo Is Nothing Then Return
-        Dim n = 0
-        For Each d In dados.ToList()
-            Dim a = DadoVM.NormalizarAngulo(nuevoAngulo(d))
-            If a = d.AnguloPlanta Then Continue For
-            d.AnguloPlanta = a
-            VMDe(d)?.NotificarAngulos()
-            n += 1
+        Dim cambios = dados.ToList().
+            Select(Function(d) New With {.D = d, .A = DadoVM.NormalizarAngulo(nuevoAngulo(d))}).
+            Where(Function(x) x.A <> x.D.AnguloPlanta).ToList()
+        If cambios.Count = 0 Then Return
+        RegistrarDeshacer("giro de " & Rotulo(cambios.Select(Function(x) x.D)))
+        For Each x In cambios
+            x.D.AnguloPlanta = x.A
+            VMDe(x.D)?.NotificarAngulos()
         Next
-        If n > 0 Then RecalcularYRefrescar()
+        RecalcularYRefrescar()
     End Sub
 
     Public Sub GirarDados(dados As IEnumerable(Of Dado), delta As Double)
@@ -525,6 +575,7 @@ Public Class PiloteOverviewVM
         If dados Is Nothing Then Return
         Dim lista = dados.ToList()
         If lista.Count = 0 Then Return
+        RegistrarDeshacer("posición de " & Rotulo(lista))
         For Each d In lista
             accion(d)
             VMDe(d)?.NotificarAngulos()
@@ -563,6 +614,7 @@ Public Class PiloteOverviewVM
     ''' </summary>
     Public Function AplicarAnguloAMismoTipo(dvm As DadoVM) As Integer
         If dvm Is Nothing OrElse String.IsNullOrEmpty(dvm.NombreTipoDado) Then Return 0
+        RegistrarDeshacer($"giro del tipo {dvm.NombreTipoDado}")
         Dim n = 0
         For Each otro In Dados
             If otro Is dvm Then Continue For
@@ -573,7 +625,7 @@ Public Class PiloteOverviewVM
                 n += 1
             End If
         Next
-        If n > 0 Then RecalcularYRefrescar()
+        If n > 0 Then RecalcularYRefrescar() Else Historial.DescartarUltima() : NotificarHistorial()
         Return n
     End Function
 
@@ -582,7 +634,9 @@ Public Class PiloteOverviewVM
     ''' coordenadas). soloVacios = no pisar ángulos puestos a mano.
     ''' </summary>
     Public Function LeerOrientacionColumnas(soloVacios As Boolean) As Integer
+        RegistrarDeshacer("orientación de columnas")
         Dim n = PiloteImportService.LeerOrientacionColumnas(Proyecto, Modelo, soloVacios)
+        If n = 0 Then Historial.DescartarUltima() : NotificarHistorial()
         For Each dvm In Dados
             dvm.NotificarAngulos()
         Next
@@ -600,6 +654,7 @@ Public Class PiloteOverviewVM
         If principal Is Nothing OrElse otros Is Nothing Then Return
         Dim lista = otros.Where(Function(o) o IsNot principal).Select(Function(o) o.Modelo).ToList()
         If lista.Count = 0 Then Return
+        RegistrarDeshacer("agrupar " & principal.Modelo.EtiquetaApoyos() & " + " & Rotulo(lista))
         DadoCombinadoService.Agrupar(Modelo, principal.Modelo, lista)
         TrasCambioDeGrupos(principal.Modelo)
     End Sub
@@ -607,6 +662,7 @@ Public Class PiloteOverviewVM
     ''' <summary>Devuelve cada apoyo agrupado a su propio dado.</summary>
     Public Sub DesagruparApoyos(dvm As DadoVM)
         If dvm Is Nothing OrElse Not dvm.EsCombinado Then Return
+        RegistrarDeshacer("desagrupar " & dvm.Modelo.EtiquetaApoyos())
         DadoCombinadoService.Desagrupar(Modelo, dvm.Modelo)
         TrasCambioDeGrupos(dvm.Modelo)
     End Sub
@@ -614,8 +670,10 @@ Public Class PiloteOverviewVM
     ''' <summary>Aplica una lista de grupos (el primero de cada uno es el principal).</summary>
     Public Sub AplicarGrupos(grupos As IEnumerable(Of List(Of Dado)))
         Dim ultimo As Dado = Nothing
-        For Each g In grupos
-            If g Is Nothing OrElse g.Count < 2 Then Continue For
+        Dim validos = grupos.Where(Function(g) g IsNot Nothing AndAlso g.Count >= 2).ToList()
+        If validos.Count = 0 Then Return
+        RegistrarDeshacer($"agrupar {validos.Count} dado(s) sugerido(s)")
+        For Each g In validos
             DadoCombinadoService.Agrupar(Modelo, g(0), g.Skip(1))
             ultimo = g(0)
         Next
@@ -788,6 +846,8 @@ Public Class PiloteOverviewVM
             PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo) : DadoChequeosService.EvaluarTodos(Modelo)
         End If
 
+        ' Las fotos de deshacer apuntan a los apoyos de antes de importar.
+        Historial.Limpiar() : NotificarHistorial()
         RefrescarDadosVM()
         OnPropertyChanged(NameOf(NumApoyos))
         OnPropertyChanged(NameOf(NumApoyosCumplen))

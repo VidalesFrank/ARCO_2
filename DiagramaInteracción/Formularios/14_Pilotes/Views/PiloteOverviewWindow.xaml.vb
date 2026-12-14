@@ -110,7 +110,37 @@ Partial Public Class PiloteOverviewWindow
             Case System.Windows.Input.Key.O
                 EjecutarAccionArchivo(AccionAbrirProyecto)
                 e.Handled = True
+            Case System.Windows.Input.Key.Z
+                ' En un cuadro de texto, Ctrl+Z es el deshacer del texto.
+                If TypeOf Keyboard.FocusedElement Is System.Windows.Controls.Primitives.TextBoxBase Then Return
+                DeshacerCambio()
+                e.Handled = True
         End Select
+    End Sub
+
+    ' ── Deshacer (giros, posición, grupos) ──────────────────────
+
+    Private Sub MnuDeshacer_Click(sender As Object, e As RoutedEventArgs)
+        DeshacerCambio()
+    End Sub
+
+    Private Sub DeshacerCambio()
+        If Not _vm.PuedeDeshacer Then
+            MostrarAvisoPlanta("Nada que deshacer.")
+            Return
+        End If
+        ConfirmarEdicionesPendientes()
+        Dim desc = _vm.Deshacer()
+        ' La selección puede apuntar a apoyos que el deshacer volvió a agrupar.
+        _selPlanta.RemoveWhere(Function(d) Not _vm.Modelo.Dados.Contains(d))
+        DibujarPlanta()
+        If desc IsNot Nothing Then MostrarAvisoPlanta("Deshecho: " & desc)
+    End Sub
+
+    ''' <summary>Mensaje breve en la barra de ayuda de la planta.</summary>
+    Private Sub MostrarAvisoPlanta(texto As String)
+        If LblInfoPlanta Is Nothing Then Return
+        LblInfoPlanta.Text = texto & Environment.NewLine & TextoAyudaPlanta()
     End Sub
 
     Private Sub EjecutarAccionArchivo(accion As Action)
@@ -966,6 +996,10 @@ Partial Public Class PiloteOverviewWindow
     End Sub
 
     Private Sub CanvasPlanta_MouseMove(sender As Object, e As MouseEventArgs)
+        If _enRecuadro Then
+            ActualizarRecuadro(e.GetPosition(CanvasPlanta))
+            Return
+        End If
         If Not _enPan OrElse CanvasPlanta Is Nothing Then Return
         Dim p = e.GetPosition(CanvasPlanta)
         If Not _panMovio Then
@@ -1553,13 +1587,20 @@ Partial Public Class PiloteOverviewWindow
                 Return ColorPorCD(MenorPositivo(d.CD_Traccion, d.CD_Traccion_Estructural))
             Case "CDSTM"
                 Return ColorPorCD(PeorCDSTM(d))
+            Case "CDPilotes"
+                Return ColorPorCD(PiloteVeredictoService.PeorCD(d, PiloteVeredictoService.eGrupoChequeo.Pilotes))
+            Case "CDDado"
+                Return ColorPorCD(PiloteVeredictoService.PeorCD(d, PiloteVeredictoService.eGrupoChequeo.Dado))
+            Case "CDLateral"
+                Return ColorPorCD(MenorPositivo(d.CD_Lateral, d.CD_Cortante_Pilote))
             Case "PuMax"
                 Return ColorPorPuMax(d.Pu_Pilote_Max)
             Case "TipoDado"
                 Return ColorPorTipoDado(d.NombreTipoDado)
             Case Else
-                ' Modo CDMin: peor C/D entre los 4 chequeos (ignora los = 0).
-                Return ColorPorCD(PeorCDActiva(d))
+                ' Modo CDMin: peor C/D entre TODOS los chequeos, pilotes y dado
+                ' (PiloteVeredictoService; ignora los = 0).
+                Return ColorPorCD(PiloteVeredictoService.PeorCD(d))
         End Select
     End Function
 
@@ -1574,21 +1615,6 @@ Partial Public Class PiloteOverviewWindow
         If d.CD_STM_Nodo > 0 Then valores.Add(d.CD_STM_Nodo)
         If d.CD_STM_Tensor_X > 0 Then valores.Add(d.CD_STM_Tensor_X)
         If d.CD_STM_Tensor_Y > 0 Then valores.Add(d.CD_STM_Tensor_Y)
-        If valores.Count = 0 Then Return 0
-        Return valores.Min()
-    End Function
-
-    ''' <summary>
-    ''' Peor C/D entre los cuatro chequeos (geot comp, geot tracc, estr comp,
-    ''' estr tracc), ignorando los que vienen con sentinela 0 = "no aplica".
-    ''' Devuelve 0 si ninguno aplica.
-    ''' </summary>
-    Private Shared Function PeorCDActiva(d As Dado) As Double
-        Dim valores As New List(Of Double)
-        If d.CD_Compresion > 0 Then valores.Add(d.CD_Compresion)
-        If d.CD_Traccion > 0 Then valores.Add(d.CD_Traccion)
-        If d.CD_Compresion_Estructural > 0 Then valores.Add(d.CD_Compresion_Estructural)
-        If d.CD_Traccion_Estructural > 0 Then valores.Add(d.CD_Traccion_Estructural)
         If valores.Count = 0 Then Return 0
         Return valores.Min()
     End Function
@@ -1673,7 +1699,10 @@ Partial Public Class PiloteOverviewWindow
                       $"   θ dado {d.AnguloPlanta:0.#}° · θ col {d.AnguloColumna:0.#}°", "")
         Dim linea1 = $"{d.EtiquetaApoyos()} ({tipo})   dado: {dado}{giro}"
         Dim linea2 = $"Geot: comp {fmt(d.CD_Compresion)} · tracc {fmt(d.CD_Traccion)}      " &
-                     $"Estr: comp {fmt(d.CD_Compresion_Estructural)} · tracc {fmt(d.CD_Traccion_Estructural)}"
+                     $"Estr: comp {fmt(d.CD_Compresion_Estructural)} · tracc {fmt(d.CD_Traccion_Estructural)}" &
+                     Environment.NewLine &
+                     $"Lateral: V/pilote {d.Vu_Pilote_Max:0.0} kN · geot {fmt(d.CD_Lateral)} · φVc {fmt(d.CD_Cortante_Pilote)}      " &
+                     $"Mín. de todos {fmt(PiloteVeredictoService.PeorCD(d))} ({PiloteVeredictoService.Gobernante(d)})"
 
         ' Tercera línea opcional: distribución P_i para la combinación que
         ' gobierna compresión (muestra el análisis biaxial con tensor 2x2).
@@ -1926,8 +1955,8 @@ Partial Public Class PiloteOverviewWindow
     ' ── Planta: selección y menú contextual ──────────────────────
 
     Private Function TextoAyudaPlanta() As String
-        Dim ayuda = "Clic: seleccionar · Ctrl+clic: varios · Doble clic: detalle" & Environment.NewLine &
-                    "Clic derecho en apoyo: girar / agrupar · Clic derecho + arrastrar: mover · Rueda: zoom"
+        Dim ayuda = "Clic: seleccionar · Ctrl+clic: varios · Arrastrar: recuadro (→ dentro, ← tocados) · Doble clic: detalle" & Environment.NewLine &
+                    "Clic derecho en apoyo: girar / agrupar · Clic derecho + arrastrar: mover · Rueda: zoom · Ctrl+Z: deshacer"
         If _selPlanta.Count = 0 Then Return ayuda
         Return $"{_selPlanta.Count} apoyo(s) seleccionado(s): " &
                String.Join(", ", _selPlanta.Take(6).Select(Function(d) d.EtiquetaApoyos())) &
@@ -1959,10 +1988,84 @@ Partial Public Class PiloteOverviewWindow
         PintarSeleccionPlanta()
     End Sub
 
-    ''' <summary>Clic en el fondo de la planta (no en un apoyo): quita la selección.</summary>
+    ' ── Selección por recuadro (convención de CAD) ──────────────
+    ' Arrastrar con el botón izquierdo desde el fondo:
+    '   hacia la DERECHA  → ventana: solo los apoyos completamente dentro
+    '   hacia la IZQUIERDA → captura: los que el recuadro toque
+    ' Ctrl agrega a la selección. Un clic sin arrastrar en el fondo la quita.
+
+    Private _enRecuadro As Boolean
+    Private _recuadroMovio As Boolean
+    Private _recuadroInicio As Point
+    Private _recuadro As Rectangle
+
+    ''' <summary>Clic en el fondo de la planta (no en un apoyo): empieza el recuadro.</summary>
     Private Sub CanvasPlanta_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
-        If (Keyboard.Modifiers And ModifierKeys.Control) <> 0 Then Return
-        LimpiarSeleccionPlanta()
+        If e.Handled OrElse CanvasPlanta Is Nothing Then Return
+        _enRecuadro = True
+        _recuadroMovio = False
+        _recuadroInicio = e.GetPosition(CanvasPlanta)
+        CanvasPlanta.CaptureMouse()
+    End Sub
+
+    Private Sub ActualizarRecuadro(p As Point)
+        If Not _recuadroMovio Then
+            If Math.Abs(p.X - _recuadroInicio.X) + Math.Abs(p.Y - _recuadroInicio.Y) < 4 Then Return
+            _recuadroMovio = True
+            _recuadro = New Rectangle With {.StrokeThickness = 1, .IsHitTestVisible = False}
+            CanvasPlanta.Children.Add(_recuadro)
+        End If
+        Dim haciaDerecha = p.X >= _recuadroInicio.X
+        Dim br = BuscarBrush("BrushPiloteSelec")
+        Dim colorBase = If(TypeOf br Is SolidColorBrush, DirectCast(br, SolidColorBrush).Color, Colors.DodgerBlue)
+        _recuadro.Stroke = br
+        _recuadro.StrokeDashArray = If(haciaDerecha, Nothing, New DoubleCollection({4, 3}))
+        _recuadro.Fill = New SolidColorBrush(Color.FromArgb(If(haciaDerecha, CByte(40), CByte(25)),
+                                                            colorBase.R, colorBase.G, colorBase.B))
+        Canvas.SetLeft(_recuadro, Math.Min(p.X, _recuadroInicio.X))
+        Canvas.SetTop(_recuadro, Math.Min(p.Y, _recuadroInicio.Y))
+        _recuadro.Width = Math.Abs(p.X - _recuadroInicio.X)
+        _recuadro.Height = Math.Abs(p.Y - _recuadroInicio.Y)
+    End Sub
+
+    Private Sub CanvasPlanta_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+        If Not _enRecuadro Then Return
+        _enRecuadro = False
+        CanvasPlanta.ReleaseMouseCapture()
+        Dim ctrl = (Keyboard.Modifiers And ModifierKeys.Control) <> 0
+        If Not _recuadroMovio Then
+            If Not ctrl Then LimpiarSeleccionPlanta()
+            Return
+        End If
+        Dim p = e.GetPosition(CanvasPlanta)
+        CanvasPlanta.Children.Remove(_recuadro)
+        _recuadro = Nothing
+        SeleccionarEnRecuadro(_recuadroInicio, p, ctrl)
+        e.Handled = True
+    End Sub
+
+    ''' <summary>
+    ''' Selecciona los apoyos de la planta dentro del recuadro a–b (coordenadas
+    ''' del canvas). Ventana (b a la derecha de a): contenidos; captura: tocados.
+    ''' </summary>
+    Friend Sub SeleccionarEnRecuadro(a As Point, b As Point, agregar As Boolean)
+        Dim r As New Rect(a, b)
+        Dim ventana = b.X >= a.X
+        If Not agregar Then _selPlanta.Clear()
+        For Each kv In _formasPlanta
+            Dim sh = kv.Value
+            If sh.RenderSize.Width <= 0 AndAlso TypeOf sh IsNot Polygon Then Continue For
+            Dim bounds As Rect
+            Try
+                bounds = sh.TransformToAncestor(CanvasPlanta).TransformBounds(VisualTreeHelper.GetDescendantBounds(sh))
+            Catch ex As InvalidOperationException
+                Continue For
+            End Try
+            If bounds.IsEmpty Then Continue For
+            Dim dentro = If(ventana, r.Contains(bounds), r.IntersectsWith(bounds))
+            If dentro Then _selPlanta.Add(kv.Key)
+        Next
+        PintarSeleccionPlanta()
     End Sub
 
     Private Sub OnEscapeSeleccionPlanta(sender As Object, e As KeyEventArgs)
@@ -1992,6 +2095,10 @@ Partial Public Class PiloteOverviewWindow
                           cm.Items.Add(mi)
                       End Sub
 
+        If _vm.PuedeDeshacer Then
+            agregar(_vm.TextoDeshacer & "   (Ctrl+Z)", Sub() DeshacerCambio(), True)
+            cm.Items.Add(New Separator())
+        End If
         If n = 0 Then
             agregar("Sugerir dados combinados…", Sub() MnuSugerirGrupos_Click(Nothing, Nothing), True)
             agregar("Ajustar vista", Sub() BtnAjustarVista_Click(Nothing, Nothing), True)

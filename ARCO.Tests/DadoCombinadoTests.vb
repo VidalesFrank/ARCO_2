@@ -105,6 +105,40 @@ Public Class DadoCombinadoTests
         Assert.AreEqual(-500, f(1), 1.0E-6)
     End Sub
 
+    <TestMethod>
+    Public Sub ComboSoloEnElAgrupado_SeEvalua()
+        ' Antes se recorrían solo las combinaciones del apoyo principal.
+        Dim c = Caso(1000, 1000)
+        c.Dados(0).ApoyosAgrupados(0).Combinaciones.Add(New CombinacionDado With {.LoadCase = "SOLO_J2", .FZ = 800})
+        Dim r = Resultado(c)
+        Dim rc = r.PorCombinacion.SingleOrDefault(Function(x) x.LoadCase = "SOLO_J2")
+        Assert.IsNotNull(rc, "La combinación del agrupado entra al cálculo.")
+        Assert.AreEqual(800, rc.Fuerzas.Sum(), 1.0E-6)
+    End Sub
+
+    <TestMethod>
+    Public Sub Lateral_SumaLosApoyos()
+        Dim c = Caso(1000, 1000)
+        c.Dados(0).Combinaciones(0).VX = 100
+        c.Dados(0).ApoyosAgrupados(0).Combinaciones(0).VX = 140
+        c.Dados(0).ApoyosAgrupados(0).Combinaciones(0).VY = 70
+        Dim r = Resultado(c)
+        ' V = √(240² + 70²) = 250 kN / 2 pilotes
+        Assert.AreEqual(125, r.Vu_Pilote_Max, 1.0E-9)
+    End Sub
+
+    <TestMethod>
+    Public Sub MomentoResidual_SumaLosMomentosDeTodasLasColumnas()
+        Dim c = Caso(1000, 1000)
+        Dim d = c.Dados(0), td = c.TiposDado(0)
+        d.Combinaciones(0).MX = 100
+        d.ApoyosAgrupados(0).Combinaciones(0).MX = 60
+        d.Beta_M = 0.5
+        d.Combo_Gob_Compresion = "U1"
+        Dim f = DadoChequeosService.EvaluarFlexoPilotes(d, td, Resultado(c), c)
+        Assert.AreEqual(0.5 * 160 / 2, f.M_X_Pilote, 1.0E-9, "Antes solo tomaba el MX del principal.")
+    End Sub
+
     ' ─── Viga entre columnas ────────────────────────────────────────
 
     <TestMethod>

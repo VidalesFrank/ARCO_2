@@ -87,6 +87,10 @@
                                 <Separator/>
                                 <MenuItem Header="Guardar" InputGestureText="Ctrl+S" Click="MnuGuardar_Click"/>
                                 <MenuItem Header="Guardar como…" InputGestureText="Ctrl+Mayús+S" Click="MnuGuardarComo_Click"/>
+                                <Separator/>
+                                <MenuItem Header="{Binding TextoDeshacer}" InputGestureText="Ctrl+Z"
+                                          IsEnabled="{Binding PuedeDeshacer}" Click="MnuDeshacer_Click"
+                                          ToolTip="Deshace giros, posición del dado y agrupar/desagrupar apoyos."/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
@@ -502,7 +506,13 @@
                                         <TextBox Grid.Row="6" Grid.Column="2" Text="{Binding Qt_Admisible, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
                                                  FontSize="14" Padding="10,8" Margin="0,0,0,16"/>
 
-                                        <Border Grid.Row="7" Grid.ColumnSpan="3" Padding="12" CornerRadius="6"
+                                        <StackPanel Grid.Row="7" Grid.ColumnSpan="3">
+                                        <TextBlock Text="CAPACIDAD LATERAL Qlat [kN] — del estudio de suelos; 0 = no se chequea" FontSize="11"
+                                                   Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding Qlat_Admisible, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
+                                                 FontSize="14" Padding="10,8" Margin="0,0,0,16" HorizontalAlignment="Left" MinWidth="200"
+                                                 ToolTip="Se compara con el cortante horizontal por pilote: (VX, VY del apoyo) / número de pilotes. El cortante estructural (φVc) se chequea siempre."/>
+                                        <Border Padding="12" CornerRadius="6"
                                                 Background="{DynamicResource BrushSuperficieBanner}"
                                                 Visibility="{Binding EsMicropilote, Converter={StaticResource BoolVis}}">
                                             <StackPanel>
@@ -517,6 +527,7 @@
                                                 </TextBlock>
                                             </StackPanel>
                                         </Border>
+                                        </StackPanel>
 
                                     </Grid>
                                 </Border>
@@ -1552,6 +1563,26 @@
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
 
+                                    <DataGridTemplateColumn Header="C/D mín." Width="80" IsReadOnly="True">
+                                        <DataGridTemplateColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader">
+                                                <Setter Property="ToolTip" Value="Menor C/D entre TODOS los chequeos del apoyo: pilotes (axial, lateral, flexo-compresión) y dado (STM, punzonamiento, desarrollo, cuantía, dado combinado)."/>
+                                            </Style>
+                                        </DataGridTemplateColumn.HeaderStyle>
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding PeorCD, Converter={StaticResource CDTexto}}"
+                                                           Foreground="{Binding PeorCD, Converter={StaticResource CDColor}}"
+                                                           FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                           ToolTip="{Binding ChequeosNoCumplen}"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Gobierna" Binding="{Binding ChequeoGobernante, Mode=OneWay}"
+                                                        Width="150" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="V/pilote [kN]" Binding="{Binding Vu_Pilote_Max, Mode=OneWay, StringFormat={}{0:0.0}}"
+                                                        Width="90" IsReadOnly="True"/>
+
                                     <DataGridTextColumn Header="Combo gob." Binding="{Binding ComboGobCompresion}"
                                                         Width="*" IsReadOnly="True"/>
 
@@ -1877,7 +1908,8 @@
                                                 MouseWheel="CanvasPlanta_MouseWheel"
                                                 MouseRightButtonDown="CanvasPlanta_MouseRightButtonDown"
                                                 MouseRightButtonUp="CanvasPlanta_MouseRightButtonUp"
-                                                MouseMove="CanvasPlanta_MouseMove"/>
+                                                MouseMove="CanvasPlanta_MouseMove"
+                                                MouseLeftButtonUp="CanvasPlanta_MouseLeftButtonUp"/>
                                         <!-- Botón "Ajustar vista" arriba-izquierda -->
                                         <Button Content="⟲ Ajustar vista"
                                                 Click="BtnAjustarVista_Click"
@@ -1906,7 +1938,7 @@
                                 <TextBlock Text="Top 10 apoyos más críticos"
                                            FontFamily="{DynamicResource FuenteDisplay}" FontSize="16"
                                            Foreground="{DynamicResource BrushTextoPrincipal}"/>
-                                <TextBlock Text="Ordenados por menor C/D en compresión. El umbral de cumplimiento es 0.90."
+                                <TextBlock Text="Ordenados por el menor C/D entre todos los chequeos (pilotes y dado). Umbral de cumplimiento 0.90."
                                            FontSize="12" Foreground="{DynamicResource BrushTextoSecundario}"
                                            Margin="0,4,0,16"/>
 
@@ -1939,6 +1971,18 @@
                                         <DataGridTextColumn Header="Joint/Pier" Binding="{Binding JointLabel}" Width="100"/>
                                         <DataGridTextColumn Header="Origen" Binding="{Binding SourceType}" Width="70"/>
                                         <DataGridTextColumn Header="Dado" Binding="{Binding NombreTipoDado}" Width="80"/>
+                                        <DataGridTemplateColumn Header="C/D mín." Width="90">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border Padding="8,2" CornerRadius="4" HorizontalAlignment="Center"
+                                                            Background="{Binding PeorCD, Converter={StaticResource CDColor}}" Margin="0,4">
+                                                        <TextBlock Text="{Binding PeorCD, Converter={StaticResource CDTexto}}"
+                                                                   Foreground="White" FontSize="12" FontFamily="{DynamicResource FuenteDisplay}"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="Gobierna" Binding="{Binding ChequeoGobernante}" Width="170"/>
                                         <DataGridTextColumn Header="Pu max [kN]"
                                                             Binding="{Binding Pu_Max, StringFormat={}{0:0}}" Width="90"/>
                                         <DataGridTemplateColumn Header="C/D compr" Width="100">

@@ -16,6 +16,9 @@ Public Class PilotePosicion
     Public Property NombreTipoPilote As String = ""
 
     ' ── Momento residual por pilote (Pieza 3, dado flexible) ─────
+    ' OBSOLETOS desde 2026-12-14: el cálculo ya no los escribe (el tipo de dado
+    ' lo comparten varios dados y se pisaban). Se conservan para abrir .esm
+    ' viejos. Usar Dado.M_Residual_X/Y_Pilote y DadoChequeosService.EvaluarFlexoPilotes.
     ''' <summary>Momento residual por flexión del dado, alrededor del eje X local [kN·m].</summary>
     <OptionalField> Public M_Residual_X As Double
 

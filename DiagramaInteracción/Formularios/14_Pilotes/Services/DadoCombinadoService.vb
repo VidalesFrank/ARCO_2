@@ -141,6 +141,50 @@ Public Module DadoCombinadoService
         Return lista
     End Function
 
+    ''' <summary>
+    ''' Combinaciones a recorrer en el dado: las del apoyo principal más las que
+    ''' solo traen los agrupados (con carga 0 en el principal). Antes del
+    ''' 2026-12-14 una combinación que el principal no tenía se ignoraba entera.
+    ''' </summary>
+    Public Function CombinacionesDelDado(dado As Dado) As List(Of CombinacionDado)
+        Dim lista As New List(Of CombinacionDado)
+        If dado Is Nothing Then Return lista
+        Dim vistos As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For Each cb In dado.Combinaciones
+            lista.Add(cb)
+            vistos.Add(If(cb.LoadCase, ""))
+        Next
+        If dado.ApoyosAgrupados IsNot Nothing Then
+            For Each ag In dado.ApoyosAgrupados
+                For Each cb In ag.Combinaciones
+                    If vistos.Add(If(cb.LoadCase, "")) Then
+                        lista.Add(New CombinacionDado With {.LoadCase = cb.LoadCase})
+                    End If
+                Next
+            Next
+        End If
+        Return lista
+    End Function
+
+    ''' <summary>
+    ''' Fuerza horizontal total sobre el dado en una combinación [kN]:
+    ''' √(ΣVX² + ΣVY²) de todas sus columnas (la magnitud no depende del giro).
+    ''' </summary>
+    Public Function CortanteHorizontal(dado As Dado, loadCase As String) As Double
+        If dado Is Nothing Then Return 0
+        Dim vx = 0.0, vy = 0.0
+        Dim cb = dado.Combinaciones.FirstOrDefault(
+            Function(c) String.Equals(c.LoadCase, loadCase, StringComparison.OrdinalIgnoreCase))
+        If cb IsNot Nothing Then vx += cb.VX : vy += cb.VY
+        If dado.ApoyosAgrupados IsNot Nothing Then
+            For Each ag In dado.ApoyosAgrupados
+                Dim c2 = ag.BuscarCombinacion(loadCase)
+                If c2 IsNot Nothing Then vx += c2.VX : vy += c2.VY
+            Next
+        End If
+        Return Math.Sqrt(vx * vx + vy * vy)
+    End Function
+
     ''' <summary>Para cada pilote, índice de la columna más cercana (área tributaria).</summary>
     Public Function TributarioPorPilote(puntos As IList(Of PuntoCarga),
                                         pilotes As IList(Of PiloteService.ResumenPilote)) As Integer()

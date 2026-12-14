@@ -19,6 +19,8 @@ Public Module PiloteService
         Public Property Fuerzas As Double()
         Public Property Pu_Max As Double
         Public Property Pu_Min As Double
+        ''' <summary>Fuerza horizontal total sobre el dado [kN].</summary>
+        Public Property V_Total As Double
     End Class
 
     ''' <summary>Resultado agregado de un dado para todas sus combinaciones.</summary>
@@ -37,6 +39,14 @@ Public Module PiloteService
         ''' <summary>Excentricidad columna − centroide de pilotes, ejes locales del dado [m].</summary>
         Public Property Excentricidad_X As Double
         Public Property Excentricidad_Y As Double
+
+        ''' <summary>Cortante horizontal máximo por pilote [kN] y su combinación.</summary>
+        Public Property Vu_Pilote_Max As Double
+        Public Property Combo_Gob_Lateral As String = ""
+        ''' <summary>Qlat_Admisible / V (peor pilote y combinación). 0 = no aplica.</summary>
+        Public Property CD_Lateral As Double
+        ''' <summary>φVc / V (peor pilote y combinación). 0 = no aplica.</summary>
+        Public Property CD_Cortante_Pilote As Double
 
         ''' <summary>
         ''' Resumen pilote por pilote: cada entrada es el máx/mín que ve ese
@@ -263,7 +273,7 @@ Public Module PiloteService
         Dim nombreCompGob As String = ""
         Dim nombreTracGob As String = ""
 
-        For Each combo In dado.Combinaciones
+        For Each combo In DadoCombinadoService.CombinacionesDelDado(dado)
             If seleccion IsNot Nothing AndAlso Not seleccion.Contains(combo.LoadCase) Then
                 Continue For
             End If
@@ -275,7 +285,8 @@ Public Module PiloteService
                 .LoadCase = combo.LoadCase,
                 .Fuerzas = fuerzas,
                 .Pu_Max = pMax,
-                .Pu_Min = pMin
+                .Pu_Min = pMin,
+                .V_Total = DadoCombinadoService.CortanteHorizontal(dado, combo.LoadCase)
             })
 
             If pMax > comboCompMax Then
@@ -341,6 +352,8 @@ Public Module PiloteService
             r.PorPilote.Add(rp)
         Next
 
+        EvaluarLateral(r, tipoDado, tipoPiloteDefault, contenedor)
+
         ' C/D compresión ─────────────────────────────────────────
         If tipoPiloteDefault.Qc_Admisible > 0 AndAlso comboCompMax > 0 Then
             r.CD_Compresion = Math.Round(tipoPiloteDefault.Qc_Admisible / comboCompMax, 2)
@@ -365,6 +378,55 @@ Public Module PiloteService
     End Function
 
     ''' <summary>
+    ''' Carga lateral en los pilotes. Cabezal rígido → la fuerza horizontal se
+    ''' reparte por igual: V = V_total / n. Por pilote y combinación:
+    '''   geotécnico   Qlat_Admisible / V        (si el tipo trae Qlat > 0)
+    '''   estructural  φVc / V, con la axial del pilote en esa combinación
+    ''' Gobierna el menor de cada uno. Momento en la cabeza por la carga lateral
+    ''' (pilote empotrado en el dado): no se evalúa aquí.
+    ''' </summary>
+    Private Sub EvaluarLateral(r As ResultadoDado, td As TipoDado, tpDefault As TipoPilote,
+                               contenedor As cPilotes)
+        Dim n = td.Pilotes.Count
+        If n = 0 Then Return
+        Dim cdGeo = Double.MaxValue, cdEst = Double.MaxValue
+        For Each rc In r.PorCombinacion
+            Dim v = rc.V_Total / n
+            If v > r.Vu_Pilote_Max Then r.Vu_Pilote_Max = v : r.Combo_Gob_Lateral = rc.LoadCase
+            If v < 0.01 Then Continue For
+            For i = 0 To n - 1
+                Dim tp = If(contenedor?.BuscarTipoPilote(td.Pilotes(i).NombreTipoPilote), tpDefault)
+                If tp Is Nothing Then Continue For
+                If tp.Qlat_Admisible > 0 Then cdGeo = Math.Min(cdGeo, tp.Qlat_Admisible / v)
+                Dim nu = If(rc.Fuerzas IsNot Nothing AndAlso i < rc.Fuerzas.Length, rc.Fuerzas(i), 0.0)
+                Dim phiVc = PhiVcPilote(tp, nu)
+                If phiVc > 0 Then cdEst = Math.Min(cdEst, phiVc / v)
+            Next
+        Next
+        r.CD_Lateral = If(cdGeo < Double.MaxValue, Math.Round(cdGeo, 2), 0)
+        r.CD_Cortante_Pilote = If(cdEst < Double.MaxValue, Math.Round(cdEst, 2), 0)
+    End Sub
+
+    ''' <summary>
+    ''' φVc de un pilote circular [kN], NSR-10 C.11.2 con bw = D y d = 0.8·D:
+    '''   compresión  Vc = 0.17·(1 + Nu/(14·Ag))·√f'c·bw·d     (C.11.2.1.2)
+    '''   tracción    Vc = 0.17·(1 + 0.29·Nu/Ag)·√f'c·bw·d ≥ 0 (C.11.2.2.3, Nu &lt; 0)
+    ''' φ = 0.75. Solo concreto (sin el aporte del refuerzo transversal, que el
+    ''' tipo de pilote no define). Micropilotes: 0 = no aplica.
+    ''' Nu en kN (+ compresión).
+    ''' </summary>
+    Public Function PhiVcPilote(tp As TipoPilote, nu_kN As Double) As Double
+        If tp Is Nothing OrElse tp.Tipo = eTipoPilote.Micropilote Then Return 0
+        If tp.Diametro <= 0 OrElse tp.Fc <= 0 Then Return 0
+        Dim dmm = tp.Diametro * 1000.0
+        Dim ag = Math.PI * dmm * dmm / 4.0
+        Dim nuN = nu_kN * 1000.0
+        Dim factor = If(nuN >= 0, 1.0 + nuN / (14.0 * ag), Math.Max(0.0, 1.0 + 0.29 * nuN / ag))
+        Dim vcN = 0.17 * factor * Math.Sqrt(tp.Fc) * dmm * (0.8 * dmm)
+        Return 0.75 * vcN / 1000.0
+    End Function
+
+    ''' <summary>
     ''' Corre EvaluarDado para cada Dado del contenedor y escribe los resultados
     ''' agregados (geotécnicos y estructurales) en el propio Dado para que la UI
     ''' los pueda bindear. Dado sin TipoDado o sin TipoPilote resuelto queda con
@@ -382,6 +444,10 @@ Public Module PiloteService
             d.CD_Traccion_Estructural = 0
             d.Combo_Gob_Compresion = ""
             d.Combo_Gob_Traccion = ""
+            d.Vu_Pilote_Max = 0
+            d.Combo_Gob_Lateral = ""
+            d.CD_Lateral = 0
+            d.CD_Cortante_Pilote = 0
 
             Dim td = contenedor.BuscarTipoDado(d.NombreTipoDado)
             If td Is Nothing OrElse td.Pilotes.Count = 0 Then Continue For
@@ -398,6 +464,10 @@ Public Module PiloteService
             d.CD_Traccion = r.CD_Traccion
             d.Combo_Gob_Compresion = r.Combo_Gob_Compresion
             d.Combo_Gob_Traccion = r.Combo_Gob_Traccion
+            d.Vu_Pilote_Max = r.Vu_Pilote_Max
+            d.Combo_Gob_Lateral = r.Combo_Gob_Lateral
+            d.CD_Lateral = r.CD_Lateral
+            d.CD_Cortante_Pilote = r.CD_Cortante_Pilote
 
             ' Chequeo estructural axial — se corre sobre los resultados per-pilote
             ' que ya calculó EvaluarDado, usando el TipoPilote de cada pilote.

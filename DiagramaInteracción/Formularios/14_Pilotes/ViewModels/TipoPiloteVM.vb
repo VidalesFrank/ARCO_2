@@ -87,6 +87,19 @@ Public Class TipoPiloteVM
         End Set
     End Property
 
+    ''' <summary>Capacidad admisible lateral por pilote [kN]; 0 = no se chequea.</summary>
+    Public Property Qlat_Admisible As Double
+        Get
+            Return Modelo.Qlat_Admisible
+        End Get
+        Set(value As Double)
+            If Modelo.Qlat_Admisible <> value Then
+                Modelo.Qlat_Admisible = Math.Max(0, value)
+                OnPropertyChanged()
+            End If
+        End Set
+    End Property
+
     ''' <summary>Resumen corto para listas (ej. en el combo de un pilote).</summary>
     Public ReadOnly Property Descripcion As String
         Get

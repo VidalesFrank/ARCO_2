@@ -135,6 +135,23 @@ Public Class Dado
 
     ''' <summary>C/D mínimo de flexo-compresión entre los pilotes del dado. 0 = no aplica (rígido).</summary>
     <OptionalField> Public CD_FlexoCompresion As Double
+    ''' <summary>
+    ''' Momento residual en la cabeza de CADA pilote de ESTE dado [kN·m]
+    ''' (reparto uniforme de β_M·M del apoyo). Antes del 2026-12-14 se guardaba
+    ''' en TipoDado.Pilotes, que comparten todos los dados del tipo: el detalle
+    ''' mostraba los momentos del último dado calculado.
+    ''' </summary>
+    <OptionalField> Public M_Residual_X_Pilote As Double
+    <OptionalField> Public M_Residual_Y_Pilote As Double
+
+    ' ── Carga lateral en los pilotes (desde 2026-12-14) ──────────
+    ''' <summary>Cortante horizontal máximo por pilote [kN] (VX, VY del apoyo / n).</summary>
+    <OptionalField> Public Vu_Pilote_Max As Double
+    <OptionalField> Public Combo_Gob_Lateral As String = ""
+    ''' <summary>Qlat_Admisible / V por pilote (geotécnico). 0 = no aplica.</summary>
+    <OptionalField> Public CD_Lateral As Double
+    ''' <summary>φVc / V por pilote (estructural, solo concreto). 0 = no aplica.</summary>
+    <OptionalField> Public CD_Cortante_Pilote As Double
 
     ' ── Dado combinado (varios apoyos sobre un mismo dado) ──────────
     ''' <summary>
@@ -177,6 +194,7 @@ Public Class Dado
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
         If ApoyosAgrupados Is Nothing Then ApoyosAgrupados = New List(Of ApoyoAgrupado)
+        If Combo_Gob_Lateral Is Nothing Then Combo_Gob_Lateral = ""
         If JointLabel Is Nothing Then JointLabel = ""
         If NombreTipoDado Is Nothing Then NombreTipoDado = ""
         If Combinaciones Is Nothing Then Combinaciones = New List(Of CombinacionDado)

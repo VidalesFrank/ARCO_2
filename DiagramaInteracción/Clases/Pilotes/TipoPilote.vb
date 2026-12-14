@@ -32,7 +32,10 @@ Public Class TipoPilote
     ''' </summary>
     Public Property Qt_Admisible As Double = 0.0
 
-    ''' <summary>Capacidad admisible lateral por pilote [kN]. Reservado v1.1.</summary>
+    ''' <summary>
+    ''' Capacidad admisible lateral por pilote [kN] (estudio de suelos). Se compara
+    ''' con el cortante horizontal por pilote (PiloteService.EvaluarDado). 0 = no se chequea.
+    ''' </summary>
     Public Property Qlat_Admisible As Double = 0.0
 
     ' ── Reservado para chequeo estructural futuro (v1.2) ──────────

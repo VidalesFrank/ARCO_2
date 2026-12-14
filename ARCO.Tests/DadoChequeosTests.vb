@@ -229,8 +229,9 @@ Public Class DadoChequeosTests
         ' Momento residual por pilote: MX_apoyo=200, MY_apoyo=150, n=4
         '   mxP = β · 200 / 4,  myP = β · 150 / 4
         Dim esperadoMxP = d.Beta_M * 200 / 4.0
+        Assert.AreEqual(esperadoMxP, d.M_Residual_X_Pilote, 1.0E-6, "El momento residual vive en el dado.")
         For Each p In c.TiposDado(0).Pilotes
-            Assert.AreEqual(esperadoMxP, p.M_Residual_X, 1.0E-6)
+            Assert.AreEqual(0, p.M_Residual_X, 1.0E-9, "El tipo de dado (compartido) no se toca.")
         Next
 
         ' CD_Punzonamiento debe estar calculado (> 0 porque hay demanda).
@@ -273,8 +274,12 @@ Public Class DadoChequeosTests
 
         Dim d = c.Dados(0)
         Assert.IsTrue(d.Beta_M > 0, "El escenario base es flexible, β_M debe ser > 0.")
-        For Each p In c.TiposDado(0).Pilotes
-            Assert.AreEqual(0.01, p.CD_FlexoCompresion, 1.0E-9,
+        Assert.AreEqual(0.01, d.CD_FlexoCompresion, 1.0E-9, "El dado hereda la sentinela roja.")
+        Dim tp = c.TiposPilote(0)
+        Dim r = PiloteService.EvaluarDado(d, c.TiposDado(0), tp, c)
+        Dim rf = DadoChequeosService.EvaluarFlexoPilotes(d, c.TiposDado(0), r, c)
+        For Each cd In rf.CD_Pilote
+            Assert.AreEqual(0.01, cd, 1.0E-9,
                 "Micropilote con M residual debe salir con sentinela roja 0.01.")
         Next
     End Sub

@@ -616,6 +616,39 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="CARGA LATERAL EN LOS PILOTES" FontSize="11"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding ResumenLateral}" FontSize="11.5" TextWrapping="Wrap"
+                                           Margin="0,4,0,0" Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="18,0,0,0" MinWidth="120">
+                                <TextBlock Text="LATERAL GEOT." FontSize="11"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding CD_Lateral, Converter={StaticResource CDTexto}}"
+                                           FontSize="26" FontFamily="{DynamicResource FuenteDisplay}"
+                                           Foreground="{Binding CD_Lateral, Converter={StaticResource CDColor}}"/>
+                                <TextBlock Text="Qlat / V" FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Margin="18,0,0,0" MinWidth="120">
+                                <TextBlock Text="CORTANTE PILOTE" FontSize="11"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding CD_Cortante_Pilote, Converter={StaticResource CDTexto}}"
+                                           FontSize="26" FontFamily="{DynamicResource FuenteDisplay}"
+                                           Foreground="{Binding CD_Cortante_Pilote, Converter={StaticResource CDColor}}"/>
+                                <TextBlock Text="C.11.2 · φVc / V" FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <UniformGrid Columns="4" Margin="0,0,0,14">
                         <Border Style="{StaticResource CardKPI}" Margin="0,0,10,0">
                             <StackPanel>

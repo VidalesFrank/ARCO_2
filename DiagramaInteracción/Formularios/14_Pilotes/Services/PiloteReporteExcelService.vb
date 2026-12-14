@@ -132,7 +132,7 @@ Public Module PiloteReporteExcelService
         ' Top-20 críticos por C/D mínimo (ignora los que no se calcularon)
         Dim filaTop As Integer = filaKPI + 9
         ws.Cell(filaTop, 1).Value = "TOP 20 APOYOS MÁS CRÍTICOS"
-        ws.Range(filaTop, 1, filaTop, 8).Merge()
+        ws.Range(filaTop, 1, filaTop, 10).Merge()
         ws.Cell(filaTop, 1).Style.Font.Bold = True
         ws.Cell(filaTop, 1).Style.Fill.BackgroundColor = ReporteHelpers.XlEncabezado
         ws.Cell(filaTop, 1).Style.Font.FontColor = XLColor.White
@@ -141,7 +141,8 @@ Public Module PiloteReporteExcelService
 
         Dim enc = {"Joint/Pier", "Origen", "Tipo dado", "Pu max [kN]",
                    "C/D geot. comp.", "C/D geot. trac.",
-                   "C/D estr. comp.", "C/D estr. trac."}
+                   "C/D estr. comp.", "C/D estr. trac.",
+                   "C/D mínimo (todos)", "Gobierna"}
         ReporteHelpers.EscribirEncabezados(ws, filaTop + 1, enc)
 
         Dim fila = filaTop + 2
@@ -165,13 +166,15 @@ Public Module PiloteReporteExcelService
                 ReporteHelpers.EscribirFactor(ws.Cell(fila, 6), d.CD_Traccion, ReporteHelpers.SinDato.CeroOMenor)
                 ReporteHelpers.EscribirFactor(ws.Cell(fila, 7), d.CD_Compresion_Estructural, ReporteHelpers.SinDato.CeroOMenor)
                 ReporteHelpers.EscribirFactor(ws.Cell(fila, 8), d.CD_Traccion_Estructural, ReporteHelpers.SinDato.CeroOMenor)
+                ReporteHelpers.EscribirFactor(ws.Cell(fila, 9), PeorCD(d), ReporteHelpers.SinDato.CeroOMenor)
+                ws.Cell(fila, 10).Value = PiloteVeredictoService.Gobernante(d)
                 ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=3)
                 fila += 1
             Next
             ReporteHelpers.AgregarBordesTabla(ws, filaTop + 1, fila - 1, enc.Length)
         End If
 
-        ReporteHelpers.AjustarColumnas(ws, 8, anchoMinimo:=14)
+        ReporteHelpers.AjustarColumnas(ws, 10, anchoMinimo:=14)
     End Sub
 
     Private Sub EscribirKPI(ws As IXLWorksheet, fila As Integer, label As String, valor As Integer)
@@ -194,7 +197,9 @@ Public Module PiloteReporteExcelService
                    "C/D estr. comp.", "C/D estr. trac.",
                    "Combo gob. comp.", "Combo gob. trac.",
                    "Veredicto", "Ángulo columna [°]",
-                   "Posición del dado", "X centro dado [m]", "Y centro dado [m]"}
+                   "Posición del dado", "X centro dado [m]", "Y centro dado [m]",
+                   "V por pilote [kN]", "C/D lateral geot.", "C/D cortante pilote",
+                   "C/D mínimo (todos)", "No cumplen"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.Dados.Count = 0 Then
@@ -240,6 +245,11 @@ Public Module PiloteReporteExcelService
                 ReporteHelpers.EscribirValor(ws.Cell(fila, 19), gd.X, "0.000")
                 ReporteHelpers.EscribirValor(ws.Cell(fila, 20), gd.Y, "0.000")
             End If
+            ReporteHelpers.EscribirValor(ws.Cell(fila, 21), d.Vu_Pilote_Max, "0.0")
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 22), d.CD_Lateral, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 23), d.CD_Cortante_Pilote, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 24), PeorCD(d), ReporteHelpers.SinDato.CeroOMenor)
+            ws.Cell(fila, 25).Value = PiloteVeredictoService.TextoNoCumplen(d)
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1
@@ -259,7 +269,7 @@ Public Module PiloteReporteExcelService
                    "fc [MPa]", "fy [MPa]",
                    "Nº barras", "Ø barra", "Recubrim. [m]",
                    "Ag [mm²]", "Ast [mm²]", "Cuantía [%]",
-                   "φPn [kN]", "φTn [kN]", "Advertencias NSR-10"}
+                   "φPn [kN]", "φTn [kN]", "Advertencias NSR-10", "Qlat adm [kN]"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.TiposPilote.Count = 0 Then
@@ -304,6 +314,7 @@ Public Module PiloteReporteExcelService
                 ws.Cell(fila, 17).Style.Font.FontColor = ReporteHelpers.XlAlertaTexto
                 ws.Cell(fila, 17).Style.Font.Bold = True
             End If
+            ReporteHelpers.EscribirValor(ws.Cell(fila, 18), tp.Qlat_Admisible, "0")
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1
@@ -531,30 +542,18 @@ Public Module PiloteReporteExcelService
     ' ══════════════════════════════════════════════════════════════════════
 
     ''' <summary>Peor C/D activo entre los 4 chequeos. 0 si ninguno aplica.</summary>
+    ' Veredicto: la definición vive en PiloteVeredictoService (pilotes + dado).
+    ' Antes estas tres funciones solo miraban los 4 C/D de los pilotes.
     Private Function PeorCD(d As Dado) As Double
-        Dim vals As New List(Of Double)
-        If d.CD_Compresion > 0 Then vals.Add(d.CD_Compresion)
-        If d.CD_Traccion > 0 Then vals.Add(d.CD_Traccion)
-        If d.CD_Compresion_Estructural > 0 Then vals.Add(d.CD_Compresion_Estructural)
-        If d.CD_Traccion_Estructural > 0 Then vals.Add(d.CD_Traccion_Estructural)
-        If vals.Count = 0 Then Return 0
-        Return vals.Min()
+        Return PiloteVeredictoService.PeorCD(d)
     End Function
 
     Private Function EsCumplimientoOk(d As Dado, umbral As Double) As Boolean
-        If d.CD_Compresion > 0 AndAlso d.CD_Compresion < umbral Then Return False
-        If d.CD_Traccion > 0 AndAlso d.CD_Traccion < umbral Then Return False
-        If d.CD_Compresion_Estructural > 0 AndAlso d.CD_Compresion_Estructural < umbral Then Return False
-        If d.CD_Traccion_Estructural > 0 AndAlso d.CD_Traccion_Estructural < umbral Then Return False
-        Return True
+        Return PiloteVeredictoService.Cumple(d)
     End Function
 
     Private Function NoCumpleAlguno(d As Dado, umbral As Double) As Boolean
-        If d.CD_Compresion > 0 AndAlso d.CD_Compresion < umbral Then Return True
-        If d.CD_Traccion > 0 AndAlso d.CD_Traccion < umbral Then Return True
-        If d.CD_Compresion_Estructural > 0 AndAlso d.CD_Compresion_Estructural < umbral Then Return True
-        If d.CD_Traccion_Estructural > 0 AndAlso d.CD_Traccion_Estructural < umbral Then Return True
-        Return False
+        Return PiloteVeredictoService.NoCumple(d)
     End Function
 
 End Module

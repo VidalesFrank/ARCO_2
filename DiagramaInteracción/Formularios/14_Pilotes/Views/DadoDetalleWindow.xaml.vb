@@ -44,6 +44,8 @@ Partial Public Class DadoDetalleWindow
         Dim filas As New List(Of Object)
         If _vm?.TipoDado Is Nothing Then Return filas
         Dim td = _vm.TipoDado
+        ' Se recalcula para ESTE dado (antes se leía del tipo, compartido).
+        Dim rF = DadoChequeosService.EvaluarFlexoPilotes(_vm.Modelo, td, _vm.Resultado, _vm.Contenedor)
         For i = 0 To td.Pilotes.Count - 1
             Dim pp = td.Pilotes(i)
             Dim rp = If(i < _vm.ResumenPorPilote.Count, _vm.ResumenPorPilote(i), Nothing)
@@ -53,9 +55,9 @@ Partial Public Class DadoDetalleWindow
                 .X_Local = pp.X_Local,
                 .Y_Local = pp.Y_Local,
                 .Pu_Max = puMax,
-                .M_Residual_X_Pilote = pp.M_Residual_X,
-                .M_Residual_Y_Pilote = pp.M_Residual_Y,
-                .CD_FlexoCompresion_Pilote = pp.CD_FlexoCompresion
+                .M_Residual_X_Pilote = rF.M_X_Pilote,
+                .M_Residual_Y_Pilote = rF.M_Y_Pilote,
+                .CD_FlexoCompresion_Pilote = If(i < rF.CD_Pilote.Length, rF.CD_Pilote(i), 0)
             })
         Next
         Return filas

@@ -143,6 +143,7 @@ Public Class DadoVM
         Set(value As Double)
             Dim v = NormalizarAngulo(value)
             If Math.Abs(Modelo.AnguloPlanta - v) > 0.000001 Then
+                _parent?.RegistrarDeshacer("giro de " & Modelo.EtiquetaApoyos())
                 Modelo.AnguloPlanta = v
                 OnPropertyChanged()
                 OnPropertyChanged(NameOf(AnguloColumnaRelativo))
@@ -159,6 +160,7 @@ Public Class DadoVM
         Set(value As Double)
             Dim v = NormalizarAngulo(value)
             If Math.Abs(Modelo.AnguloColumna - v) > 0.000001 Then
+                _parent?.RegistrarDeshacer("ángulo de la columna de " & Modelo.EtiquetaApoyos())
                 Modelo.AnguloColumna = v
                 OnPropertyChanged()
                 OnPropertyChanged(NameOf(AnguloColumnaRelativo))
@@ -311,7 +313,52 @@ Public Class DadoVM
         OnPropertyChanged(NameOf(ComboGobCompresion))
         OnPropertyChanged(NameOf(CD_Flexion_Combinado))
         OnPropertyChanged(NameOf(CD_Cortante_Combinado))
+        OnPropertyChanged(NameOf(PeorCD))
+        OnPropertyChanged(NameOf(ChequeoGobernante))
+        OnPropertyChanged(NameOf(ChequeosNoCumplen))
+        OnPropertyChanged(NameOf(CD_Lateral))
+        OnPropertyChanged(NameOf(CD_Cortante_Pilote))
+        OnPropertyChanged(NameOf(Vu_Pilote_Max))
     End Sub
+
+    ' ── Veredicto (PiloteVeredictoService: pilotes + dado) ───────
+
+    ''' <summary>Menor C/D del apoyo entre TODOS los chequeos (0 = nada calculado).</summary>
+    Public ReadOnly Property PeorCD As Double
+        Get
+            Return PiloteVeredictoService.PeorCD(Modelo)
+        End Get
+    End Property
+
+    Public ReadOnly Property ChequeoGobernante As String
+        Get
+            Return PiloteVeredictoService.Gobernante(Modelo)
+        End Get
+    End Property
+
+    Public ReadOnly Property ChequeosNoCumplen As String
+        Get
+            Return PiloteVeredictoService.TextoNoCumplen(Modelo)
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Lateral As Double
+        Get
+            Return Modelo.CD_Lateral
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Cortante_Pilote As Double
+        Get
+            Return Modelo.CD_Cortante_Pilote
+        End Get
+    End Property
+
+    Public ReadOnly Property Vu_Pilote_Max As Double
+        Get
+            Return Modelo.Vu_Pilote_Max
+        End Get
+    End Property
 
 End Class
 
