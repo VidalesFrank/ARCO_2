@@ -10,6 +10,45 @@ Public Class Form_00_PaginaPrincipal
     '----------------------------------------------
     Private _hayCambiosPP As Boolean = False
 
+    ' ── Módulo de Pilotes (ventana WPF no modal) ─────────────────────
+    ' La ventana edita proyecto.Elementos.Pilotes en memoria y no avisa cada
+    ' cambio. Para saber si hay algo sin guardar se compara una firma
+    ' (SHA-256 de cPilotes serializado) contra la del último abrir/guardar.
+    Private _ventanaPilotes As PiloteOverviewWindow
+    Private _firmaPilotes As String
+
+    Private Shared Function FirmaPilotes(p As Proyecto) As String
+        If p Is Nothing OrElse p.Elementos Is Nothing OrElse p.Elementos.Pilotes Is Nothing Then Return ""
+        Try
+            Using ms As New MemoryStream()
+                Dim bf As New System.Runtime.Serialization.Formatters.Binary.BinaryFormatter()
+                bf.Serialize(ms, p.Elementos.Pilotes)
+                Using sha = System.Security.Cryptography.SHA256.Create()
+                    Return Convert.ToBase64String(sha.ComputeHash(ms.ToArray()))
+                End Using
+            End Using
+        Catch ex As Exception
+            Logger.Error(ex, "Form_00_PaginaPrincipal.FirmaPilotes")
+            Return Guid.NewGuid().ToString()   ' ante la duda: "hay cambios"
+        End Try
+    End Function
+
+    ''' <summary>True si los datos de pilotes cambiaron desde el último abrir/guardar.</summary>
+    Private Function PilotesCambiaron() As Boolean
+        If _firmaPilotes Is Nothing Then Return False
+        Return FirmaPilotes(proyecto) <> _firmaPilotes
+    End Function
+
+    ''' <summary>Pasa a _hayCambiosPP lo que se haya cambiado en la ventana de pilotes.</summary>
+    Private Sub RegistrarCambiosPilotes()
+        If PilotesCambiaron() Then _hayCambiosPP = True
+    End Sub
+
+    ''' <summary>Llamar tras guardar o abrir: el estado actual pasa a ser el de referencia.</summary>
+    Private Sub FijarFirmaPilotes()
+        _firmaPilotes = FirmaPilotes(proyecto)
+    End Sub
+
     Private Sub Opcion1_CheckedChanged(sender As Object, e As EventArgs) Handles Opcion1.CheckedChanged
         SeccionR.Show()
         SeccionR.WindowState = FormWindowState.Maximized
@@ -419,13 +458,43 @@ Public Class Form_00_PaginaPrincipal
     ''' Abre el módulo 14 — Pilotes (WPF). Primer módulo con MVVM completo;
     ''' prototipo visual de cómo se verá la plataforma al terminar la migración.
     ''' </summary>
+    ''' <summary>
+    ''' "Abrir proyecto" desde el módulo de Pilotes: Open() cierra la ventana de
+    ''' pilotes (preguntando si hay cambios) y carga el .esm; luego se vuelve a
+    ''' abrir el módulo, ya con el proyecto nuevo (o el mismo si se canceló).
+    ''' </summary>
+    Private Sub AbrirProyectoDesdePilotes()
+        Open()
+        AbrirModuloPilotes_Click(Me, EventArgs.Empty)
+    End Sub
+
     Private Sub AbrirModuloPilotes_Click(sender As Object, e As EventArgs)
         Try
             If System.Windows.Application.Current Is Nothing Then
                 Dim wpfApp As New System.Windows.Application()
                 wpfApp.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown
             End If
+            ' Una sola ventana por proyecto: si ya está abierta, traerla al frente.
+            If _ventanaPilotes IsNot Nothing Then
+                If _ventanaPilotes.WindowState = System.Windows.WindowState.Minimized Then
+                    _ventanaPilotes.WindowState = System.Windows.WindowState.Normal
+                End If
+                _ventanaPilotes.Activate()
+                Return
+            End If
+            If _firmaPilotes Is Nothing Then FijarFirmaPilotes()
+
             Dim wnd As New PiloteOverviewWindow(proyecto)
+            _ventanaPilotes = wnd
+            ' Menú Archivo del módulo: usa los mismos caminos que esta página
+            ' (ruta del proyecto, aviso de cambios, firma de pilotes).
+            wnd.AccionGuardar = Sub() GuardarToolStripMenuItem1_Click(Me, EventArgs.Empty)
+            wnd.AccionGuardarComo = Sub() SaveAs(proyecto)
+            wnd.AccionAbrirProyecto = AddressOf AbrirProyectoDesdePilotes
+            AddHandler wnd.Closed, Sub()
+                                       RegistrarCambiosPilotes()
+                                       If _ventanaPilotes Is wnd Then _ventanaPilotes = Nothing
+                                   End Sub
             ' Interop WinForms↔WPF: cuando una ventana WPF se abre vía Show()
             ' desde la app WinForms, los mensajes de teclado los sigue tomando
             ' el bucle de mensajes de Forms y NO llegan a los controles WPF
@@ -473,11 +542,28 @@ Public Class Form_00_PaginaPrincipal
         Open()
     End Sub
     Public Sub Open()
+        ' La ventana de pilotes guarda una referencia al proyecto actual: si
+        ' siguiera abierta tras abrir otro .esm, editaría el proyecto anterior.
+        If _ventanaPilotes IsNot Nothing Then
+            RegistrarCambiosPilotes()
+            If _hayCambiosPP Then
+                Dim r = MessageBox.Show(
+                    "El proyecto actual tiene cambios sin guardar (incluye el módulo de Pilotes)." & vbCrLf &
+                    "¿Guardar antes de abrir otro proyecto?",
+                    "Abrir proyecto", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning)
+                If r = DialogResult.Cancel Then Return
+                If r = DialogResult.Yes Then GuardarToolStripMenuItem1_Click(Me, EventArgs.Empty)
+            End If
+            _ventanaPilotes.Close()
+            _ventanaPilotes = Nothing
+        End If
+
         Dim dlg As New OpenFileDialog With {.Filter = "Archivo|*.esm", .Title = "Abrir Archivo"}
         If dlg.ShowDialog() <> DialogResult.OK Then Return
         Try
             proyecto = Funciones_Programa.DeSerializar(Of Proyecto)(dlg.FileName)
             proyecto.Ruta = dlg.FileName
+            FijarFirmaPilotes()
 
             Dim eraAntiguo As Boolean = (proyecto.VersionFormato < Proyecto.VersionActual)
             If eraAntiguo Then
@@ -841,6 +927,7 @@ Public Class Form_00_PaginaPrincipal
             proyecto.Ruta = Path.GetFullPath(dlg.FileName)
             Funciones_Programa.Serializar(dlg.FileName, Objeto)
             _hayCambiosPP = False
+            FijarFirmaPilotes()
             MessageBox.Show("El archivo se guardó correctamente.", "Guardar Como",
                             MessageBoxButtons.OK, MessageBoxIcon.Information)
         Catch ex As Exception
@@ -859,6 +946,7 @@ Public Class Form_00_PaginaPrincipal
         Try
             Funciones_Programa.Serializar(proyecto.Ruta, proyecto)
             _hayCambiosPP = False
+            FijarFirmaPilotes()
             MessageBox.Show("El archivo se guardó correctamente.", "Guardar",
                             MessageBoxButtons.OK, MessageBoxIcon.Information)
         Catch ex As Exception
@@ -870,6 +958,7 @@ Public Class Form_00_PaginaPrincipal
     End Sub
 
     Private Sub Form_00_PaginaPrincipal_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
+        RegistrarCambiosPilotes()
         If Not _hayCambiosPP Then Return
         Dim r = MessageBox.Show("Hay cambios sin guardar. ¿Guardar antes de cerrar?",
                                 "Cerrar", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning)

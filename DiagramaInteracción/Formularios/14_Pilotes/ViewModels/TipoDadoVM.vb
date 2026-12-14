@@ -176,6 +176,33 @@ Public Class TipoDadoVM
         End Set
     End Property
 
+    ''' <summary>Centro de la columna en ejes locales del dado [m] (punto de inserción).</summary>
+    Public Property ColumnaX As Double
+        Get
+            Return Modelo.ColumnaX
+        End Get
+        Set(value As Double)
+            If Modelo.ColumnaX <> value Then
+                Modelo.ColumnaX = value
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
+    Public Property ColumnaY As Double
+        Get
+            Return Modelo.ColumnaY
+        End Get
+        Set(value As Double)
+            If Modelo.ColumnaY <> value Then
+                Modelo.ColumnaY = value
+                OnPropertyChanged()
+                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+            End If
+        End Set
+    End Property
+
     Public Property Beta_Puntal As Double
         Get
             Return Modelo.Beta_Puntal

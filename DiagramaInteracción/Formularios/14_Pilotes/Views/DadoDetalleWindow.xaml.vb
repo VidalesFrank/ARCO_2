@@ -180,6 +180,56 @@ Partial Public Class DadoDetalleWindow
             .Opacity = 0.9
         })
 
+        ' Columnas: cada una en su posición, girada θcol − θdado respecto al
+        ' dado (en el dado combinado, todas las que cargan el dado).
+        For Each pc In DadoCombinadoService.PuntosDeCarga(_vm.Modelo, td)
+            If pc.LadoX <= 0 OrElse pc.LadoY <= 0 Then Continue For
+            Dim angRel = pc.AnguloRel * Math.PI / 180.0
+            Dim csC = Math.Cos(angRel), snC = Math.Sin(angRel)
+            Dim hx = pc.LadoX * 0.5, hy = pc.LadoY * 0.5
+            Dim esq = {New Point(-hx, -hy), New Point(hx, -hy), New Point(hx, hy), New Point(-hx, hy)}
+            Dim ptsCol As New PointCollection()
+            For Each q In esq
+                ptsCol.Add(New Point(mX(pc.X + q.X * csC - q.Y * snC),
+                                     mY(pc.Y + q.X * snC + q.Y * csC)))
+            Next
+            CanvasDado.Children.Add(New System.Windows.Shapes.Polygon With {
+                .Points = ptsCol,
+                .Fill = New SolidColorBrush(Color.FromArgb(90, 60, 60, 60)),
+                .Stroke = New SolidColorBrush(Color.FromRgb(60, 60, 60)),
+                .StrokeThickness = 1.8,
+                .IsHitTestVisible = False
+            })
+            If _vm.Modelo.EsCombinado() Then
+                Dim lblCol As New TextBlock With {
+                    .Text = pc.Etiqueta, .FontSize = 10.5, .FontWeight = FontWeights.SemiBold,
+                    .Foreground = BuscarBrush("BrushTextoPrincipal"), .IsHitTestVisible = False}
+                lblCol.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
+                Canvas.SetLeft(lblCol, mX(pc.X) - lblCol.DesiredSize.Width * 0.5)
+                Canvas.SetTop(lblCol, mY(pc.Y) - lblCol.DesiredSize.Height * 0.5)
+                CanvasDado.Children.Add(lblCol)
+            End If
+        Next
+
+        ' Rótulo de giro + ejes locales (abajo a la izquierda)
+        Dim ax0 = 18.0, ay0 = h - 18.0, largoEje = 34.0
+        Dim brEje = BuscarBrush("BrushTextoSecundario")
+        CanvasDado.Children.Add(New Line With {.X1 = ax0, .Y1 = ay0, .X2 = ax0 + largoEje, .Y2 = ay0,
+                                               .Stroke = brEje, .StrokeThickness = 1.5})
+        CanvasDado.Children.Add(New Line With {.X1 = ax0, .Y1 = ay0, .X2 = ax0, .Y2 = ay0 - largoEje,
+                                               .Stroke = brEje, .StrokeThickness = 1.5})
+        Dim lblEjes As New TextBlock With {
+            .Text = $"x'   (ejes del dado)   θ dado = {_vm.Modelo.AnguloPlanta:0.#}° · θ col = {_vm.Modelo.AnguloColumna:0.#}°",
+            .FontSize = 11, .Foreground = brEje, .IsHitTestVisible = False
+        }
+        Canvas.SetLeft(lblEjes, ax0 + largoEje + 4)
+        Canvas.SetTop(lblEjes, ay0 - 8)
+        CanvasDado.Children.Add(lblEjes)
+        Dim lblY As New TextBlock With {.Text = "y'", .FontSize = 11, .Foreground = brEje, .IsHitTestVisible = False}
+        Canvas.SetLeft(lblY, ax0 - 4)
+        Canvas.SetTop(lblY, ay0 - largoEje - 16)
+        CanvasDado.Children.Add(lblY)
+
         ' Pilotes numerados, coloreados por peor C/D individual
         For i = 0 To td.Pilotes.Count - 1
             Dim pp = td.Pilotes(i)
@@ -319,7 +369,7 @@ Partial Public Class DadoDetalleWindow
         Canvas.SetTop(dado, mZ(td.Espesor))
         CanvasSTM.Children.Add(dado)
 
-        ' Columna arriba (centro, LadoColumna_X ancho)
+        ' Columna arriba, en su posición x' (ColumnaX), LadoColumna_X ancho
         Dim colAlto As Double = Math.Min(spanZ - td.Espesor, 0.6)
         Dim col As New Rectangle With {
             .Width = td.LadoColumna_X * escala,
@@ -328,7 +378,7 @@ Partial Public Class DadoDetalleWindow
             .Stroke = BuscarBrush("BrushDadoBorde"),
             .Opacity = 0.65
         }
-        Canvas.SetLeft(col, mX(-td.LadoColumna_X * 0.5))
+        Canvas.SetLeft(col, mX(td.ColumnaX - td.LadoColumna_X * 0.5))
         Canvas.SetTop(col, mZ(td.Espesor + colAlto))
         CanvasSTM.Children.Add(col)
 
@@ -474,12 +524,19 @@ Partial Public Class DadoDetalleWindow
         If Chk3D_Columna IsNot Nothing AndAlso Chk3D_Columna.IsChecked = True Then
             Dim colAlto As Double = 0.6
             Dim col As New BoxVisual3D With {
-                .Center = New Point3D(0, 0, td.Espesor + colAlto * 0.5),
+                .Center = New Point3D(td.ColumnaX, td.ColumnaY, td.Espesor + colAlto * 0.5),
                 .Length = td.LadoColumna_X,
                 .Width = td.LadoColumna_Y,
                 .Height = colAlto,
                 .Fill = New SolidColorBrush(Color.FromRgb(&H3C, &H3C, &H3C))
             }
+            ' Giro de la columna respecto al dado, alrededor de su propio eje.
+            Dim angRel3D = _vm.Modelo.AnguloColumnaRelativo()
+            If Math.Abs(angRel3D) > 0.001 Then
+                col.Transform = New RotateTransform3D(
+                    New AxisAngleRotation3D(New Vector3D(0, 0, 1), angRel3D),
+                    New Point3D(td.ColumnaX, td.ColumnaY, 0))
+            End If
             Viewport3D.Children.Add(col)
         End If
 

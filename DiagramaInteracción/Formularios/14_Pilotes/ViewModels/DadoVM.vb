@@ -14,9 +14,29 @@ Public Class DadoVM
         Me._parent = parent
     End Sub
 
+    ''' <summary>Etiqueta del apoyo; en un dado combinado "J1 + J2 + …".</summary>
     Public ReadOnly Property JointLabel As String
         Get
-            Return Modelo.JointLabel
+            Return Modelo.EtiquetaApoyos()
+        End Get
+    End Property
+
+    ''' <summary>True si varios apoyos comparten este dado.</summary>
+    Public ReadOnly Property EsCombinado As Boolean
+        Get
+            Return Modelo.EsCombinado()
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Flexion_Combinado As Double
+        Get
+            Return Modelo.CD_Flexion_Combinado
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Cortante_Combinado As Double
+        Get
+            Return Modelo.CD_Cortante_Combinado
         End Get
     End Property
 
@@ -110,6 +130,65 @@ Public Class DadoVM
             End If
         End Set
     End Property
+
+    ''' <summary>
+    ''' Giro del dado en planta [°, antihorario desde X global]. Al cambiarlo
+    ''' se recalcula todo (pilotes, STM y chequeos), porque los momentos de
+    ''' ETABS se proyectan distinto sobre los ejes del dado.
+    ''' </summary>
+    Public Property AnguloPlanta As Double
+        Get
+            Return Modelo.AnguloPlanta
+        End Get
+        Set(value As Double)
+            Dim v = NormalizarAngulo(value)
+            If Math.Abs(Modelo.AnguloPlanta - v) > 0.000001 Then
+                Modelo.AnguloPlanta = v
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(AnguloColumnaRelativo))
+                _parent?.RecalcularYRefrescar()
+            End If
+        End Set
+    End Property
+
+    ''' <summary>Orientación real de la columna [°]. Ver Dado.AnguloColumna.</summary>
+    Public Property AnguloColumna As Double
+        Get
+            Return Modelo.AnguloColumna
+        End Get
+        Set(value As Double)
+            Dim v = NormalizarAngulo(value)
+            If Math.Abs(Modelo.AnguloColumna - v) > 0.000001 Then
+                Modelo.AnguloColumna = v
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(AnguloColumnaRelativo))
+                _parent?.RecalcularYRefrescar()
+            End If
+        End Set
+    End Property
+
+    ''' <summary>Columna vista desde los ejes del dado [°], en (−180, 180].</summary>
+    Public ReadOnly Property AnguloColumnaRelativo As Double
+        Get
+            Return NormalizarAngulo(Modelo.AnguloColumnaRelativo())
+        End Get
+    End Property
+
+    ''' <summary>Lleva un ángulo a (−180, 180] y redondea a 0.01°.</summary>
+    Public Shared Function NormalizarAngulo(a As Double) As Double
+        If Double.IsNaN(a) OrElse Double.IsInfinity(a) Then Return 0
+        Dim r = a Mod 360.0
+        If r <= -180.0 Then r += 360.0
+        If r > 180.0 Then r -= 360.0
+        Return Math.Round(r, 2)
+    End Function
+
+    ''' <summary>Avisa a la UI que cambiaron los ángulos (girar/alinear desde el VM padre).</summary>
+    Friend Sub NotificarAngulos()
+        OnPropertyChanged(NameOf(AnguloPlanta))
+        OnPropertyChanged(NameOf(AnguloColumna))
+        OnPropertyChanged(NameOf(AnguloColumnaRelativo))
+    End Sub
 
     Public Property AsignacionManual As Boolean
         Get
@@ -210,7 +289,7 @@ Public Class DadoVM
         NotificarResultados()
     End Sub
 
-    Private Sub NotificarResultados()
+    Friend Sub NotificarResultados()
         OnPropertyChanged(NameOf(CD_Compresion))
         OnPropertyChanged(NameOf(CD_Traccion))
         OnPropertyChanged(NameOf(CD_Compresion_Estructural))
@@ -218,6 +297,8 @@ Public Class DadoVM
         OnPropertyChanged(NameOf(Pu_Max))
         OnPropertyChanged(NameOf(Pu_Min))
         OnPropertyChanged(NameOf(ComboGobCompresion))
+        OnPropertyChanged(NameOf(CD_Flexion_Combinado))
+        OnPropertyChanged(NameOf(CD_Cortante_Combinado))
     End Sub
 
 End Class

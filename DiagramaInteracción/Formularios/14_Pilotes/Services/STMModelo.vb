@@ -18,6 +18,20 @@ Public Class ModeloSTM
 
     ''' <summary>Relación de esbeltez L_claro / h del dado (orientativa).</summary>
     Public Property RelacionLH As Double
+
+    ''' <summary>
+    ''' Ángulo de la columna en los ejes locales del dado [°]
+    ''' (Dado.AnguloColumnaRelativo). Define qué lado de la columna (X o Y)
+    ''' recibe cada puntal al calcular su ancho.
+    ''' </summary>
+    Public Property AnguloColumnaRel As Double
+
+    ''' <summary>Lados de la columna del nodo superior [m] (ejes de la columna).</summary>
+    Public Property LadoColX As Double
+    Public Property LadoColY As Double
+
+    ''' <summary>Etiqueta de la columna (dado combinado: un modelo por columna).</summary>
+    Public Property Columna As String = ""
 End Class
 
 Public Enum eTipoNodoSTM

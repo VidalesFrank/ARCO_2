@@ -16,6 +16,8 @@ Public Class DadoDetalleVM
     Public ReadOnly Contenedor As cPilotes
     Public ReadOnly Resultado As PiloteService.ResultadoDado
     Public ReadOnly STM As STMService.ResultadoSTM
+    ''' <summary>Dado combinado: flexión y cortante como viga entre columnas (Nothing si no aplica).</summary>
+    Public ReadOnly Viga As DadoCombinadoService.ResultadoVigaCombinada
 
     ''' <summary>Tabla con columnas dinámicas: Combo | P1 | P2 | ... | Pn | Pmax | Pmin.</summary>
     Public ReadOnly Property MatrizCombinaciones As DataTable
@@ -38,8 +40,11 @@ Public Class DadoDetalleVM
             STM = New STMService.ResultadoSTM()
         Else
             Resultado = PiloteService.EvaluarDado(modelo, TipoDado, tpDefault, contenedor)
-            Dim modeloSTM = STMService.GenerarModelo(TipoDado, Resultado, contenedor)
-            STM = STMService.Evaluar(modeloSTM, TipoDado)
+            ' Dado combinado: se muestra el modelo de la columna que gobierna.
+            STM = STMService.Gobernante(STMService.EvaluarPorColumna(modelo, TipoDado, Resultado, contenedor))
+            If modelo.EsCombinado() Then
+                Viga = DadoCombinadoService.EvaluarVigaCombinada(modelo, TipoDado, Resultado, contenedor)
+            End If
         End If
 
         _resumenPorPilote = Resultado.PorPilote
@@ -336,6 +341,43 @@ Public Class DadoDetalleVM
         End Get
     End Property
 
+    ' ── Dado combinado ─────────────────────────────────────────
+
+    Public ReadOnly Property EsCombinado As Boolean
+        Get
+            Return Modelo.EsCombinado()
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Flexion_Combinado As Double
+        Get
+            Return If(Viga IsNot Nothing, Viga.CD_Flexion, 0)
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Cortante_Combinado As Double
+        Get
+            Return If(Viga IsNot Nothing, Viga.CD_Cortante, 0)
+        End Get
+    End Property
+
+    ''' <summary>Texto de la tarjeta del dado combinado.</summary>
+    Public ReadOnly Property ResumenCombinado As String
+        Get
+            If Viga Is Nothing Then Return ""
+            Dim v = Viga
+            Dim lineas As New List(Of String) From {
+                $"Apoyos: {Modelo.EtiquetaApoyos()} · viga sobre el eje de las columnas más alejadas " &
+                $"(L = {v.Longitud:0.00} m, b = {v.Ancho_b:0.00} m, d = {v.D_Efectivo:0.00} m, barras en {v.DireccionBarras}).",
+                $"Mu+ = {v.Mu_Pos:0.0} kN·m ({If(v.Combo_Mu_Pos, "—")}) → As inf req {v.As_Req_Inf_cm2:0.00} cm² · prov {v.As_Prov_Inf_cm2:0.00} cm²",
+                $"Mu− = {v.Mu_Neg:0.0} kN·m ({If(v.Combo_Mu_Neg, "—")}) → As sup req {v.As_Req_Sup_cm2:0.00} cm² · prov {v.As_Prov_Sup_cm2:0.00} cm²",
+                $"Vu a d de la cara = {v.Vu:0.0} kN ({If(v.Combo_Vu, "—")}) · φVc = {v.PhiVc_kN:0.0} kN (solo concreto)",
+                "Punzonamiento y STM: por columna, con los pilotes más cercanos a cada una."}
+            lineas.AddRange(v.Advertencias.Select(Function(a) "⚠ " & a))
+            Return String.Join(Environment.NewLine, lineas)
+        End Get
+    End Property
+
     ''' <summary>Resumen textual de los chequeos adicionales (para tooltip o header).</summary>
     Public ReadOnly Property Chequeos_Resumen As String
         Get
@@ -344,6 +386,8 @@ Public Class DadoDetalleVM
             If Modelo.CD_Cuantia_Minima > 0 Then xs.Add($"ρmin {Modelo.CD_Cuantia_Minima:0.00}")
             If Modelo.CD_LD_Tensor_X > 0 Then xs.Add($"ldX {Modelo.CD_LD_Tensor_X:0.00}")
             If Modelo.CD_LD_Tensor_Y > 0 Then xs.Add($"ldY {Modelo.CD_LD_Tensor_Y:0.00}")
+            If CD_Flexion_Combinado > 0 Then xs.Add($"Flex comb {CD_Flexion_Combinado:0.00}")
+            If CD_Cortante_Combinado > 0 Then xs.Add($"V comb {CD_Cortante_Combinado:0.00}")
             Return String.Join(" · ", xs)
         End Get
     End Property

@@ -56,6 +56,73 @@ Partial Public Class PiloteOverviewWindow
 
         AddHandler _vm.PropertyChanged, AddressOf OnVMPropertyChanged
         AddHandler Loaded, AddressOf OnLoaded
+        AddHandler PreviewKeyDown, AddressOf OnAtajosArchivo
+    End Sub
+
+    ' ── Menú Archivo ─────────────────────────────────────────────
+    ' La ventana no guarda ni abre por su cuenta: la página principal es la
+    ' dueña del proyecto (ruta, aviso de cambios sin guardar, formato). Estas
+    ' acciones las asigna Form_00_PaginaPrincipal al abrir el módulo.
+
+    ''' <summary>Abrir otro .esm (la página principal cierra y reabre este módulo).</summary>
+    Public Property AccionAbrirProyecto As Action
+    ''' <summary>Guardar el proyecto en su ruta (o pedirla si es nuevo).</summary>
+    Public Property AccionGuardar As Action
+    ''' <summary>Guardar el proyecto en otra ruta.</summary>
+    Public Property AccionGuardarComo As Action
+
+    Private Sub BtnArchivo_Click(sender As Object, e As RoutedEventArgs)
+        Dim cm = BtnArchivo.ContextMenu
+        If cm Is Nothing Then Return
+        cm.PlacementTarget = BtnArchivo
+        cm.Placement = Primitives.PlacementMode.Bottom
+        cm.IsOpen = True
+    End Sub
+
+    Private Sub MnuAbrirProyecto_Click(sender As Object, e As RoutedEventArgs)
+        EjecutarAccionArchivo(AccionAbrirProyecto)
+    End Sub
+
+    Private Sub MnuGuardar_Click(sender As Object, e As RoutedEventArgs)
+        EjecutarAccionArchivo(AccionGuardar)
+    End Sub
+
+    Private Sub MnuGuardarComo_Click(sender As Object, e As RoutedEventArgs)
+        EjecutarAccionArchivo(AccionGuardarComo)
+    End Sub
+
+    Private Sub OnAtajosArchivo(sender As Object, e As KeyEventArgs)
+        If (Keyboard.Modifiers And ModifierKeys.Control) = 0 Then Return
+        Dim mayus = (Keyboard.Modifiers And ModifierKeys.Shift) <> 0
+        Select Case e.Key
+            Case System.Windows.Input.Key.S
+                EjecutarAccionArchivo(If(mayus, AccionGuardarComo, AccionGuardar))
+                e.Handled = True
+            Case System.Windows.Input.Key.O
+                EjecutarAccionArchivo(AccionAbrirProyecto)
+                e.Handled = True
+        End Select
+    End Sub
+
+    Private Sub EjecutarAccionArchivo(accion As Action)
+        If accion Is Nothing Then
+            MessageBox.Show("Abre el módulo desde la página principal de ARCO para poder guardar o abrir proyectos.",
+                            "Archivo", MessageBoxButton.OK, MessageBoxImage.Information)
+            Return
+        End If
+        ConfirmarEdicionesPendientes()
+        accion()
+    End Sub
+
+    ''' <summary>
+    ''' Lleva al modelo lo que se está escribiendo: los TextBox del catálogo
+    ''' actualizan al perder el foco y la grilla de apoyos al terminar la
+    ''' fila. Sin esto, Ctrl+S justo después de escribir guardaba el valor viejo.
+    ''' </summary>
+    Private Sub ConfirmarEdicionesPendientes()
+        Dim tb = TryCast(Keyboard.FocusedElement, TextBox)
+        tb?.GetBindingExpression(TextBox.TextProperty)?.UpdateSource()
+        If GridApoyos IsNot Nothing Then GridApoyos.CommitEdit(DataGridEditingUnit.Row, True)
     End Sub
 
     Private Sub OnLoaded(sender As Object, e As RoutedEventArgs)
@@ -335,6 +402,7 @@ Partial Public Class PiloteOverviewWindow
         DibujarGrilla()
         DibujarPoligono(dado)
         DibujarPilotes(dado)
+        DibujarColumnaEditor(dado)
         DibujarCentroide(dado)
         DibujarEjes()
     End Sub
@@ -517,6 +585,31 @@ Partial Public Class PiloteOverviewWindow
             Canvas.SetTop(txt, cy - txt.DesiredSize.Height * 0.5)
             CanvasEditor.Children.Add(txt)
         Next
+    End Sub
+
+    ''' <summary>
+    ''' Huella de la columna (LadoColumna_X × LadoColumna_Y) en el punto de
+    ''' inserción (ColumnaX, ColumnaY). En el catálogo se dibuja alineada al
+    ''' dado: su giro real depende de cada apoyo (θ col − θ dado).
+    ''' </summary>
+    Private Sub DibujarColumnaEditor(dado As TipoDadoVM)
+        Dim td = dado.Modelo
+        If td.LadoColumna_X <= 0 OrElse td.LadoColumna_Y <= 0 Then Return
+        Dim x0 = MundoACanvasX(td.ColumnaX - td.LadoColumna_X * 0.5)
+        Dim y0 = MundoACanvasY(td.ColumnaY + td.LadoColumna_Y * 0.5)
+        Dim rect As New Rectangle With {
+            .Width = td.LadoColumna_X * _escala,
+            .Height = td.LadoColumna_Y * _escala,
+            .Fill = New SolidColorBrush(Color.FromArgb(70, 60, 60, 60)),
+            .Stroke = New SolidColorBrush(Color.FromRgb(60, 60, 60)),
+            .StrokeThickness = 1.5,
+            .StrokeDashArray = New DoubleCollection({4, 2}),
+            .IsHitTestVisible = False,
+            .ToolTip = "Columna (punto de inserción del apoyo)"
+        }
+        Canvas.SetLeft(rect, x0)
+        Canvas.SetTop(rect, y0)
+        CanvasEditor.Children.Add(rect)
     End Sub
 
     Private Sub DibujarCentroide(dado As TipoDadoVM)
@@ -914,6 +1007,12 @@ Partial Public Class PiloteOverviewWindow
         Dim maxX = dados.Max(Function(d) d.X_Global)
         Dim minY = dados.Min(Function(d) d.Y_Global)
         Dim maxY = dados.Max(Function(d) d.Y_Global)
+        For Each dc In dados.Where(Function(x) x.EsCombinado())
+            For Each ag In dc.ApoyosAgrupados
+                minX = Math.Min(minX, ag.X_Global) : maxX = Math.Max(maxX, ag.X_Global)
+                minY = Math.Min(minY, ag.Y_Global) : maxY = Math.Max(maxY, ag.Y_Global)
+            Next
+        Next
 
         Dim spanX = Math.Max(1.0, maxX - minX)
         Dim spanY = Math.Max(1.0, maxY - minY)
@@ -971,8 +1070,11 @@ Partial Public Class PiloteOverviewWindow
 
                 Dim pts As New PointCollection()
                 For Each v In td.Poligono
-                    Dim xPoly = v.X * cs - v.Y * sn + d.X_Global
-                    Dim yPoly = v.X * sn + v.Y * cs + d.Y_Global
+                    ' El apoyo (X_Global, Y_Global) es la columna, que está en
+                    ' (ColumnaX, ColumnaY) locales: se gira alrededor de ella.
+                    Dim vx = v.X - td.ColumnaX, vy = v.Y - td.ColumnaY
+                    Dim xPoly = vx * cs - vy * sn + d.X_Global
+                    Dim yPoly = vx * sn + vy * cs + d.Y_Global
                     pts.Add(New Point(mundoACanvasX(xPoly), mundoACanvasY(yPoly)))
                 Next
 
@@ -999,8 +1101,9 @@ Partial Public Class PiloteOverviewWindow
                     radioPilotePx = radioM * escala
                     If radioPilotePx < 1.5 Then radioPilotePx = 1.5
 
-                    Dim xPil = pp.X_Local * cs - pp.Y_Local * sn + d.X_Global
-                    Dim yPil = pp.X_Local * sn + pp.Y_Local * cs + d.Y_Global
+                    Dim px0 = pp.X_Local - td.ColumnaX, py0 = pp.Y_Local - td.ColumnaY
+                    Dim xPil = px0 * cs - py0 * sn + d.X_Global
+                    Dim yPil = px0 * sn + py0 * cs + d.Y_Global
                     Dim px = mundoACanvasX(xPil)
                     Dim py = mundoACanvasY(yPil)
 
@@ -1016,6 +1119,19 @@ Partial Public Class PiloteOverviewWindow
                     Canvas.SetTop(el, py - radioPilotePx)
                     CanvasPlanta.Children.Add(el)
                 Next
+
+                ' Dado combinado: huella de cada columna sobre el dado.
+                If d.EsCombinado() Then
+                    Dim brCol As Brush = New SolidColorBrush(Color.FromArgb(200, 40, 40, 40))
+                    For Each ag In d.ApoyosAgrupados
+                        Dim lx = If(ag.LadoColumna_X > 0, ag.LadoColumna_X, td.LadoColumna_X)
+                        Dim ly = If(ag.LadoColumna_Y > 0, ag.LadoColumna_Y, td.LadoColumna_Y)
+                        DibujarRectanguloRotado(ag.X_Global, ag.Y_Global, lx, ly, ag.AnguloColumna,
+                                                brCol, Brushes.White, mundoACanvasX, mundoACanvasY)
+                    Next
+                    DibujarRectanguloRotado(d.X_Global, d.Y_Global, td.LadoColumna_X, td.LadoColumna_Y,
+                                            d.AnguloColumna, brCol, Brushes.White, mundoACanvasX, mundoACanvasY)
+                End If
             Else
                 ' Fallback: sin tipo asignado, marcador compacto (gris)
                 Dim shape As Shape
@@ -1044,7 +1160,7 @@ Partial Public Class PiloteOverviewWindow
 
             ' Label del joint cerca del centro del apoyo
             Dim lbl As New TextBlock With {
-                .Text = d.JointLabel,
+                .Text = d.EtiquetaApoyos(),
                 .FontSize = 10,
                 .FontFamily = New FontFamily("Segoe UI Semibold"),
                 .Foreground = BuscarBrush("BrushTextoPrincipal"),
@@ -1508,7 +1624,9 @@ Partial Public Class PiloteOverviewWindow
         Dim dado = If(String.IsNullOrEmpty(d.NombreTipoDado), "sin tipo", d.NombreTipoDado)
         Dim fmt = Function(v As Double) If(v > 0, v.ToString("0.00"), "—")
 
-        Dim linea1 = $"{d.JointLabel} ({tipo})   dado: {dado}"
+        Dim giro = If(d.AnguloPlanta <> 0 OrElse d.AnguloColumna <> 0,
+                      $"   θ dado {d.AnguloPlanta:0.#}° · θ col {d.AnguloColumna:0.#}°", "")
+        Dim linea1 = $"{d.EtiquetaApoyos()} ({tipo})   dado: {dado}{giro}"
         Dim linea2 = $"Geot: comp {fmt(d.CD_Compresion)} · tracc {fmt(d.CD_Traccion)}      " &
                      $"Estr: comp {fmt(d.CD_Compresion_Estructural)} · tracc {fmt(d.CD_Traccion_Estructural)}"
 
@@ -1520,9 +1638,8 @@ Partial Public Class PiloteOverviewWindow
             Dim combo = d.Combinaciones.FirstOrDefault(
                 Function(c) c.LoadCase.Equals(d.Combo_Gob_Compresion, StringComparison.OrdinalIgnoreCase))
             If combo IsNot Nothing Then
-                Dim mLocal = PiloteService.RotarMomentoAGlobalALocal(combo.MX, combo.MY, d.AnguloPlanta)
-                Dim fuerzas = PiloteService.CalcularFuerzaPilotes(td.Pilotes, combo.FZ,
-                                                                   mLocal.Item1, mLocal.Item2)
+                Dim fuerzas = PiloteService.FuerzasPilotesCombinacion(
+                    d, td, combo, PiloteService.PesoEstabilizante(td, _vm.Modelo))
                 If fuerzas.Length > 0 Then
                     Dim detalle = String.Join(" | ",
                         fuerzas.Select(Function(f, i) $"P{i + 1}={f:0} kN"))
@@ -1533,6 +1650,112 @@ Partial Public Class PiloteOverviewWindow
         End If
 
         LblInfoPlanta.Text = linea1 & Environment.NewLine & linea2 & linea3
+    End Sub
+
+    ' ── Rotación de dados (menú contextual de la grilla de Apoyos) ──
+
+    Private Function ApoyoSeleccionadoParaGiro() As DadoVM
+        If GridApoyos IsNot Nothing Then GridApoyos.CommitEdit(DataGridEditingUnit.Row, True)
+        Dim dvm = _vm.DadoSeleccionado
+        If dvm Is Nothing Then
+            MessageBox.Show("Selecciona primero un apoyo en la tabla.", "Rotación de dados",
+                            MessageBoxButton.OK, MessageBoxImage.Information)
+        End If
+        Return dvm
+    End Function
+
+    Private Sub MnuGirarDado_Click(sender As Object, e As RoutedEventArgs)
+        Dim dvm = ApoyoSeleccionadoParaGiro()
+        If dvm Is Nothing Then Return
+        Dim delta As Double
+        If Double.TryParse(CStr(CType(sender, MenuItem).Tag), Globalization.NumberStyles.Any,
+                           Globalization.CultureInfo.InvariantCulture, delta) Then
+            _vm.GirarDado(dvm, delta)
+        End If
+    End Sub
+
+    Private Sub MnuAlinearDado_Click(sender As Object, e As RoutedEventArgs)
+        Dim dvm = ApoyoSeleccionadoParaGiro()
+        If dvm Is Nothing Then Return
+        _vm.AlinearDadoConColumna(dvm)
+    End Sub
+
+    Private Sub MnuAplicarGiroMismoTipo_Click(sender As Object, e As RoutedEventArgs)
+        Dim dvm = ApoyoSeleccionadoParaGiro()
+        If dvm Is Nothing Then Return
+        If String.IsNullOrEmpty(dvm.NombreTipoDado) Then
+            MessageBox.Show("El apoyo no tiene tipo de dado asignado.", "Rotación de dados",
+                            MessageBoxButton.OK, MessageBoxImage.Information)
+            Return
+        End If
+        Dim n = _vm.AplicarAnguloAMismoTipo(dvm)
+        MessageBox.Show($"Se aplicó θ = {dvm.AnguloPlanta:0.#}° a {n} apoyo(s) con el dado '{dvm.NombreTipoDado}'.",
+                        "Rotación de dados", MessageBoxButton.OK, MessageBoxImage.Information)
+    End Sub
+
+    Private Sub MnuLeerOrientacionColumnas_Click(sender As Object, e As RoutedEventArgs)
+        Dim r = MessageBox.Show(
+            "¿Reemplazar también los ángulos de columna escritos a mano?" & vbCrLf & vbCrLf &
+            "Sí: todos se toman del módulo de Columnas." & vbCrLf &
+            "No: solo se llenan los que están en 0°.",
+            "Orientación de columnas", MessageBoxButton.YesNoCancel, MessageBoxImage.Question)
+        If r = MessageBoxResult.Cancel Then Return
+        Dim n = _vm.LeerOrientacionColumnas(soloVacios:=(r = MessageBoxResult.No))
+        MessageBox.Show(If(n > 0,
+                           $"Se actualizó la orientación de {n} columna(s).",
+                           "No se encontraron columnas del módulo de Columnas en las coordenadas de los apoyos (o ya tenían ese ángulo)."),
+                        "Orientación de columnas", MessageBoxButton.OK, MessageBoxImage.Information)
+    End Sub
+
+    ' ── Dado combinado (menú contextual de la grilla de Apoyos) ──
+
+    Private Sub MnuAgruparApoyos_Click(sender As Object, e As RoutedEventArgs)
+        If GridApoyos Is Nothing Then Return
+        GridApoyos.CommitEdit(DataGridEditingUnit.Row, True)
+        Dim sel = GridApoyos.SelectedItems.OfType(Of DadoVM)().ToList()
+        If sel.Count < 2 Then
+            MessageBox.Show("Selecciona dos o más apoyos (Ctrl+clic o Mayús+clic en la tabla).",
+                            "Dado combinado", MessageBoxButton.OK, MessageBoxImage.Information)
+            Return
+        End If
+        Dim principal = If(_vm.DadoSeleccionado IsNot Nothing AndAlso sel.Contains(_vm.DadoSeleccionado),
+                           _vm.DadoSeleccionado, sel(0))
+        Dim otros = sel.Where(Function(x) x IsNot principal).ToList()
+        Dim txt = $"Se agrupan en el dado de {principal.JointLabel}:" & vbCrLf &
+                  String.Join(", ", otros.Select(Function(x) x.JointLabel)) & vbCrLf & vbCrLf &
+                  $"El dado conserva el tipo ('{If(String.IsNullOrEmpty(principal.NombreTipoDado), "sin tipo", principal.NombreTipoDado)}'), " &
+                  $"el giro y el punto de inserción de {principal.JointLabel}. La posición de los demás sale de sus coordenadas." & vbCrLf &
+                  "Revisa que el polígono y los pilotes del tipo de dado cubran todas las columnas."
+        If MessageBox.Show(txt, "Dado combinado", MessageBoxButton.OKCancel, MessageBoxImage.Question) <> MessageBoxResult.OK Then Return
+        _vm.AgruparApoyos(principal, otros)
+    End Sub
+
+    Private Sub MnuDesagruparApoyos_Click(sender As Object, e As RoutedEventArgs)
+        Dim dvm = ApoyoSeleccionadoParaGiro()
+        If dvm Is Nothing Then Return
+        If Not dvm.EsCombinado Then
+            MessageBox.Show("Este dado tiene un solo apoyo.", "Dado combinado",
+                            MessageBoxButton.OK, MessageBoxImage.Information)
+            Return
+        End If
+        _vm.DesagruparApoyos(dvm)
+    End Sub
+
+    Private Sub MnuSugerirGrupos_Click(sender As Object, e As RoutedEventArgs)
+        Dim grupos = DadoCombinadoService.SugerirGrupos(_vm.Modelo)
+        If grupos.Count = 0 Then
+            MessageBox.Show("No se encontraron apoyos cuyos dados se toquen ni columnas a menos de 2 m.",
+                            "Sugerir dados combinados", MessageBoxButton.OK, MessageBoxImage.Information)
+            Return
+        End If
+        Dim lineas = grupos.Select(Function(g, i) $"{i + 1}. " & String.Join(" + ", g.Select(Function(d) d.EtiquetaApoyos())))
+        Dim txt = $"Se encontraron {grupos.Count} posible(s) dado(s) combinado(s):" & vbCrLf & vbCrLf &
+                  String.Join(vbCrLf, lineas.Take(25)) &
+                  If(grupos.Count > 25, vbCrLf & $"… y {grupos.Count - 25} más", "") & vbCrLf & vbCrLf &
+                  "¿Agruparlos todos? El primero de cada grupo queda como apoyo principal." & vbCrLf &
+                  "(También puedes agruparlos uno a uno seleccionando las filas.)"
+        If MessageBox.Show(txt, "Sugerir dados combinados", MessageBoxButton.YesNo, MessageBoxImage.Question) <> MessageBoxResult.Yes Then Return
+        _vm.AplicarGrupos(grupos)
     End Sub
 
     Private Sub ApoyoShape_MouseLeave(sender As Object, e As MouseEventArgs)

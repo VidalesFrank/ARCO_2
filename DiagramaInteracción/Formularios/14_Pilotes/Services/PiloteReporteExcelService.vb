@@ -157,7 +157,7 @@ Public Module PiloteReporteExcelService
             ws.Cell(fila, 1).Style.Font.Italic = True
         Else
             For Each d In criticos
-                ws.Cell(fila, 1).Value = d.JointLabel
+                ws.Cell(fila, 1).Value = d.EtiquetaApoyos()
                 ws.Cell(fila, 2).Value = If(String.IsNullOrEmpty(d.SourceType), "—", d.SourceType)
                 ws.Cell(fila, 3).Value = If(String.IsNullOrEmpty(d.NombreTipoDado), "—", d.NombreTipoDado)
                 ReporteHelpers.EscribirValor(ws.Cell(fila, 4), d.Pu_Pilote_Max, "0")
@@ -193,7 +193,7 @@ Public Module PiloteReporteExcelService
                    "C/D geot. comp.", "C/D geot. trac.",
                    "C/D estr. comp.", "C/D estr. trac.",
                    "Combo gob. comp.", "Combo gob. trac.",
-                   "Veredicto"}
+                   "Veredicto", "Ángulo columna [°]"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.Dados.Count = 0 Then
@@ -208,7 +208,7 @@ Public Module PiloteReporteExcelService
         Dim umbral = PiloteService.UMBRAL_CD
         Dim fila = 2
         For Each d In c.Dados.OrderBy(Function(x) x.JointLabel)
-            ws.Cell(fila, 1).Value = d.JointLabel
+            ws.Cell(fila, 1).Value = d.EtiquetaApoyos()
             ws.Cell(fila, 2).Value = If(String.IsNullOrEmpty(d.SourceType), "—", d.SourceType)
             ReporteHelpers.EscribirValor(ws.Cell(fila, 3), d.X_Global, "0.000")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 4), d.Y_Global, "0.000")
@@ -229,6 +229,7 @@ Public Module PiloteReporteExcelService
             ' Veredicto consolidado: OK si todos los C/D activos ≥ umbral; Revisar en caso contrario.
             Dim cumple = EsCumplimientoOk(d, umbral) AndAlso Not String.IsNullOrEmpty(d.NombreTipoDado)
             ReporteHelpers.EscribirEstado(ws.Cell(fila, 16), cumple)
+            ReporteHelpers.EscribirValor(ws.Cell(fila, 17), d.AnguloColumna, "0.0")
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1
@@ -313,7 +314,7 @@ Public Module PiloteReporteExcelService
                    "fc [MPa]", "fy [MPa]",
                    "Col. X [m]", "Col. Y [m]", "βs",
                    "N barras X", "Ø X", "N barras Y", "Ø Y",
-                   "Apoyos que lo usan"}
+                   "Apoyos que lo usan", "Columna en x' [m]", "Columna en y' [m]"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.TiposDado.Count = 0 Then
@@ -353,6 +354,8 @@ Public Module PiloteReporteExcelService
             ws.Cell(fila, 17).Value = If(String.IsNullOrEmpty(td.Diametro_Barras_Inf_Y), "—", td.Diametro_Barras_Inf_Y)
             ws.Cell(fila, 17).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
             ReporteHelpers.EscribirValor(ws.Cell(fila, 18), usos, "0")
+            ReporteHelpers.EscribirValor(ws.Cell(fila, 19), td.ColumnaX, "0.00")
+            ReporteHelpers.EscribirValor(ws.Cell(fila, 20), td.ColumnaY, "0.00")
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1
@@ -371,7 +374,7 @@ Public Module PiloteReporteExcelService
                    "C/D Puntal", "C/D Nodo",
                    "As req X [cm²]", "As prov X [cm²]", "Refuerzo X", "C/D Tensor X",
                    "As req Y [cm²]", "As prov Y [cm²]", "Refuerzo Y", "C/D Tensor Y",
-                   "Veredicto"}
+                   "Veredicto", "C/D Flexión dado combinado", "C/D Cortante dado combinado"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.Dados.Count = 0 Then
@@ -396,7 +399,7 @@ Public Module PiloteReporteExcelService
                 If td.NumBarras_Inf_Y > 0 Then refY = $"{td.NumBarras_Inf_Y} × {td.Diametro_Barras_Inf_Y}"
             End If
 
-            ws.Cell(fila, 1).Value = d.JointLabel
+            ws.Cell(fila, 1).Value = d.EtiquetaApoyos()
             ws.Cell(fila, 2).Value = If(String.IsNullOrEmpty(d.NombreTipoDado), "—", d.NombreTipoDado)
             ReporteHelpers.EscribirValor(ws.Cell(fila, 3), espesor, "0.00")
 
@@ -434,8 +437,13 @@ Public Module PiloteReporteExcelService
             ws.Cell(fila, 13).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
             ReporteHelpers.EscribirFactor(ws.Cell(fila, 14), d.CD_STM_Tensor_Y, ReporteHelpers.SinDato.CeroOMenor)
 
-            Dim okSTM = CumpleSTM(d, umbral) AndAlso Not String.IsNullOrEmpty(d.NombreTipoDado)
+            ' Dado combinado: la viga entre columnas entra al veredicto del dado.
+            Dim okComb = {d.CD_Flexion_Combinado, d.CD_Cortante_Combinado}.
+                         Where(Function(v) v > 0).All(Function(v) v >= umbral)
+            Dim okSTM = CumpleSTM(d, umbral) AndAlso okComb AndAlso Not String.IsNullOrEmpty(d.NombreTipoDado)
             ReporteHelpers.EscribirEstado(ws.Cell(fila, 15), okSTM)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 16), d.CD_Flexion_Combinado, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 17), d.CD_Cortante_Combinado, ReporteHelpers.SinDato.CeroOMenor)
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1

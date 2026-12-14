@@ -71,9 +71,25 @@
                                VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <!-- Breadcrumb -->
+                <!-- Breadcrumb (con menú Archivo: abrir / guardar el .esm) -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal"
                             VerticalAlignment="Center" Margin="24,0,0,0">
+                    <Button x:Name="BtnArchivo" Click="BtnArchivo_Click"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            Background="Transparent" BorderThickness="0" Cursor="Hand"
+                            Padding="10,4" Margin="0,0,16,0"
+                            ToolTip="Abrir o guardar el proyecto (.esm)">
+                        <TextBlock Text="Archivo ▾" FontFamily="{DynamicResource FuenteBase}" FontSize="13"
+                                   Foreground="{DynamicResource BrushTopBarTexto}"/>
+                        <Button.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Abrir proyecto (.esm)…" InputGestureText="Ctrl+O" Click="MnuAbrirProyecto_Click"/>
+                                <Separator/>
+                                <MenuItem Header="Guardar" InputGestureText="Ctrl+S" Click="MnuGuardar_Click"/>
+                                <MenuItem Header="Guardar como…" InputGestureText="Ctrl+Mayús+S" Click="MnuGuardarComo_Click"/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                     <TextBlock x:Name="LblSeccion"
                                Text="{Binding VistaActiva}"
                                FontFamily="{DynamicResource FuenteBase}"
@@ -798,6 +814,8 @@
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Lado X [m]" FontSize="11"
                                                Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
@@ -814,6 +832,24 @@
                                     <TextBox Grid.Row="1" Grid.Column="4"
                                              Text="{Binding Beta_Puntal, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.00}}"
                                              FontSize="13" Padding="10,8"/>
+
+                                    <!-- Posición de la columna (punto de inserción del dado en el apoyo) -->
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Columna en x' [m]" FontSize="11"
+                                               ToolTip="Centro de la columna en ejes locales del dado (origen = centroide del polígono). Es el punto que coincide con el apoyo de ETABS."
+                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,10,0,4"/>
+                                    <TextBox Grid.Row="3" Grid.Column="0"
+                                             Text="{Binding ColumnaX, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.00}}"
+                                             FontSize="13" Padding="10,8"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="2" Text="Columna en y' [m]" FontSize="11"
+                                               ToolTip="Centro de la columna en ejes locales del dado (origen = centroide del polígono). Es el punto que coincide con el apoyo de ETABS."
+                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,10,0,4"/>
+                                    <TextBox Grid.Row="3" Grid.Column="2"
+                                             Text="{Binding ColumnaY, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.00}}"
+                                             FontSize="13" Padding="10,8"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="4" TextWrapping="Wrap" FontSize="10.5"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource BrushTextoSecundario}"
+                                               Text="Fuera del centroide de pilotes genera P·e. Los lados X/Y son de la columna; su giro va por apoyo."/>
                                 </Grid>
 
                                 <!-- ═══════ REFUERZO DEL DADO (4 bloques agrupados) ═══════ -->
@@ -1344,6 +1380,7 @@
                                 CornerRadius="6"
                                 Visibility="{Binding NumApoyos, Converter={StaticResource BoolVis}}">
                             <DataGrid ItemsSource="{Binding Dados}"
+                                      x:Name="GridApoyos"
                                       SelectedItem="{Binding DadoSeleccionado, Mode=TwoWay}"
                                       AutoGenerateColumns="False"
                                       HeadersVisibility="Column"
@@ -1357,6 +1394,25 @@
                                       FontFamily="{DynamicResource FuenteBase}"
                                       FontSize="12"
                                       AlternatingRowBackground="{DynamicResource BrushBordeTenue}">
+                                <DataGrid.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Girar dado +90°" Tag="90" Click="MnuGirarDado_Click"/>
+                                        <MenuItem Header="Girar dado −90°" Tag="-90" Click="MnuGirarDado_Click"/>
+                                        <MenuItem Header="Girar dado +15°" Tag="15" Click="MnuGirarDado_Click"/>
+                                        <MenuItem Header="Girar dado −15°" Tag="-15" Click="MnuGirarDado_Click"/>
+                                        <Separator/>
+                                        <MenuItem Header="Alinear dado con la columna" Click="MnuAlinearDado_Click"/>
+                                        <MenuItem Header="Aplicar este giro a los apoyos con el mismo tipo de dado" Click="MnuAplicarGiroMismoTipo_Click"/>
+                                        <Separator/>
+                                        <MenuItem Header="Leer orientación de columnas (módulo Columnas)" Click="MnuLeerOrientacionColumnas_Click"/>
+                                        <Separator/>
+                                        <MenuItem Header="Agrupar los apoyos seleccionados en un dado" Click="MnuAgruparApoyos_Click"
+                                                  ToolTip="Selecciona varias filas (Ctrl+clic). El dado queda con el tipo, el giro y el punto de inserción del apoyo activo."/>
+                                        <MenuItem Header="Desagrupar este dado" Click="MnuDesagruparApoyos_Click"/>
+                                        <MenuItem Header="Sugerir dados combinados…" Click="MnuSugerirGrupos_Click"
+                                                  ToolTip="Apoyos cuyos dados se tocan en planta o con columnas a menos de 2 m."/>
+                                    </ContextMenu>
+                                </DataGrid.ContextMenu>
                                 <DataGrid.Columns>
 
                                     <!-- Origen: badge Frame / Pier -->
@@ -1427,6 +1483,24 @@
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
+
+                                    <!-- Rotación: dado y columna, por apoyo (editables) -->
+                                    <DataGridTextColumn Header="θ dado [°]" Width="80"
+                                                        Binding="{Binding AnguloPlanta, StringFormat={}{0:0.#}, UpdateSourceTrigger=LostFocus}">
+                                        <DataGridTextColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader">
+                                                <Setter Property="ToolTip" Value="Giro del dado en planta, antihorario desde X global. Clic derecho en la fila: girar ±90°/±15°, alinear con la columna…"/>
+                                            </Style>
+                                        </DataGridTextColumn.HeaderStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="θ col. [°]" Width="80"
+                                                        Binding="{Binding AnguloColumna, StringFormat={}{0:0.#}, UpdateSourceTrigger=LostFocus}">
+                                        <DataGridTextColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader">
+                                                <Setter Property="ToolTip" Value="Orientación real de la columna (del módulo de Columnas o a mano). Define cómo queda la columna dentro del dado para punzonamiento y STM."/>
+                                            </Style>
+                                        </DataGridTextColumn.HeaderStyle>
+                                    </DataGridTextColumn>
 
                                     <DataGridTextColumn Header="Pu max [kN]"
                                                         Binding="{Binding Pu_Max, StringFormat={}{0:0}}"
@@ -1596,6 +1670,15 @@
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal"
                                         VerticalAlignment="Top" Margin="0,8,0,0">
+                                <Button Style="{StaticResource BtnSecundario}"
+                                        Command="{Binding CmdSeleccionarCombinaciones}"
+                                        Visibility="{Binding NumCombinacionesTotal, Converter={StaticResource BoolVis}}"
+                                        ToolTip="Elegir qué combinaciones de ETABS entran al diseño de los apoyos. Al aplicar se recalculan todos."
+                                        Margin="0,0,8,0">
+                                    <TextBlock>
+                                        <Run Text="⚙ "/><Run Text="{Binding TextoCombinaciones, Mode=OneWay}"/><Run Text="…"/>
+                                    </TextBlock>
+                                </Button>
                                 <Button Style="{StaticResource BtnSecundario}"
                                         Content="Recalcular todos"
                                         Command="{Binding CmdRecalcular}"

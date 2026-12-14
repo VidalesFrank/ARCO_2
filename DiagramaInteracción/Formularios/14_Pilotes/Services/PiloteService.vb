@@ -34,6 +34,9 @@ Public Module PiloteService
         ''' </summary>
         Public Property CD_Traccion As Double
         Public Property PorCombinacion As New List(Of ResultadoCombinacion)
+        ''' <summary>Excentricidad columna − centroide de pilotes, ejes locales del dado [m].</summary>
+        Public Property Excentricidad_X As Double
+        Public Property Excentricidad_Y As Double
 
         ''' <summary>
         ''' Resumen pilote por pilote: cada entrada es el máx/mín que ve ese
@@ -104,6 +107,20 @@ Public Module PiloteService
             '          det
             a = (tensor.Svv * M_y - tensor.Suv * M_x) / tensor.Determinante
             b = (-tensor.Suv * M_y + tensor.Suu * M_x) / tensor.Determinante
+        ElseIf tensor.Suu + tensor.Svv > 1.0E-12 Then
+            ' Pilotes EN LÍNEA (dado de 2 pilotes, o una fila): el tensor es
+            ' singular pero el grupo sí resiste el momento a lo largo de la
+            ' línea. Dirección de la línea φ = ½·atan2(2Σuv, Σu² − Σv²);
+            ' s_i = u_i·cosφ + v_i·sinφ, Σs² = Σu² + Σv².
+            '   P_i = P/n + k·s_i,  k = (M_y·cosφ + M_x·sinφ) / Σs²
+            ' El momento perpendicular a la línea no lo toma un cabezal rígido
+            ' sobre una sola fila (lo toman las vigas de amarre): no se reparte.
+            ' Antes del 2026-12-14 este caso anulaba TODO el momento.
+            Dim phi = 0.5 * Math.Atan2(2 * tensor.Suv, tensor.Suu - tensor.Svv)
+            Dim cs = Math.Cos(phi), sn = Math.Sin(phi)
+            Dim k = (M_y * cs + M_x * sn) / (tensor.Suu + tensor.Svv)
+            a = k * cs
+            b = k * sn
         End If
 
         For i = 0 To n - 1
@@ -131,6 +148,78 @@ Public Module PiloteService
     End Function
 
     ''' <summary>
+    ''' Peso del dado + suelo encima [kN] si el contenedor lo pide
+    ''' (UsarPesoEstabilizante); 0 si no. Actúa en el centroide del polígono.
+    ''' </summary>
+    Public Function PesoEstabilizante(tipoDado As TipoDado, contenedor As cPilotes) As Double
+        If tipoDado Is Nothing OrElse contenedor Is Nothing OrElse Not contenedor.UsarPesoEstabilizante Then Return 0
+        Dim area = DadoGeometria.AreaPoligono(tipoDado.Poligono)
+        Dim pesoDado = area * tipoDado.Espesor * 24.0                  ' γ_concreto = 24 kN/m³
+        Dim pesoSuelo = area * Math.Max(0, contenedor.ProfundidadDesplante - tipoDado.Espesor) _
+                        * contenedor.DensidadSuelo
+        Return pesoDado + pesoSuelo
+    End Function
+
+    ''' <summary>
+    ''' Cargas de una combinación llevadas al CENTROIDE DEL GRUPO DE PILOTES,
+    ''' en ejes locales del dado (lo que espera CalcularFuerzaPilotes).
+    '''   1. MX, MY de ETABS (globales) se rotan AnguloPlanta → ejes del dado.
+    '''   2. FZ actúa en la columna (TipoDado.ColumnaX/Y); el peso estabilizante
+    '''      en el centroide del polígono. Trasladarlos al centroide de pilotes
+    '''      (x̄, ȳ) agrega P·e con la convención de CalcularFuerzaPilotes:
+    '''         M_y += P·(x_P − x̄)   (más compresión del lado +x)
+    '''         M_x += P·(y_P − ȳ)   (más compresión del lado +y)
+    ''' Antes del 2026-12-14 la carga se aplicaba en el centroide de pilotes
+    ''' aunque la columna estuviera en otro punto: en dados asimétricos se
+    ''' perdía el momento P·e (del lado no conservador).
+    ''' Devuelve (P, M_x, M_y, ex, ey) con ex, ey = excentricidad de la columna.
+    ''' </summary>
+    Public Function CargasEnCentroideGrupo(dado As Dado, tipoDado As TipoDado,
+                                           FZ As Double, MX As Double, MY As Double,
+                                           pesoExtra As Double) As Double()
+        Dim mLocal = RotarMomentoAGlobalALocal(MX, MY, If(dado IsNot Nothing, dado.AnguloPlanta, 0.0))
+        Dim cg = DadoGeometria.CentroideGrupoPilotes(tipoDado.Pilotes)
+        Dim cp = If(tipoDado.Poligono IsNot Nothing AndAlso tipoDado.Poligono.Count >= 3,
+                    DadoGeometria.CentroidePoligono(tipoDado.Poligono), New Punto2D(0, 0))
+        Dim ex = tipoDado.ColumnaX - cg.X
+        Dim ey = tipoDado.ColumnaY - cg.Y
+        Dim P = FZ + pesoExtra
+        Dim M_x = mLocal.Item1 + FZ * ey + pesoExtra * (cp.Y - cg.Y)
+        Dim M_y = mLocal.Item2 + FZ * ex + pesoExtra * (cp.X - cg.X)
+        Return New Double() {P, M_x, M_y, ex, ey}
+    End Function
+
+    ''' <summary>
+    ''' Fuerza axial en cada pilote para una combinación: ÚNICA ruta (cálculo,
+    ''' detalle y tooltip de la planta). Incluye rotación del dado y P·e.
+    ''' </summary>
+    Public Function FuerzasPilotesCombinacion(dado As Dado, tipoDado As TipoDado,
+                                              combo As CombinacionDado,
+                                              Optional pesoExtra As Double = 0) As Double()
+        If tipoDado Is Nothing OrElse combo Is Nothing OrElse tipoDado.Pilotes.Count = 0 Then
+            Return New Double() {}
+        End If
+        Dim c = CargasEnCentroideGrupo(dado, tipoDado, combo.FZ, combo.MX, combo.MY, pesoExtra)
+
+        ' Dado combinado: se suman los demás apoyos, cada uno en su posición
+        ' (P·e respecto al centroide de pilotes). El que no trae la combinación
+        ' cuenta 0 (DadoCombinadoService lo avisa).
+        If dado IsNot Nothing AndAlso dado.EsCombinado() Then
+            Dim cg = DadoGeometria.CentroideGrupoPilotes(tipoDado.Pilotes)
+            For Each ag In dado.ApoyosAgrupados
+                Dim cb = ag.BuscarCombinacion(combo.LoadCase)
+                If cb Is Nothing Then Continue For
+                Dim pos = DadoCombinadoService.PosicionLocal(dado, tipoDado, ag.X_Global, ag.Y_Global)
+                Dim mL = RotarMomentoAGlobalALocal(cb.MX, cb.MY, dado.AnguloPlanta)
+                c(0) += cb.FZ
+                c(1) += mL.Item1 + cb.FZ * (pos.Y - cg.Y)
+                c(2) += mL.Item2 + cb.FZ * (pos.X - cg.X)
+            Next
+        End If
+        Return CalcularFuerzaPilotes(tipoDado.Pilotes, c(0), c(1), c(2))
+    End Function
+
+    ''' <summary>
     ''' Evalúa todas las combinaciones del dado contra su TipoDado asignado.
     ''' Si usarPesoEstabilizante=True, el peso del dado y del suelo se suma
     ''' al P (compresión incrementa, tracción se reduce — lado seguro para
@@ -148,14 +237,10 @@ Public Module PiloteService
         If tipoDado.Pilotes.Count = 0 Then Return r
 
         ' Peso propio opcional ─────────────────────────────────────
-        Dim pesoExtra As Double = 0
-        If contenedor IsNot Nothing AndAlso contenedor.UsarPesoEstabilizante Then
-            Dim area = DadoGeometria.AreaPoligono(tipoDado.Poligono)
-            Dim pesoDado = area * tipoDado.Espesor * 24.0                  ' γ_concreto = 24 kN/m³
-            Dim pesoSuelo = area * Math.Max(0, contenedor.ProfundidadDesplante - tipoDado.Espesor) _
-                            * contenedor.DensidadSuelo
-            pesoExtra = pesoDado + pesoSuelo
-        End If
+        Dim pesoExtra As Double = PesoEstabilizante(tipoDado, contenedor)
+        Dim cg = DadoGeometria.CentroideGrupoPilotes(tipoDado.Pilotes)
+        r.Excentricidad_X = tipoDado.ColumnaX - cg.X
+        r.Excentricidad_Y = tipoDado.ColumnaY - cg.Y
 
         ' Filtro por combinaciones de diseño seleccionadas por el usuario.
         ' Patrón ARCO (igual que Zapatas/Columnas/Muros): el análisis solo
@@ -180,10 +265,7 @@ Public Module PiloteService
             If seleccion IsNot Nothing AndAlso Not seleccion.Contains(combo.LoadCase) Then
                 Continue For
             End If
-            Dim mLocal = RotarMomentoAGlobalALocal(combo.MX, combo.MY, dado.AnguloPlanta)
-            Dim fuerzas = CalcularFuerzaPilotes(tipoDado.Pilotes,
-                                                combo.FZ + pesoExtra,
-                                                mLocal.Item1, mLocal.Item2)
+            Dim fuerzas = FuerzasPilotesCombinacion(dado, tipoDado, combo, pesoExtra)
             Dim pMax = fuerzas.Max()
             Dim pMin = fuerzas.Min()
 

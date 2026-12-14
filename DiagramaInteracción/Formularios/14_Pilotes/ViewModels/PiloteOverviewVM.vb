@@ -157,7 +157,6 @@ Public Class PiloteOverviewVM
     Public Sub New(proyecto As Proyecto)
         Me.Proyecto = proyecto
         Me.Modelo = proyecto.Elementos.Pilotes
-        RecargarDesdeModelo()
 
         CmdNuevoTipoPilote = New RelayCommand(AddressOf NuevoTipoPilote)
         CmdBorrarTipoPilote = New RelayCommand(AddressOf BorrarTipoPilote,
@@ -195,6 +194,11 @@ Public Class PiloteOverviewVM
         CmdExportarExcel = New RelayCommand(AddressOf ExportarExcel,
                                              Function() NumApoyos > 0)
 
+        ' Cargar DESPUÉS de crear los comandos: RecargarDesdeModelo preselecciona
+        ' el primer tipo de pilote/dado y esos setters reevalúan comandos. Antes
+        ' se llamaba al principio y cualquier .esm con catálogo guardado lanzaba
+        ' NullReferenceException al abrir el módulo.
+        RecargarDesdeModelo()
         If Modelo.TiposPilote.Count = 0 Then SembrarDefaults()
     End Sub
 
@@ -249,7 +253,7 @@ Public Class PiloteOverviewVM
         End Get
         Set(value As TipoPiloteVM)
             If SetProperty(_tipoPiloteSeleccionado, value) Then
-                CmdBorrarTipoPilote.RaiseCanExecuteChanged()
+                CmdBorrarTipoPilote?.RaiseCanExecuteChanged()
             End If
         End Set
     End Property
@@ -260,11 +264,11 @@ Public Class PiloteOverviewVM
         End Get
         Set(value As TipoDadoVM)
             If SetProperty(_tipoDadoSeleccionado, value) Then
-                CmdBorrarTipoDado.RaiseCanExecuteChanged()
-                CmdAplicarGeneradorRectangular.RaiseCanExecuteChanged()
-                CmdAplicarGeneradorCircular.RaiseCanExecuteChanged()
-                CmdAplicarGeneradorPentagonal.RaiseCanExecuteChanged()
-                CmdAplicarGeneradorHexagonal.RaiseCanExecuteChanged()
+                CmdBorrarTipoDado?.RaiseCanExecuteChanged()
+                CmdAplicarGeneradorRectangular?.RaiseCanExecuteChanged()
+                CmdAplicarGeneradorCircular?.RaiseCanExecuteChanged()
+                CmdAplicarGeneradorPentagonal?.RaiseCanExecuteChanged()
+                CmdAplicarGeneradorHexagonal?.RaiseCanExecuteChanged()
                 OnPropertyChanged(NameOf(ErroresValidacion))
                 OnPropertyChanged(NameOf(DadoEsValido))
             End If
@@ -457,6 +461,110 @@ Public Class PiloteOverviewVM
     Public ReadOnly Property CmdSeleccionarCombinaciones As RelayCommand
     Public ReadOnly Property CmdExportarExcel As RelayCommand
 
+    ' ── Rotación de dados ─────────────────────────────────────────
+
+    ''' <summary>
+    ''' Recalcula todos los dados (pilotes, STM, chequeos) SIN reconstruir la
+    ''' colección Dados: la grilla conserva la fila seleccionada y la edición.
+    ''' </summary>
+    Friend Sub RecalcularYRefrescar()
+        PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo) : DadoChequeosService.EvaluarTodos(Modelo)
+        For Each dvm In Dados
+            dvm.NotificarResultados()
+        Next
+        OnPropertyChanged(NameOf(NumApoyosCumplen))
+        OnPropertyChanged(NameOf(NumNoCumplen))
+        OnPropertyChanged(NameOf(NumSinTipo))
+        OnPropertyChanged(NameOf(PorcentajeCumplimiento))
+        OnPropertyChanged(NameOf(Top10Criticos))
+    End Sub
+
+    ''' <summary>Gira el dado del apoyo delta grados (antihorario).</summary>
+    Public Sub GirarDado(dvm As DadoVM, delta As Double)
+        If dvm Is Nothing Then Return
+        dvm.AnguloPlanta = dvm.AnguloPlanta + delta
+    End Sub
+
+    ''' <summary>Pone el dado con los mismos ejes que su columna.</summary>
+    Public Sub AlinearDadoConColumna(dvm As DadoVM)
+        If dvm Is Nothing Then Return
+        dvm.AnguloPlanta = dvm.AnguloColumna
+    End Sub
+
+    ''' <summary>
+    ''' Copia el ángulo del dado de dvm a todos los apoyos con el mismo tipo de
+    ''' dado. Devuelve cuántos cambiaron. Un solo recálculo al final.
+    ''' </summary>
+    Public Function AplicarAnguloAMismoTipo(dvm As DadoVM) As Integer
+        If dvm Is Nothing OrElse String.IsNullOrEmpty(dvm.NombreTipoDado) Then Return 0
+        Dim n = 0
+        For Each otro In Dados
+            If otro Is dvm Then Continue For
+            If Not String.Equals(otro.NombreTipoDado, dvm.NombreTipoDado, StringComparison.OrdinalIgnoreCase) Then Continue For
+            If otro.Modelo.AnguloPlanta <> dvm.Modelo.AnguloPlanta Then
+                otro.Modelo.AnguloPlanta = dvm.Modelo.AnguloPlanta
+                otro.NotificarAngulos()
+                n += 1
+            End If
+        Next
+        If n > 0 Then RecalcularYRefrescar()
+        Return n
+    End Function
+
+    ''' <summary>
+    ''' Lee la orientación de las columnas desde el módulo de Columnas (por
+    ''' coordenadas). soloVacios = no pisar ángulos puestos a mano.
+    ''' </summary>
+    Public Function LeerOrientacionColumnas(soloVacios As Boolean) As Integer
+        Dim n = PiloteImportService.LeerOrientacionColumnas(Proyecto, Modelo, soloVacios)
+        For Each dvm In Dados
+            dvm.NotificarAngulos()
+        Next
+        If n > 0 Then RecalcularYRefrescar()
+        Return n
+    End Function
+
+    ' ── Dado combinado (varios apoyos en un dado) ─────────────────
+
+    ''' <summary>
+    ''' Agrupa los apoyos en el dado de "principal" (su tipo de dado, giro y
+    ''' punto de inserción se conservan). Recalcula y reconstruye la tabla.
+    ''' </summary>
+    Public Sub AgruparApoyos(principal As DadoVM, otros As IEnumerable(Of DadoVM))
+        If principal Is Nothing OrElse otros Is Nothing Then Return
+        Dim lista = otros.Where(Function(o) o IsNot principal).Select(Function(o) o.Modelo).ToList()
+        If lista.Count = 0 Then Return
+        DadoCombinadoService.Agrupar(Modelo, principal.Modelo, lista)
+        TrasCambioDeGrupos(principal.Modelo)
+    End Sub
+
+    ''' <summary>Devuelve cada apoyo agrupado a su propio dado.</summary>
+    Public Sub DesagruparApoyos(dvm As DadoVM)
+        If dvm Is Nothing OrElse Not dvm.EsCombinado Then Return
+        DadoCombinadoService.Desagrupar(Modelo, dvm.Modelo)
+        TrasCambioDeGrupos(dvm.Modelo)
+    End Sub
+
+    ''' <summary>Aplica una lista de grupos (el primero de cada uno es el principal).</summary>
+    Public Sub AplicarGrupos(grupos As IEnumerable(Of List(Of Dado)))
+        Dim ultimo As Dado = Nothing
+        For Each g In grupos
+            If g Is Nothing OrElse g.Count < 2 Then Continue For
+            DadoCombinadoService.Agrupar(Modelo, g(0), g.Skip(1))
+            ultimo = g(0)
+        Next
+        If ultimo IsNot Nothing Then TrasCambioDeGrupos(ultimo)
+    End Sub
+
+    Private Sub TrasCambioDeGrupos(seleccionar As Dado)
+        RefrescarDadosVM()
+        RecalcularYRefrescar()
+        DadoSeleccionado = Dados.FirstOrDefault(Function(x) x.Modelo Is seleccionar)
+        OnPropertyChanged(NameOf(NumApoyos))
+        OnPropertyChanged(NameOf(CombinacionesDelSeleccionado))
+        OnPropertyChanged(NameOf(TextoHeaderDetalle))
+    End Sub
+
     ' ── Selección de combinaciones ──────────────────────────────
 
     Public ReadOnly Property NumCombinacionesTotal As Integer
@@ -553,6 +661,10 @@ Public Class PiloteOverviewVM
         OnPropertyChanged(NameOf(TextoCombinaciones))
         OnPropertyChanged(NameOf(TieneEjesETABS))     ' La importación pudo traer grids nuevos.
 
+        ' Orientación de las columnas desde el módulo de Columnas (si está
+        ' cargado). No pisa ángulos puestos a mano; el dado queda en 0°.
+        PiloteImportService.LeerOrientacionColumnas(Proyecto, Modelo, soloVacios:=True)
+
         If NumCombinacionesTotal > 0 AndAlso NumCombinacionesSeleccionadas = 0 Then
             ' Pre-selecciona todo como punto de partida y abre el dialog para
             ' que el usuario confirme / recorte. Si el usuario cancela, dejamos
@@ -617,6 +729,11 @@ Public Class PiloteOverviewVM
         OnPropertyChanged(NameOf(NumSinTipo))
         OnPropertyChanged(NameOf(PorcentajeCumplimiento))
         OnPropertyChanged(NameOf(Top10Criticos))
+        ' Antes de importar no había combinaciones ni apoyos: los comandos que
+        ' dependen de eso arrancaron deshabilitados y hay que reevaluarlos.
+        CmdSeleccionarCombinaciones.RaiseCanExecuteChanged()
+        CmdExportarExcel.RaiseCanExecuteChanged()
+        CmdAsignarTipoDadoATodos.RaiseCanExecuteChanged()
 
         Dim mensaje = $"✓ Importación correcta." & vbCrLf & vbCrLf &
                       $"Apoyos detectados: {r.Total}" & vbCrLf &

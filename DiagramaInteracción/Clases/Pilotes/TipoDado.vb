@@ -53,6 +53,19 @@ Public Class TipoDado
     <OptionalField> Public LadoColumna_Y As Double = 0.4
 
     ''' <summary>
+    ''' Posición del centro de la columna en coordenadas LOCALES del dado [m]
+    ''' (el origen local es el centroide del polígono). 0,0 = columna en el
+    ''' centroide, que es lo que se suponía antes del 2026-12-14. En dados
+    ''' irregulares (L, medianeros, asimétricos) la columna no queda en el
+    ''' centroide del grupo de pilotes y aparece el momento P·e.
+    ''' El apoyo de ETABS (Dado.X_Global/Y_Global) es este punto.
+    ''' </summary>
+    <OptionalField> Public ColumnaX As Double
+
+    ''' <summary>Ver ColumnaX.</summary>
+    <OptionalField> Public ColumnaY As Double
+
+    ''' <summary>
     ''' Factor βs de resistencia de puntales (NSR-10 C.23.3.3).
     ''' Valores típicos: 1.00 prismático, 0.75 botella con refuerzo transversal,
     ''' 0.60·λ botella sin refuerzo. Default 0.75 (caso usual en dados con

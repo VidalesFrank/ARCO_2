@@ -10,7 +10,27 @@ Public Class RelayCommand
     Private ReadOnly _execute As Action(Of Object)
     Private ReadOnly _canExecute As Func(Of Object, Boolean)
 
-    Public Event CanExecuteChanged As EventHandler Implements ICommand.CanExecuteChanged
+    Private _handlers As EventHandler
+
+    ''' <summary>
+    ''' Enganchado también a CommandManager.RequerySuggested: WPF vuelve a
+    ''' preguntar CanExecute tras cada interacción. Sin esto, un comando que
+    ''' arrancaba deshabilitado (p. ej. "Seleccionar combinaciones" antes de
+    ''' importar) se quedaba deshabilitado para siempre.
+    ''' </summary>
+    Public Custom Event CanExecuteChanged As EventHandler Implements ICommand.CanExecuteChanged
+        AddHandler(value As EventHandler)
+            AddHandler CommandManager.RequerySuggested, value
+            _handlers = CType([Delegate].Combine(_handlers, value), EventHandler)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler CommandManager.RequerySuggested, value
+            _handlers = CType([Delegate].Remove(_handlers, value), EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+            If _handlers IsNot Nothing Then _handlers.Invoke(sender, e)
+        End RaiseEvent
+    End Event
 
     Public Sub New(execute As Action)
         Me.New(Sub(x) execute())

@@ -24,6 +24,21 @@ Public Class Dado
     ''' </summary>
     Public Property AnguloPlanta As Double = 0.0
 
+    ''' <summary>
+    ''' Orientación real de la columna (o pedestal) que llega al apoyo, en
+    ''' planta y respecto al eje X global [grados, antihorario]. Los lados
+    ''' TipoDado.LadoColumna_X/Y se miden en los ejes de la columna.
+    ''' Con AnguloPlanta = AnguloColumna la columna queda alineada al dado
+    ''' (era el único caso que se podía representar antes del 2026-12-14).
+    ''' Se llena desde el módulo de Columnas (por coordenadas) o a mano.
+    ''' </summary>
+    <OptionalField> Public AnguloColumna As Double
+
+    ''' <summary>Ángulo de la columna medido en los ejes locales del dado [°].</summary>
+    Public Function AnguloColumnaRelativo() As Double
+        Return AnguloColumna - AnguloPlanta
+    End Function
+
     ''' <summary>Nombre del TipoDado asignado (catálogo cPilotes.TiposDado).</summary>
     Public Property NombreTipoDado As String = ""
 
@@ -121,8 +136,34 @@ Public Class Dado
     ''' <summary>C/D mínimo de flexo-compresión entre los pilotes del dado. 0 = no aplica (rígido).</summary>
     <OptionalField> Public CD_FlexoCompresion As Double
 
+    ' ── Dado combinado (varios apoyos sobre un mismo dado) ──────────
+    ''' <summary>
+    ''' Otros apoyos de ETABS que descansan sobre ESTE dado. El apoyo propio
+    ''' (JointLabel, X/Y_Global, Combinaciones…) es el principal: el punto de
+    ''' inserción del dado. Vacía = dado de un solo apoyo (lo de siempre).
+    ''' La posición de cada apoyo dentro del dado sale de sus coordenadas.
+    ''' </summary>
+    <OptionalField> Public ApoyosAgrupados As New List(Of ApoyoAgrupado)
+
+    ''' <summary>C/D de flexión del dado combinado como viga entre columnas (0 = no aplica).</summary>
+    <OptionalField> Public CD_Flexion_Combinado As Double
+    ''' <summary>C/D de cortante en una dirección del dado combinado (0 = no aplica).</summary>
+    <OptionalField> Public CD_Cortante_Combinado As Double
+
+    ''' <summary>True si el dado recibe más de un apoyo.</summary>
+    Public Function EsCombinado() As Boolean
+        Return ApoyosAgrupados IsNot Nothing AndAlso ApoyosAgrupados.Count > 0
+    End Function
+
+    ''' <summary>"J1 + J2 + J3" para la tabla y los reportes.</summary>
+    Public Function EtiquetaApoyos() As String
+        If Not EsCombinado() Then Return JointLabel
+        Return JointLabel & " + " & String.Join(" + ", ApoyosAgrupados.Select(Function(a) a.JointLabel))
+    End Function
+
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
+        If ApoyosAgrupados Is Nothing Then ApoyosAgrupados = New List(Of ApoyoAgrupado)
         If JointLabel Is Nothing Then JointLabel = ""
         If NombreTipoDado Is Nothing Then NombreTipoDado = ""
         If Combinaciones Is Nothing Then Combinaciones = New List(Of CombinacionDado)
@@ -150,6 +191,51 @@ Public Class CombinacionDado
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
         If LoadCase Is Nothing Then LoadCase = ""
+    End Sub
+
+End Class
+
+''' <summary>
+''' Apoyo de ETABS que descansa sobre el dado de otro apoyo (dado combinado).
+''' Guarda lo mismo que identifica y carga un apoyo: etiqueta, origen,
+''' coordenadas, orientación y tamaño de su columna, y sus combinaciones.
+''' Se crea al agrupar (Dado → ApoyoAgrupado) y se deshace al desagrupar.
+''' </summary>
+<Serializable>
+Public Class ApoyoAgrupado
+
+    Public JointLabel As String = ""
+    Public SourceType As String = ""
+    Public SourceName As String = ""
+    Public X_Global As Double
+    Public Y_Global As Double
+    Public Z_Base As Double
+
+    ''' <summary>Orientación real de su columna [°] (ver Dado.AnguloColumna).</summary>
+    Public AnguloColumna As Double
+
+    ''' <summary>Lados de su columna [m]; 0 = los del TipoDado (LadoColumna_X/Y).</summary>
+    Public LadoColumna_X As Double
+    Public LadoColumna_Y As Double
+
+    ''' <summary>Tipo de dado que tenía antes de agruparse (se restaura al desagrupar).</summary>
+    Public NombreTipoDadoPrevio As String = ""
+
+    ''' <summary>Combinaciones de ETABS del apoyo (FZ > 0 = compresión).</summary>
+    Public Combinaciones As New List(Of CombinacionDado)
+
+    ''' <summary>Combinación con ese nombre, o Nothing si este apoyo no la trae.</summary>
+    Public Function BuscarCombinacion(loadCase As String) As CombinacionDado
+        If Combinaciones Is Nothing OrElse loadCase Is Nothing Then Return Nothing
+        Return Combinaciones.FirstOrDefault(Function(c) String.Equals(c.LoadCase, loadCase, StringComparison.OrdinalIgnoreCase))
+    End Function
+
+    <OnDeserialized>
+    Private Sub OnDeserialized(ctx As StreamingContext)
+        If JointLabel Is Nothing Then JointLabel = ""
+        If SourceType Is Nothing Then SourceType = ""
+        If SourceName Is Nothing Then SourceName = ""
+        If Combinaciones Is Nothing Then Combinaciones = New List(Of CombinacionDado)
     End Sub
 
 End Class

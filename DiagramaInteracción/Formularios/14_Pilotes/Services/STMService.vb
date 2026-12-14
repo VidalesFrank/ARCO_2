@@ -47,8 +47,17 @@ Public Module STMService
     ''' </summary>
     Public Function GenerarModelo(tipoDado As TipoDado,
                                   resultado As PiloteService.ResultadoDado,
-                                  contenedor As cPilotes) As ModeloSTM
-        Dim m As New ModeloSTM()
+                                  contenedor As cPilotes,
+                                  Optional anguloColumnaRel As Double = 0,
+                                  Optional punto As DadoCombinadoService.PuntoCarga = Nothing) As ModeloSTM
+        Dim m As New ModeloSTM With {.AnguloColumnaRel = anguloColumnaRel}
+        If tipoDado IsNot Nothing Then
+            ' Columna del nodo superior: la del tipo de dado, o la del punto de
+            ' carga indicado (dado combinado: un modelo por columna).
+            m.LadoColX = If(punto IsNot Nothing, punto.LadoX, tipoDado.LadoColumna_X)
+            m.LadoColY = If(punto IsNot Nothing, punto.LadoY, tipoDado.LadoColumna_Y)
+            m.Columna = If(punto IsNot Nothing, punto.Etiqueta, "")
+        End If
         If tipoDado Is Nothing OrElse resultado Is Nothing Then Return m
         If tipoDado.Pilotes.Count = 0 OrElse resultado.PorPilote.Count = 0 Then Return m
 
@@ -57,13 +66,16 @@ Public Module STMService
         Dim d = Math.Max(0.01, tipoDado.Espesor - tipoDado.Recub_Inf)
         m.D_Efectivo = d
 
-        ' Nodo superior en el centroide del polígono a Z = Espesor.
-        ' Origen local del polígono ya está en el centroide, así que (0,0).
+        ' Nodo superior bajo la columna, a Z = Espesor. La columna está en
+        ' (ColumnaX, ColumnaY) locales; 0,0 = centroide del polígono, que era
+        ' lo único posible antes del 2026-12-14.
         m.NodoSuperior = New NodoSTM With {
             .Nombre = "N_sup",
-            .X = 0, .Y = 0, .Z = tipoDado.Espesor,
+            .X = If(punto IsNot Nothing, punto.X, tipoDado.ColumnaX),
+            .Y = If(punto IsNot Nothing, punto.Y, tipoDado.ColumnaY),
+            .Z = tipoDado.Espesor,
             .Tipo = eTipoNodoSTM.CCC,
-            .AreaNodal = tipoDado.LadoColumna_X * tipoDado.LadoColumna_Y,
+            .AreaNodal = m.LadoColX * m.LadoColY,
             .BetaN = 1.0
         }
 
@@ -175,8 +187,8 @@ Public Module STMService
                 Dim rpA = resultado.PorPilote(idxA)
                 Dim rpB = resultado.PorPilote(idxB)
                 ' Fuerza del tensor = la mayor componente H del tramo (seguro).
-                Dim hA = Math.Abs(ComponenteHorizontal(rpA, esTensorX, d))
-                Dim hB = Math.Abs(ComponenteHorizontal(rpB, esTensorX, d))
+                Dim hA = Math.Abs(ComponenteHorizontal(rpA, esTensorX, d, m.NodoSuperior))
+                Dim hB = Math.Abs(ComponenteHorizontal(rpB, esTensorX, d, m.NodoSuperior))
                 Dim F = Math.Max(hA, hB)
                 If F <= 0 Then Continue For
                 Dim nA = m.NodosInferiores(idxA)
@@ -195,10 +207,12 @@ Public Module STMService
     End Sub
 
     Private Function ComponenteHorizontal(rp As PiloteService.ResumenPilote,
-                                          esTensorX As Boolean, d As Double) As Double
+                                          esTensorX As Boolean, d As Double,
+                                          nodoSup As NodoSTM) As Double
         If rp.Pu_Max <= 0 Then Return 0
-        ' Hx = Pu · |x_local| / d — componente horizontal del puntal en X.
-        Dim coord = If(esTensorX, rp.X_Local, rp.Y_Local)
+        ' Hx = Pu · |Δx| / d — componente horizontal del puntal en X, con Δx
+        ' medido desde el nodo superior (la columna), no desde el centroide.
+        Dim coord = If(esTensorX, rp.X_Local - nodoSup.X, rp.Y_Local - nodoSup.Y)
         Return rp.Pu_Max * coord / d
     End Function
 
@@ -235,8 +249,12 @@ Public Module STMService
             Dim dx = p.NodoInf.X - p.NodoSup.X
             Dim dy = p.NodoInf.Y - p.NodoSup.Y
             Dim rHor = Math.Sqrt(dx * dx + dy * dy)
-            Dim fracX = If(rHor > 0, Math.Abs(dx) / rHor, 1.0)
-            Dim lbCol = tipoDado.LadoColumna_X * fracX + tipoDado.LadoColumna_Y * (1 - fracX)
+            ' Rumbo del puntal en los ejes de la COLUMNA (girada AnguloColumnaRel
+            ' respecto al dado): LadoColumna_X/Y se miden en esos ejes.
+            Dim radCol = m.AnguloColumnaRel * Math.PI / 180.0
+            Dim dxCol = dx * Math.Cos(radCol) + dy * Math.Sin(radCol)
+            Dim fracX = If(rHor > 0, Math.Abs(dxCol) / rHor, 1.0)
+            Dim lbCol = m.LadoColX * fracX + m.LadoColY * (1 - fracX)
             Dim haNodo = tipoDado.Recub_Inf * 2.0  ' altura del nodo CCT ≈ 2·rec_inf
             Dim ws = lbCol * Math.Sin(theta) + haNodo * Math.Cos(theta)
             p.AnchoPuntal = ws
@@ -358,17 +376,58 @@ Public Module STMService
             If tp Is Nothing Then Continue For
 
             Dim rGeot = PiloteService.EvaluarDado(d, td, tp, contenedor)
-            Dim modelo = GenerarModelo(td, rGeot, contenedor)
-            Dim rSTM = Evaluar(modelo, td)
+            Dim modelos = EvaluarPorColumna(d, td, rGeot, contenedor)
+            If modelos.Count = 0 Then Continue For
 
-            d.CD_STM_Puntal = rSTM.CD_Puntal_Minimo
-            d.CD_STM_Tensor = rSTM.CD_Tensor_Minimo
-            d.CD_STM_Nodo = rSTM.CD_Nodo_Minimo
-            d.As_STM_X_cm2 = rSTM.As_X_cm2
-            d.As_STM_Y_cm2 = rSTM.As_Y_cm2
-            d.CD_STM_Tensor_X = rSTM.CD_Tensor_X
-            d.CD_STM_Tensor_Y = rSTM.CD_Tensor_Y
+            ' Dado combinado: peor C/D y mayor acero entre los modelos por columna.
+            Dim minPos = Function(sel As Func(Of ResultadoSTM, Double)) As Double
+                             Dim vs = modelos.Select(sel).Where(Function(v) v > 0).ToList()
+                             Return If(vs.Count > 0, vs.Min(), 0)
+                         End Function
+            d.CD_STM_Puntal = minPos(Function(x) x.CD_Puntal_Minimo)
+            d.CD_STM_Tensor = minPos(Function(x) x.CD_Tensor_Minimo)
+            d.CD_STM_Nodo = minPos(Function(x) x.CD_Nodo_Minimo)
+            d.As_STM_X_cm2 = modelos.Max(Function(x) x.As_X_cm2)
+            d.As_STM_Y_cm2 = modelos.Max(Function(x) x.As_Y_cm2)
+            d.CD_STM_Tensor_X = minPos(Function(x) x.CD_Tensor_X)
+            d.CD_STM_Tensor_Y = minPos(Function(x) x.CD_Tensor_Y)
         Next
     End Sub
+
+    ''' <summary>
+    ''' Modelos STM del dado: uno solo en el dado de un apoyo; en el combinado,
+    ''' uno por columna con sus pilotes tributarios (el más cercano). Fase 1:
+    ''' no modela puntales entre columnas.
+    ''' </summary>
+    Public Function EvaluarPorColumna(d As Dado, td As TipoDado,
+                                      rGeot As PiloteService.ResultadoDado,
+                                      contenedor As cPilotes) As List(Of ResultadoSTM)
+        Dim lista As New List(Of ResultadoSTM)
+        If d Is Nothing OrElse td Is Nothing OrElse rGeot Is Nothing Then Return lista
+        If Not d.EsCombinado() Then
+            lista.Add(Evaluar(GenerarModelo(td, rGeot, contenedor, d.AnguloColumnaRelativo()), td))
+            Return lista
+        End If
+        Dim puntos = DadoCombinadoService.PuntosDeCarga(d, td)
+        Dim trib = DadoCombinadoService.TributarioPorPilote(puntos, rGeot.PorPilote)
+        For j = 0 To puntos.Count - 1
+            Dim jj = j
+            Dim idx = Enumerable.Range(0, rGeot.PorPilote.Count).Where(Function(i) trib(i) = jj).ToList()
+            If idx.Count = 0 Then Continue For
+            Dim subR = DadoCombinadoService.SubResultado(rGeot, idx)
+            Dim m = GenerarModelo(td, subR, contenedor, puntos(j).AnguloRel, puntos(j))
+            lista.Add(Evaluar(m, td))
+        Next
+        Return lista
+    End Function
+
+    ''' <summary>El modelo que gobierna (menor C/D entre puntal, tensor y nodo).</summary>
+    Public Function Gobernante(lista As List(Of ResultadoSTM)) As ResultadoSTM
+        If lista Is Nothing OrElse lista.Count = 0 Then Return New ResultadoSTM()
+        Return lista.OrderBy(Function(x)
+                                 Dim vs = {x.CD_Puntal_Minimo, x.CD_Tensor_Minimo, x.CD_Nodo_Minimo}.Where(Function(v) v > 0).ToList()
+                                 Return If(vs.Count > 0, vs.Min(), Double.MaxValue)
+                             End Function).First()
+    End Function
 
 End Module

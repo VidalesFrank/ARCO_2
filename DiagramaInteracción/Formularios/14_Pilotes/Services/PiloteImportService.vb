@@ -138,6 +138,16 @@ Public Module PiloteImportService
             Dim k = ClaveDado(d.SourceType, d.SourceName, d.JointLabel)
             If Not existentes.ContainsKey(k) Then existentes(k) = d
         Next
+        ' Apoyos que ya viven dentro de un dado combinado: se actualizan ahí
+        ' (si no, reimportar los sacaría como dados sueltos y desarmaría el grupo).
+        Dim agrupados As New Dictionary(Of String, ApoyoAgrupado)(StringComparer.OrdinalIgnoreCase)
+        For Each d In contenedor.Dados
+            If d.ApoyosAgrupados Is Nothing Then Continue For
+            For Each ag In d.ApoyosAgrupados
+                Dim k = ClaveDado(ag.SourceType, ag.SourceName, ag.JointLabel)
+                If Not agrupados.ContainsKey(k) Then agrupados(k) = ag
+            Next
+        Next
 
         Dim combosVistos As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
 
@@ -147,6 +157,21 @@ Public Module PiloteImportService
 
             Dim dado As Dado = Nothing
             Dim clave = ClaveDado(tipo, label, label)
+            Dim ag As ApoyoAgrupado = Nothing
+            If agrupados.TryGetValue(clave, ag) Then
+                ag.X_Global = c.X : ag.Y_Global = c.Y : ag.Z_Base = c.Z
+                ag.Combinaciones = TransformarReacciones(c.Reactions)
+                For Each combo In ag.Combinaciones
+                    If Not String.IsNullOrWhiteSpace(combo.LoadCase) Then combosVistos.Add(combo.LoadCase)
+                Next
+                r.Actualizados += 1
+                If tipo.Equals("Frame", StringComparison.OrdinalIgnoreCase) Then
+                    r.FrameCount += 1
+                ElseIf tipo.Equals("Pier", StringComparison.OrdinalIgnoreCase) Then
+                    r.PierCount += 1
+                End If
+                Continue For
+            End If
             If existentes.TryGetValue(clave, dado) Then
                 r.Actualizados += 1
             Else
@@ -249,5 +274,62 @@ Public Module PiloteImportService
             End Get
         End Property
     End Class
+
+    ' ── Orientación de la columna en cada apoyo ─────────────────────
+
+    ''' <summary>
+    ''' Orientación (AnguloOrientacion del tramo base) de la columna del módulo
+    ''' de Columnas que está en (x, y), con tolerancia en metros. Nothing si no
+    ''' hay columna ahí (apoyo de muro, módulo de Columnas sin cargar, etc.).
+    ''' Mismo emparejamiento por coordenadas que usa la planta de Resultados.
+    ''' </summary>
+    Public Function OrientacionColumnaEnApoyo(proyecto As Proyecto, x As Double, y As Double,
+                                              Optional tolerancia As Double = 0.1) As Double?
+        If proyecto Is Nothing OrElse proyecto.Elementos Is Nothing Then Return Nothing
+        Dim cols = proyecto.Elementos.Columnas
+        If cols Is Nothing OrElse cols.Lista_Columnas Is Nothing Then Return Nothing
+        Dim mejor As Double = Double.MaxValue
+        Dim ang As Double? = Nothing
+        For Each col In cols.Lista_Columnas
+            If col.Coordenadas Is Nothing Then Continue For
+            If col.Lista_Tramos_Columnas Is Nothing OrElse col.Lista_Tramos_Columnas.Count = 0 Then Continue For
+            Dim dist = Math.Sqrt((col.Coordenadas.X - x) ^ 2 + (col.Coordenadas.Y - y) ^ 2)
+            If dist <= tolerancia AndAlso dist < mejor Then
+                mejor = dist
+                ang = CDbl(col.Lista_Tramos_Columnas(0).AnguloOrientacion)
+            End If
+        Next
+        Return ang
+    End Function
+
+    ''' <summary>
+    ''' Llena Dado.AnguloColumna desde el módulo de Columnas. Con soloVacios
+    ''' no toca los que ya tienen un ángulo distinto de 0 (puestos a mano).
+    ''' Devuelve cuántos apoyos se actualizaron.
+    ''' </summary>
+    Public Function LeerOrientacionColumnas(proyecto As Proyecto, contenedor As cPilotes,
+                                            soloVacios As Boolean) As Integer
+        If contenedor Is Nothing Then Return 0
+        Dim n = 0
+        For Each d In contenedor.Dados
+            If Not (soloVacios AndAlso d.AnguloColumna <> 0) Then
+                Dim ang = OrientacionColumnaEnApoyo(proyecto, d.X_Global, d.Y_Global)
+                If ang.HasValue AndAlso ang.Value <> d.AnguloColumna Then
+                    d.AnguloColumna = ang.Value
+                    n += 1
+                End If
+            End If
+            If d.ApoyosAgrupados Is Nothing Then Continue For
+            For Each ag In d.ApoyosAgrupados
+                If soloVacios AndAlso ag.AnguloColumna <> 0 Then Continue For
+                Dim angAg = OrientacionColumnaEnApoyo(proyecto, ag.X_Global, ag.Y_Global)
+                If angAg.HasValue AndAlso angAg.Value <> ag.AnguloColumna Then
+                    ag.AnguloColumna = angAg.Value
+                    n += 1
+                End If
+            Next
+        Next
+        Return n
+    End Function
 
 End Module

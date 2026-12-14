@@ -115,7 +115,29 @@ Public Module DadoChequeosService
     ''' sección crítica).
     ''' </summary>
     Public Function EvaluarPunzonamientoColumna(tipoDado As TipoDado,
-                                                resultado As PiloteService.ResultadoDado) As ResultadoPunzonamiento
+                                                resultado As PiloteService.ResultadoDado,
+                                                Optional anguloColumnaRel As Double = 0) As ResultadoPunzonamiento
+        If tipoDado Is Nothing Then Return New ResultadoPunzonamiento()
+        Return EvaluarPunzonamientoEnPunto(tipoDado, resultado,
+                                           tipoDado.ColumnaX, tipoDado.ColumnaY,
+                                           tipoDado.LadoColumna_X, tipoDado.LadoColumna_Y,
+                                           anguloColumnaRel)
+    End Function
+
+    ''' <summary>
+    ''' Punzonamiento de UNA columna con centro (xc, yc) en ejes locales del
+    ''' dado, lados ladoX × ladoY medidos en los ejes de la columna, y la
+    ''' columna girada anguloRel grados respecto al dado. Cada pilote se pasa
+    ''' a los ejes de la columna para decidir si cae fuera del perímetro
+    ''' crítico. Lo usan el dado de un apoyo y cada columna del dado combinado.
+    ''' Antes del 2026-12-14 el perímetro iba centrado en el origen y alineado
+    ''' al dado, sin importar dónde ni cómo estuviera la columna.
+    ''' </summary>
+    Public Function EvaluarPunzonamientoEnPunto(tipoDado As TipoDado,
+                                                resultado As PiloteService.ResultadoDado,
+                                                xc As Double, yc As Double,
+                                                ladoX As Double, ladoY As Double,
+                                                Optional anguloRel As Double = 0) As ResultadoPunzonamiento
         Dim r As New ResultadoPunzonamiento()
         If tipoDado Is Nothing OrElse resultado Is Nothing Then Return r
         If tipoDado.Fc <= 0 Then
@@ -124,15 +146,14 @@ Public Module DadoChequeosService
         End If
         Dim d = Math.Max(0.01, tipoDado.Espesor - tipoDado.Recub_Inf)
         r.d_m = d
-        r.b0_m = PerimetroCriticoColumna(tipoDado, d)
-        If r.b0_m <= 0 Then
+        If ladoX <= 0 OrElse ladoY <= 0 Then
             r.Advertencia = "Columna sin dimensiones (LadoColumna_X/Y)."
             Return r
         End If
+        r.b0_m = 2.0 * (ladoX + d) + 2.0 * (ladoY + d)
 
         ' β = relación larga/corta del lado de columna
-        Dim beta = Math.Max(tipoDado.LadoColumna_X, tipoDado.LadoColumna_Y) /
-                   Math.Max(1.0E-6, Math.Min(tipoDado.LadoColumna_X, tipoDado.LadoColumna_Y))
+        Dim beta = Math.Max(ladoX, ladoY) / Math.Max(1.0E-6, Math.Min(ladoX, ladoY))
         Const alfaS As Double = 40.0  ' columna interior del dado
         Dim raizFc = Math.Sqrt(tipoDado.Fc)
 
@@ -143,15 +164,19 @@ Public Module DadoChequeosService
         r.Vc_kN = {vc1, vc2, vc3}.Min()
         r.PhiVc_kN = 0.75 * r.Vc_kN
 
-        ' Vu: pilotes fuera del perímetro crítico de la columna.
-        ' Perímetro crítico = rectángulo centrado en origen con lados
-        ' (LadoColumna_X + d) y (LadoColumna_Y + d).
-        Dim halfX = (tipoDado.LadoColumna_X + d) * 0.5
-        Dim halfY = (tipoDado.LadoColumna_Y + d) * 0.5
+        ' Vu: pilotes fuera del perímetro crítico (rectángulo de lados
+        ' ladoX + d, ladoY + d, en los ejes de la columna).
+        Dim halfX = (ladoX + d) * 0.5
+        Dim halfY = (ladoY + d) * 0.5
+        Dim rad = anguloRel * Math.PI / 180.0
+        Dim cs = Math.Cos(rad), sn = Math.Sin(rad)
         Dim vu As Double = 0
         For Each rp In resultado.PorPilote
             If rp.Pu_Max <= 0 Then Continue For
-            Dim fuera = Math.Abs(rp.X_Local) > halfX OrElse Math.Abs(rp.Y_Local) > halfY
+            Dim dx = rp.X_Local - xc, dy = rp.Y_Local - yc
+            Dim u = dx * cs + dy * sn       ' ejes de la columna
+            Dim v = -dx * sn + dy * cs
+            Dim fuera = Math.Abs(u) > halfX OrElse Math.Abs(v) > halfY
             If fuera Then vu += rp.Pu_Max
         Next
         r.Vu_kN = vu
@@ -306,6 +331,8 @@ Public Module DadoChequeosService
             d.CD_LD_Tensor_X = 0
             d.CD_LD_Tensor_Y = 0
             d.CD_Cuantia_Minima = 0
+            d.CD_Flexion_Combinado = 0
+            d.CD_Cortante_Combinado = 0
             d.Lambda_Rigidez = 0
             d.EsRigido = True
             d.Beta_M = 0
@@ -343,8 +370,16 @@ Public Module DadoChequeosService
             Dim tp = contenedor.BuscarTipoPilote(nombreTp)
             If tp Is Nothing Then Continue For
             Dim rGeot = PiloteService.EvaluarDado(d, td, tp, contenedor)
-            Dim rPunz = EvaluarPunzonamientoColumna(td, rGeot)
-            d.CD_Punzonamiento = rPunz.CD
+            ' Punzonamiento: una columna, o cada columna del dado combinado con
+            ' sus pilotes tributarios (peor C/D).
+            d.CD_Punzonamiento = DadoCombinadoService.CDPunzonamiento(d, td, rGeot)
+
+            ' Dado combinado: flexión y cortante como viga entre columnas.
+            If d.EsCombinado() Then
+                Dim rViga = DadoCombinadoService.EvaluarVigaCombinada(d, td, rGeot, contenedor)
+                d.CD_Flexion_Combinado = rViga.CD_Flexion
+                d.CD_Cortante_Combinado = rViga.CD_Cortante
+            End If
 
             ' Flexo-compresión biaxial por pilote, SOLO si el dado es flexible.
             ' Micropilotes: no se diseñan a flexión → C/D = 0.01 (no cumple por norma)
