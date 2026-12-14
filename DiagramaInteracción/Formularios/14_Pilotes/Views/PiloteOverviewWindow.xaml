@@ -1411,6 +1411,12 @@
                                         <MenuItem Header="Desagrupar este dado" Click="MnuDesagruparApoyos_Click"/>
                                         <MenuItem Header="Sugerir dados combinados…" Click="MnuSugerirGrupos_Click"
                                                   ToolTip="Apoyos cuyos dados se tocan en planta o con columnas a menos de 2 m."/>
+                                        <Separator/>
+                                        <MenuItem Header="Centrar dado en los apoyos" Click="MnuCentrarDado_Click"
+                                                  ToolTip="El centroide de pilotes del dado queda sobre el centroide de las columnas: reparto simétrico."/>
+                                        <MenuItem Header="Posición exacta del dado…" Click="MnuPosicionDado_Click"/>
+                                        <MenuItem Header="Usar la posición del tipo de dado" Click="MnuPosicionTipo_Click"
+                                                  ToolTip="La columna principal en el punto de inserción del tipo de dado (Columna en x', y')."/>
                                     </ContextMenu>
                                 </DataGrid.ContextMenu>
                                 <DataGrid.Columns>
@@ -1498,6 +1504,14 @@
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader">
                                                 <Setter Property="ToolTip" Value="Orientación real de la columna (del módulo de Columnas o a mano). Define cómo queda la columna dentro del dado para punzonamiento y STM."/>
+                                            </Style>
+                                        </DataGridTextColumn.HeaderStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Posición dado" Width="140" IsReadOnly="True"
+                                                        Binding="{Binding TextoPosicion, Mode=OneWay}">
+                                        <DataGridTextColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader">
+                                                <Setter Property="ToolTip" Value="Según tipo: columna en el punto de inserción del tipo de dado. Centrado: centroide de pilotes sobre el centroide de las columnas. Manual: centroide de pilotes en X; Y globales. Se cambia con clic derecho."/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
@@ -1877,7 +1891,7 @@
                                                 BorderBrush="{DynamicResource BrushBorde}" BorderThickness="1"
                                                 CornerRadius="4">
                                             <TextBlock x:Name="LblInfoPlanta"
-                                                       Text="Rueda: zoom · Clic derecho + arrastrar: mover · Clic apoyo: detalle"
+                                                       Text="Clic: seleccionar · Ctrl+clic: varios · Doble clic: detalle&#10;Clic derecho en apoyo: girar / agrupar · Clic derecho + arrastrar: mover · Rueda: zoom"
                                                        FontFamily="Consolas" FontSize="11"
                                                        Foreground="{DynamicResource BrushTextoSecundario}"/>
                                         </Border>

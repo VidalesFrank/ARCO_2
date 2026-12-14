@@ -164,7 +164,7 @@ Public Module PiloteService
     ''' Cargas de una combinación llevadas al CENTROIDE DEL GRUPO DE PILOTES,
     ''' en ejes locales del dado (lo que espera CalcularFuerzaPilotes).
     '''   1. MX, MY de ETABS (globales) se rotan AnguloPlanta → ejes del dado.
-    '''   2. FZ actúa en la columna (TipoDado.ColumnaX/Y); el peso estabilizante
+    '''   2. FZ actúa en la columna (DadoCombinadoService.PuntoInsercion); el peso estabilizante
     '''      en el centroide del polígono. Trasladarlos al centroide de pilotes
     '''      (x̄, ȳ) agrega P·e con la convención de CalcularFuerzaPilotes:
     '''         M_y += P·(x_P − x̄)   (más compresión del lado +x)
@@ -181,8 +181,9 @@ Public Module PiloteService
         Dim cg = DadoGeometria.CentroideGrupoPilotes(tipoDado.Pilotes)
         Dim cp = If(tipoDado.Poligono IsNot Nothing AndAlso tipoDado.Poligono.Count >= 3,
                     DadoGeometria.CentroidePoligono(tipoDado.Poligono), New Punto2D(0, 0))
-        Dim ex = tipoDado.ColumnaX - cg.X
-        Dim ey = tipoDado.ColumnaY - cg.Y
+        Dim ins = DadoCombinadoService.PuntoInsercion(dado, tipoDado)
+        Dim ex = ins.X - cg.X
+        Dim ey = ins.Y - cg.Y
         Dim P = FZ + pesoExtra
         Dim M_x = mLocal.Item1 + FZ * ey + pesoExtra * (cp.Y - cg.Y)
         Dim M_y = mLocal.Item2 + FZ * ex + pesoExtra * (cp.X - cg.X)
@@ -239,8 +240,9 @@ Public Module PiloteService
         ' Peso propio opcional ─────────────────────────────────────
         Dim pesoExtra As Double = PesoEstabilizante(tipoDado, contenedor)
         Dim cg = DadoGeometria.CentroideGrupoPilotes(tipoDado.Pilotes)
-        r.Excentricidad_X = tipoDado.ColumnaX - cg.X
-        r.Excentricidad_Y = tipoDado.ColumnaY - cg.Y
+        Dim ins = DadoCombinadoService.PuntoInsercion(dado, tipoDado)
+        r.Excentricidad_X = ins.X - cg.X
+        r.Excentricidad_Y = ins.Y - cg.Y
 
         ' Filtro por combinaciones de diseño seleccionadas por el usuario.
         ' Patrón ARCO (igual que Zapatas/Columnas/Muros): el análisis solo

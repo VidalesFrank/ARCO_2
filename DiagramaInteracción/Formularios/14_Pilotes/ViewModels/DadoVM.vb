@@ -188,7 +188,19 @@ Public Class DadoVM
         OnPropertyChanged(NameOf(AnguloPlanta))
         OnPropertyChanged(NameOf(AnguloColumna))
         OnPropertyChanged(NameOf(AnguloColumnaRelativo))
+        OnPropertyChanged(NameOf(TextoPosicion))
     End Sub
+
+    ''' <summary>Cómo está colocado el dado respecto a sus apoyos (columna de la tabla).</summary>
+    Public ReadOnly Property TextoPosicion As String
+        Get
+            Select Case Modelo.ModoInsercion
+                Case eInsercionDado.CentradoEnApoyos : Return "Centrado"
+                Case eInsercionDado.Manual : Return $"Manual ({Modelo.CentroManual_X:0.00}; {Modelo.CentroManual_Y:0.00})"
+                Case Else : Return "Según tipo"
+            End Select
+        End Get
+    End Property
 
     Public Property AsignacionManual As Boolean
         Get

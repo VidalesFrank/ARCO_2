@@ -41,18 +41,76 @@ Public Module DadoCombinadoService
 
     ' ─── Geometría ──────────────────────────────────────────────────
 
+    ''' <summary>
+    ''' Centroide de referencia del dado en ejes locales: el del grupo de
+    ''' pilotes (el que hace simétrico el reparto); sin pilotes, el del polígono.
+    ''' </summary>
+    Public Function CentroideDadoLocal(td As TipoDado) As Punto2D
+        If td Is Nothing Then Return New Punto2D(0, 0)
+        If td.Pilotes IsNot Nothing AndAlso td.Pilotes.Count > 0 Then
+            Return DadoGeometria.CentroideGrupoPilotes(td.Pilotes)
+        End If
+        If td.Poligono IsNot Nothing AndAlso td.Poligono.Count >= 3 Then
+            Return DadoGeometria.CentroidePoligono(td.Poligono)
+        End If
+        Return New Punto2D(0, 0)
+    End Function
+
+    ''' <summary>Centroide geométrico [m, global] de todas las columnas del dado.</summary>
+    Public Function CentroideApoyosGlobal(dado As Dado) As Punto2D
+        Dim xs As New List(Of Double) From {dado.X_Global}
+        Dim ys As New List(Of Double) From {dado.Y_Global}
+        If dado.ApoyosAgrupados IsNot Nothing Then
+            xs.AddRange(dado.ApoyosAgrupados.Select(Function(a) a.X_Global))
+            ys.AddRange(dado.ApoyosAgrupados.Select(Function(a) a.Y_Global))
+        End If
+        Return New Punto2D(xs.Average(), ys.Average())
+    End Function
+
+    ''' <summary>
+    ''' Posición del apoyo PRINCIPAL en ejes locales del dado (el "punto de
+    ''' inserción"). Única definición; la usan cargas, STM, punzonamiento y dibujos.
+    '''   SegunTipo        (TipoDado.ColumnaX, ColumnaY)
+    '''   CentradoEnApoyos C − R(−θ)·(G_apoyos − G_principal)
+    '''   Manual           C − R(−θ)·(P_manual − G_principal)
+    ''' con C = centroide de pilotes (local). En los dos últimos, el centroide de
+    ''' pilotes queda sobre el punto global pedido, con el dado girado θ.
+    ''' </summary>
+    Public Function PuntoInsercion(dado As Dado, td As TipoDado) As Punto2D
+        If td Is Nothing Then Return New Punto2D(0, 0)
+        If dado Is Nothing OrElse dado.ModoInsercion = eInsercionDado.SegunTipo Then
+            Return New Punto2D(td.ColumnaX, td.ColumnaY)
+        End If
+        Dim objetivo = If(dado.ModoInsercion = eInsercionDado.Manual,
+                          New Punto2D(dado.CentroManual_X, dado.CentroManual_Y),
+                          CentroideApoyosGlobal(dado))
+        Dim c = CentroideDadoLocal(td)
+        Dim dx = objetivo.X - dado.X_Global, dy = objetivo.Y - dado.Y_Global
+        Dim rad = dado.AnguloPlanta * Math.PI / 180.0
+        Dim cs = Math.Cos(rad), sn = Math.Sin(rad)
+        Return New Punto2D(c.X - (dx * cs + dy * sn), c.Y - (-dx * sn + dy * cs))
+    End Function
+
+    ''' <summary>Posición global [m] del centroide de pilotes del dado, tal como está colocado.</summary>
+    Public Function CentroDadoGlobal(dado As Dado, td As TipoDado) As Punto2D
+        Dim c = CentroideDadoLocal(td)
+        Return PosicionGlobal(dado, td, c.X, c.Y)
+    End Function
+
     ''' <summary>Punto global (xg, yg) en ejes locales del dado.</summary>
     Public Function PosicionLocal(dado As Dado, td As TipoDado, xg As Double, yg As Double) As Punto2D
+        Dim ins = PuntoInsercion(dado, td)
         Dim dx = xg - dado.X_Global, dy = yg - dado.Y_Global
         Dim rad = dado.AnguloPlanta * Math.PI / 180.0
         Dim cs = Math.Cos(rad), sn = Math.Sin(rad)
-        Return New Punto2D(td.ColumnaX + dx * cs + dy * sn,
-                           td.ColumnaY - dx * sn + dy * cs)
+        Return New Punto2D(ins.X + dx * cs + dy * sn,
+                           ins.Y - dx * sn + dy * cs)
     End Function
 
     ''' <summary>Punto local del dado en coordenadas globales (inversa de PosicionLocal).</summary>
     Public Function PosicionGlobal(dado As Dado, td As TipoDado, xl As Double, yl As Double) As Punto2D
-        Dim dx = xl - td.ColumnaX, dy = yl - td.ColumnaY
+        Dim ins = PuntoInsercion(dado, td)
+        Dim dx = xl - ins.X, dy = yl - ins.Y
         Dim rad = dado.AnguloPlanta * Math.PI / 180.0
         Dim cs = Math.Cos(rad), sn = Math.Sin(rad)
         Return New Punto2D(dado.X_Global + dx * cs - dy * sn,
@@ -63,8 +121,9 @@ Public Module DadoCombinadoService
     Public Function PuntosDeCarga(dado As Dado, td As TipoDado) As List(Of PuntoCarga)
         Dim lista As New List(Of PuntoCarga)
         If dado Is Nothing OrElse td Is Nothing Then Return lista
+        Dim ins = PuntoInsercion(dado, td)
         lista.Add(New PuntoCarga With {
-            .Etiqueta = dado.JointLabel, .X = td.ColumnaX, .Y = td.ColumnaY,
+            .Etiqueta = dado.JointLabel, .X = ins.X, .Y = ins.Y,
             .LadoX = td.LadoColumna_X, .LadoY = td.LadoColumna_Y,
             .AnguloRel = dado.AnguloColumnaRelativo(), .EsPrincipal = True,
             .Combinaciones = dado.Combinaciones})
@@ -114,10 +173,11 @@ Public Module DadoCombinadoService
     ''' menor C/D (0 = no aplica). En un dado de un apoyo es el chequeo de siempre.
     ''' </summary>
     Public Function CDPunzonamiento(dado As Dado, td As TipoDado, r As PiloteService.ResultadoDado) As Double
-        If Not dado.EsCombinado() Then
-            Return DadoChequeosService.EvaluarPunzonamientoColumna(td, r, dado.AnguloColumnaRelativo()).CD
-        End If
         Dim puntos = PuntosDeCarga(dado, td)
+        If Not dado.EsCombinado() Then
+            Dim p0 = puntos(0)
+            Return DadoChequeosService.EvaluarPunzonamientoEnPunto(td, r, p0.X, p0.Y, p0.LadoX, p0.LadoY, p0.AnguloRel).CD
+        End If
         Dim trib = TributarioPorPilote(puntos, r.PorPilote)
         Dim cdMin = Double.MaxValue
         For j = 0 To puntos.Count - 1
@@ -346,6 +406,11 @@ Public Module DadoCombinadoService
             If o.ApoyosAgrupados IsNot Nothing Then principal.ApoyosAgrupados.AddRange(o.ApoyosAgrupados)
             contenedor.Dados.Remove(o)
         Next
+        ' Dado nuevo de varios apoyos: de entrada, centrado en ellos (reparto
+        ' simétrico). El ingeniero lo mueve después si hace falta.
+        If principal.EsCombinado() AndAlso principal.ModoInsercion = eInsercionDado.SegunTipo Then
+            principal.ModoInsercion = eInsercionDado.CentradoEnApoyos
+        End If
     End Sub
 
     ''' <summary>
@@ -368,6 +433,7 @@ Public Module DadoCombinadoService
             nuevos.Add(d)
         Next
         dado.ApoyosAgrupados.Clear()
+        If dado.ModoInsercion = eInsercionDado.CentradoEnApoyos Then dado.ModoInsercion = eInsercionDado.SegunTipo
         dado.CD_Flexion_Combinado = 0
         dado.CD_Cortante_Combinado = 0
         Return nuevos

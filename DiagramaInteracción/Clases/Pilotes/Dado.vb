@@ -150,6 +150,19 @@ Public Class Dado
     ''' <summary>C/D de cortante en una dirección del dado combinado (0 = no aplica).</summary>
     <OptionalField> Public CD_Cortante_Combinado As Double
 
+    ' ── Posición del dado respecto a sus apoyos ──────────────────
+    ''' <summary>
+    ''' Dónde queda el dado respecto a los apoyos (ver DadoCombinadoService.PuntoInsercion):
+    '''   SegunTipo        el apoyo principal en TipoDado.ColumnaX/Y (lo de siempre)
+    '''   CentradoEnApoyos el centroide de pilotes del dado sobre el centroide de
+    '''                    las columnas: reparto simétrico. Se aplica al agrupar.
+    '''   Manual           el centroide de pilotes en (CentroManual_X, CentroManual_Y) globales
+    ''' </summary>
+    <OptionalField> Public ModoInsercion As eInsercionDado = eInsercionDado.SegunTipo
+    ''' <summary>Posición global [m] del centroide de pilotes del dado (modo Manual).</summary>
+    <OptionalField> Public CentroManual_X As Double
+    <OptionalField> Public CentroManual_Y As Double
+
     ''' <summary>True si el dado recibe más de un apoyo.</summary>
     Public Function EsCombinado() As Boolean
         Return ApoyosAgrupados IsNot Nothing AndAlso ApoyosAgrupados.Count > 0
@@ -239,3 +252,10 @@ Public Class ApoyoAgrupado
     End Sub
 
 End Class
+
+''' <summary>Cómo se ubica el dado respecto a sus apoyos (Dado.ModoInsercion).</summary>
+Public Enum eInsercionDado
+    SegunTipo = 0
+    CentradoEnApoyos = 1
+    Manual = 2
+End Enum

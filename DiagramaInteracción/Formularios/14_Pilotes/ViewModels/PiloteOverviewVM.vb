@@ -485,6 +485,72 @@ Public Class PiloteOverviewVM
         dvm.AnguloPlanta = dvm.AnguloPlanta + delta
     End Sub
 
+    ''' <summary>DadoVM de un apoyo del modelo (Nothing si ya no está en la lista).</summary>
+    Public Function VMDe(d As Dado) As DadoVM
+        Return Dados.FirstOrDefault(Function(x) x.Modelo Is d)
+    End Function
+
+    ''' <summary>
+    ''' Cambia el giro de varios dados con UN solo recálculo (la planta los
+    ''' gira en bloque). nuevoAngulo recibe el ángulo actual y da el nuevo.
+    ''' </summary>
+    Public Sub CambiarAngulos(dados As IEnumerable(Of Dado), nuevoAngulo As Func(Of Dado, Double))
+        If dados Is Nothing OrElse nuevoAngulo Is Nothing Then Return
+        Dim n = 0
+        For Each d In dados.ToList()
+            Dim a = DadoVM.NormalizarAngulo(nuevoAngulo(d))
+            If a = d.AnguloPlanta Then Continue For
+            d.AnguloPlanta = a
+            VMDe(d)?.NotificarAngulos()
+            n += 1
+        Next
+        If n > 0 Then RecalcularYRefrescar()
+    End Sub
+
+    Public Sub GirarDados(dados As IEnumerable(Of Dado), delta As Double)
+        CambiarAngulos(dados, Function(d) d.AnguloPlanta + delta)
+    End Sub
+
+    Public Sub FijarAnguloDados(dados As IEnumerable(Of Dado), angulo As Double)
+        CambiarAngulos(dados, Function(d) angulo)
+    End Sub
+
+    Public Sub AlinearDadosConColumna(dados As IEnumerable(Of Dado))
+        CambiarAngulos(dados, Function(d) d.AnguloColumna)
+    End Sub
+
+    ' ── Posición del dado respecto a sus apoyos ──────────────────
+
+    Private Sub CambiarPosicion(dados As IEnumerable(Of Dado), accion As Action(Of Dado))
+        If dados Is Nothing Then Return
+        Dim lista = dados.ToList()
+        If lista.Count = 0 Then Return
+        For Each d In lista
+            accion(d)
+            VMDe(d)?.NotificarAngulos()
+        Next
+        RecalcularYRefrescar()
+    End Sub
+
+    ''' <summary>Centroide de pilotes del dado sobre el centroide de sus columnas.</summary>
+    Public Sub CentrarDadosEnApoyos(dados As IEnumerable(Of Dado))
+        CambiarPosicion(dados, Sub(d) d.ModoInsercion = eInsercionDado.CentradoEnApoyos)
+    End Sub
+
+    ''' <summary>Vuelve al punto de inserción del tipo de dado (ColumnaX/Y).</summary>
+    Public Sub UsarPosicionDelTipo(dados As IEnumerable(Of Dado))
+        CambiarPosicion(dados, Sub(d) d.ModoInsercion = eInsercionDado.SegunTipo)
+    End Sub
+
+    ''' <summary>Coloca el centroide de pilotes del dado en (x, y) globales [m].</summary>
+    Public Sub PosicionarDado(d As Dado, x As Double, y As Double)
+        CambiarPosicion({d}, Sub(dd)
+                                 dd.ModoInsercion = eInsercionDado.Manual
+                                 dd.CentroManual_X = x
+                                 dd.CentroManual_Y = y
+                             End Sub)
+    End Sub
+
     ''' <summary>Pone el dado con los mismos ejes que su columna.</summary>
     Public Sub AlinearDadoConColumna(dvm As DadoVM)
         If dvm Is Nothing Then Return

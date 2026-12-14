@@ -141,6 +141,7 @@ Public Class DadoCombinadoTests
         ' Vu = reacción del pilote exterior.
         Dim c = Caso(1500, 500)
         Dim d = c.Dados(0)
+        d.ModoInsercion = eInsercionDado.SegunTipo     ' geometría fija del caso
         d.ApoyosAgrupados(0).X_Global = d.X_Global + 0.9
         c.TiposDado(0).Pilotes(0).X_Local = -2.1
         c.TiposDado(0).Pilotes(1).X_Local = -1.05
@@ -220,6 +221,76 @@ Public Class DadoCombinadoTests
         Assert.IsTrue(d.CD_Punzonamiento > 0)
     End Sub
 
+    ' ─── Posición del dado respecto a los apoyos ────────────────────
+
+    <TestMethod>
+    Public Sub Agrupar_DejaElDadoCentrado_YDesagruparVuelveAlTipo()
+        Dim c = Caso(1000, 1000)
+        Assert.AreEqual(eInsercionDado.CentradoEnApoyos, c.Dados(0).ModoInsercion)
+        DadoCombinadoService.Desagrupar(c, c.Dados(0))
+        Assert.AreEqual(eInsercionDado.SegunTipo, c.Dados(0).ModoInsercion)
+    End Sub
+
+    <TestMethod>
+    Public Sub Centrado_IgnoraLaInsercionDelTipo_RepartoSimetrico()
+        ' Tipo con la columna en el centro (ColumnaX = 0): según el tipo, el
+        ' segundo apoyo cae en x' = 3 y todo se carga a un lado; centrado, los
+        ' dos pilotes reciben lo mismo.
+        Dim c = Caso(1000, 1000)
+        Dim d = c.Dados(0), td = c.TiposDado(0)
+        td.ColumnaX = 0
+        d.ModoInsercion = eInsercionDado.SegunTipo
+        Dim fTipo = PiloteService.FuerzasPilotesCombinacion(d, td, d.Combinaciones(0))
+        Assert.IsTrue(Math.Abs(fTipo(0) - fTipo(1)) > 100, "Según el tipo el reparto es asimétrico.")
+
+        d.ModoInsercion = eInsercionDado.CentradoEnApoyos
+        Dim f = PiloteService.FuerzasPilotesCombinacion(d, td, d.Combinaciones(0))
+        Assert.AreEqual(1000, f(0), 1.0E-6)
+        Assert.AreEqual(1000, f(1), 1.0E-6)
+    End Sub
+
+    <TestMethod>
+    Public Sub Centrado_DadoGirado_SigueSimetrico_YCentroCoincide()
+        Dim c = Caso(1000, 1000, 63)
+        Dim d = c.Dados(0), td = c.TiposDado(0)
+        td.ColumnaX = 0.4 : td.ColumnaY = -0.3          ' el tipo no importa en modo centrado
+        Dim f = PiloteService.FuerzasPilotesCombinacion(d, td, d.Combinaciones(0))
+        Assert.AreEqual(1000, f(0), 1.0E-6)
+        Assert.AreEqual(1000, f(1), 1.0E-6)
+        Dim ga = DadoCombinadoService.CentroideApoyosGlobal(d)
+        Dim gd = DadoCombinadoService.CentroDadoGlobal(d, td)
+        Assert.AreEqual(ga.X, gd.X, 1.0E-9)
+        Assert.AreEqual(ga.Y, gd.Y, 1.0E-9)
+    End Sub
+
+    <TestMethod>
+    Public Sub Manual_DesplazaElDado_YApareceElPe()
+        ' Centroide de pilotes 0.25 m a la derecha del de las columnas:
+        ' P = 2000 con e = −0.25 → M = −500 → F = 1000 ± 500 = 1500 / 500.
+        Dim c = Caso(1000, 1000)
+        Dim d = c.Dados(0), td = c.TiposDado(0)
+        Dim ga = DadoCombinadoService.CentroideApoyosGlobal(d)
+        d.ModoInsercion = eInsercionDado.Manual
+        d.CentroManual_X = ga.X + 0.25
+        d.CentroManual_Y = ga.Y
+        Dim f = PiloteService.FuerzasPilotesCombinacion(d, td, d.Combinaciones(0))
+        Assert.AreEqual(1500, f(0), 1.0E-6)
+        Assert.AreEqual(500, f(1), 1.0E-6)
+        Dim gd = DadoCombinadoService.CentroDadoGlobal(d, td)
+        Assert.AreEqual(ga.X + 0.25, gd.X, 1.0E-9, "El dado queda donde se pidió.")
+    End Sub
+
+    <TestMethod>
+    Public Sub DadoSimple_Centrado_SinExcentricidad()
+        Dim c = Caso(1000, 1000)
+        DadoCombinadoService.Desagrupar(c, c.Dados(0))
+        Dim d = c.Dados(0), td = c.TiposDado(0)       ' tipo con ColumnaX = −1.5
+        d.ModoInsercion = eInsercionDado.CentradoEnApoyos
+        Dim r = PiloteService.EvaluarDado(d, td, c.TiposPilote(0), c)
+        Assert.AreEqual(0, r.Excentricidad_X, 1.0E-9)
+        Assert.AreEqual(0, r.Excentricidad_Y, 1.0E-9)
+    End Sub
+
     ' ─── Sugerencias y persistencia ─────────────────────────────────
 
     <TestMethod>
@@ -249,6 +320,7 @@ Public Class DadoCombinadoTests
         Assert.AreEqual("J2", d.ApoyosAgrupados(0).JointLabel)
         Assert.AreEqual(500, d.ApoyosAgrupados(0).BuscarCombinacion("u1").FZ, 1.0E-9)
         Assert.AreEqual(13, d.ApoyosAgrupados(0).X_Global, 1.0E-9)
+        Assert.AreEqual(eInsercionDado.CentradoEnApoyos, d.ModoInsercion)
     End Sub
 
 End Class

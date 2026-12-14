@@ -23,6 +23,13 @@ Partial Public Class PiloteOverviewWindow
     ' Se repinta en la planta por encima de los dados.
     Private _dadoResaltado As Dado
 
+    ' Selección en la planta de cimentación: clic = uno, Ctrl+clic = agregar/
+    ' quitar, clic derecho sobre un apoyo = menú (girar, agrupar…).
+    Private ReadOnly _selPlanta As New HashSet(Of Dado)
+    Private ReadOnly _formasPlanta As New Dictionary(Of Dado, Shape)
+    Private _panMovio As Boolean
+    Private _dadoBajoClicDerecho As Dado
+
     ' ── Zoom + pan interactivos sobre la planta ──────────────────
     ' El base scale (auto-fit a los extents de dados) se multiplica por
     ' _zoomPlanta. _panPlantaX/Y son offsets en px aplicados sobre el centro
@@ -57,6 +64,8 @@ Partial Public Class PiloteOverviewWindow
         AddHandler _vm.PropertyChanged, AddressOf OnVMPropertyChanged
         AddHandler Loaded, AddressOf OnLoaded
         AddHandler PreviewKeyDown, AddressOf OnAtajosArchivo
+        AddHandler PreviewKeyDown, AddressOf OnEscapeSeleccionPlanta
+        AddHandler CanvasPlanta.MouseLeftButtonDown, AddressOf CanvasPlanta_MouseLeftButtonDown
     End Sub
 
     ' ── Menú Archivo ─────────────────────────────────────────────
@@ -941,6 +950,10 @@ Partial Public Class PiloteOverviewWindow
 
     Private Sub CanvasPlanta_MouseRightButtonDown(sender As Object, e As MouseButtonEventArgs)
         If CanvasPlanta Is Nothing Then Return
+        ' Clic derecho sin arrastrar = menú contextual (ver MouseRightButtonUp).
+        _panMovio = False
+        Dim fe = TryCast(e.OriginalSource, FrameworkElement)
+        _dadoBajoClicDerecho = If(fe IsNot Nothing, TryCast(fe.Tag, Dado), Nothing)
         _enPan = True
         Dim p = e.GetPosition(CanvasPlanta)
         _panMouseInicioX = p.X
@@ -955,6 +968,10 @@ Partial Public Class PiloteOverviewWindow
     Private Sub CanvasPlanta_MouseMove(sender As Object, e As MouseEventArgs)
         If Not _enPan OrElse CanvasPlanta Is Nothing Then Return
         Dim p = e.GetPosition(CanvasPlanta)
+        If Not _panMovio Then
+            If Math.Abs(p.X - _panMouseInicioX) + Math.Abs(p.Y - _panMouseInicioY) < 4 Then Return
+            _panMovio = True
+        End If
         _panPlantaX = _panOffsetInicioX + (p.X - _panMouseInicioX)
         _panPlantaY = _panOffsetInicioY + (p.Y - _panMouseInicioY)
         DibujarPlanta()
@@ -968,6 +985,7 @@ Partial Public Class PiloteOverviewWindow
             CanvasPlanta.Cursor = Cursors.Arrow
         End If
         e.Handled = True
+        If Not _panMovio Then MostrarMenuPlanta(_dadoBajoClicDerecho)
     End Sub
 
     ''' <summary>
@@ -992,8 +1010,11 @@ Partial Public Class PiloteOverviewWindow
     Private Sub DibujarPlanta()
         If CanvasPlanta Is Nothing Then Return
         CanvasPlanta.Children.Clear()
+        _formasPlanta.Clear()
         If _vm Is Nothing Then Return
         Dim dados = _vm.Modelo.Dados
+        ' Apoyos que ya no existen (agrupados en otro dado) salen de la selección.
+        _selPlanta.RemoveWhere(Function(x) dados Is Nothing OrElse Not dados.Contains(x))
         If dados Is Nothing OrElse dados.Count = 0 Then Return
 
         Dim w As Double = CanvasPlanta.ActualWidth
@@ -1068,11 +1089,12 @@ Partial Public Class PiloteOverviewWindow
                 Dim rad = d.AnguloPlanta * Math.PI / 180.0
                 Dim cs = Math.Cos(rad), sn = Math.Sin(rad)
 
+                ' El apoyo (X_Global, Y_Global) es la columna principal, que está
+                ' en el punto de inserción local: el dado se gira alrededor de ella.
+                Dim ins = DadoCombinadoService.PuntoInsercion(d, td)
                 Dim pts As New PointCollection()
                 For Each v In td.Poligono
-                    ' El apoyo (X_Global, Y_Global) es la columna, que está en
-                    ' (ColumnaX, ColumnaY) locales: se gira alrededor de ella.
-                    Dim vx = v.X - td.ColumnaX, vy = v.Y - td.ColumnaY
+                    Dim vx = v.X - ins.X, vy = v.Y - ins.Y
                     Dim xPoly = vx * cs - vy * sn + d.X_Global
                     Dim yPoly = vx * sn + vy * cs + d.Y_Global
                     pts.Add(New Point(mundoACanvasX(xPoly), mundoACanvasY(yPoly)))
@@ -1092,6 +1114,7 @@ Partial Public Class PiloteOverviewWindow
                 AddHandler poly.MouseLeave, AddressOf ApoyoShape_MouseLeave
                 AddHandler poly.MouseLeftButtonDown, AddressOf ApoyoShape_MouseLeftButtonDown
                 CanvasPlanta.Children.Add(poly)
+                _formasPlanta(d) = poly
 
                 ' Pilotes dentro: solo si caben visualmente (≥ 2 px de radio)
                 Dim radioPilotePx As Double = 0
@@ -1101,7 +1124,7 @@ Partial Public Class PiloteOverviewWindow
                     radioPilotePx = radioM * escala
                     If radioPilotePx < 1.5 Then radioPilotePx = 1.5
 
-                    Dim px0 = pp.X_Local - td.ColumnaX, py0 = pp.Y_Local - td.ColumnaY
+                    Dim px0 = pp.X_Local - ins.X, py0 = pp.Y_Local - ins.Y
                     Dim xPil = px0 * cs - py0 * sn + d.X_Global
                     Dim yPil = px0 * sn + py0 * cs + d.Y_Global
                     Dim px = mundoACanvasX(xPil)
@@ -1132,6 +1155,25 @@ Partial Public Class PiloteOverviewWindow
                     DibujarRectanguloRotado(d.X_Global, d.Y_Global, td.LadoColumna_X, td.LadoColumna_Y,
                                             d.AnguloColumna, brCol, Brushes.White, mundoACanvasX, mundoACanvasY)
                 End If
+
+                ' Dado combinado o movido: cruz = centroide de las columnas,
+                ' punto = centroide de pilotes del dado. Si coinciden, el reparto
+                ' de la carga vertical es simétrico.
+                If d.EsCombinado() OrElse d.ModoInsercion <> eInsercionDado.SegunTipo Then
+                    Dim ga = DadoCombinadoService.CentroideApoyosGlobal(d)
+                    Dim gd = DadoCombinadoService.CentroDadoGlobal(d, td)
+                    Dim gx = mundoACanvasX(ga.X), gy = mundoACanvasY(ga.Y)
+                    Dim brCruz As Brush = New SolidColorBrush(Color.FromRgb(40, 40, 40))
+                    CanvasPlanta.Children.Add(New Line With {.X1 = gx - 6, .X2 = gx + 6, .Y1 = gy, .Y2 = gy,
+                                              .Stroke = brCruz, .StrokeThickness = 1.5, .IsHitTestVisible = False})
+                    CanvasPlanta.Children.Add(New Line With {.X1 = gx, .X2 = gx, .Y1 = gy - 6, .Y2 = gy + 6,
+                                              .Stroke = brCruz, .StrokeThickness = 1.5, .IsHitTestVisible = False})
+                    Dim punto As New Ellipse With {.Width = 7, .Height = 7, .Fill = BuscarBrush("BrushCentroideGrupo"),
+                                                   .Stroke = Brushes.White, .StrokeThickness = 1, .IsHitTestVisible = False}
+                    Canvas.SetLeft(punto, mundoACanvasX(gd.X) - 3.5)
+                    Canvas.SetTop(punto, mundoACanvasY(gd.Y) - 3.5)
+                    CanvasPlanta.Children.Add(punto)
+                End If
             Else
                 ' Fallback: sin tipo asignado, marcador compacto (gris)
                 Dim shape As Shape
@@ -1156,6 +1198,7 @@ Partial Public Class PiloteOverviewWindow
                 AddHandler shape.MouseLeave, AddressOf ApoyoShape_MouseLeave
                 AddHandler shape.MouseLeftButtonDown, AddressOf ApoyoShape_MouseLeftButtonDown
                 CanvasPlanta.Children.Add(shape)
+                _formasPlanta(d) = shape
             End If
 
             ' Label del joint cerca del centro del apoyo
@@ -1190,6 +1233,8 @@ Partial Public Class PiloteOverviewWindow
             Canvas.SetTop(halo, hcy - 22)
             CanvasPlanta.Children.Add(halo)
         End If
+
+        PintarSeleccionPlanta()
 
         ' ── 5. Barra de escala ───────────────────────────────────────────
         Dim escalaMetros As Double = 1.0
@@ -1720,15 +1765,21 @@ Partial Public Class PiloteOverviewWindow
         End If
         Dim principal = If(_vm.DadoSeleccionado IsNot Nothing AndAlso sel.Contains(_vm.DadoSeleccionado),
                            _vm.DadoSeleccionado, sel(0))
-        Dim otros = sel.Where(Function(x) x IsNot principal).ToList()
+        AgruparConConfirmacion(principal, sel.Where(Function(x) x IsNot principal).ToList())
+    End Sub
+
+    ''' <summary>Confirma y agrupa (la usan la tabla de Apoyos y la planta).</summary>
+    Private Function AgruparConConfirmacion(principal As DadoVM, otros As List(Of DadoVM)) As Boolean
+        If principal Is Nothing OrElse otros Is Nothing OrElse otros.Count = 0 Then Return False
         Dim txt = $"Se agrupan en el dado de {principal.JointLabel}:" & vbCrLf &
                   String.Join(", ", otros.Select(Function(x) x.JointLabel)) & vbCrLf & vbCrLf &
                   $"El dado conserva el tipo ('{If(String.IsNullOrEmpty(principal.NombreTipoDado), "sin tipo", principal.NombreTipoDado)}'), " &
                   $"el giro y el punto de inserción de {principal.JointLabel}. La posición de los demás sale de sus coordenadas." & vbCrLf &
                   "Revisa que el polígono y los pilotes del tipo de dado cubran todas las columnas."
-        If MessageBox.Show(txt, "Dado combinado", MessageBoxButton.OKCancel, MessageBoxImage.Question) <> MessageBoxResult.OK Then Return
+        If MessageBox.Show(txt, "Dado combinado", MessageBoxButton.OKCancel, MessageBoxImage.Question) <> MessageBoxResult.OK Then Return False
         _vm.AgruparApoyos(principal, otros)
-    End Sub
+        Return True
+    End Function
 
     Private Sub MnuDesagruparApoyos_Click(sender As Object, e As RoutedEventArgs)
         Dim dvm = ApoyoSeleccionadoParaGiro()
@@ -1758,9 +1809,267 @@ Partial Public Class PiloteOverviewWindow
         _vm.AplicarGrupos(grupos)
     End Sub
 
+    ' ── Posición del dado respecto a sus apoyos ──────────────────
+
+    Private Sub MnuCentrarDado_Click(sender As Object, e As RoutedEventArgs)
+        Dim dvm = ApoyoSeleccionadoParaGiro()
+        If dvm Is Nothing Then Return
+        _vm.CentrarDadosEnApoyos({dvm.Modelo})
+    End Sub
+
+    Private Sub MnuPosicionTipo_Click(sender As Object, e As RoutedEventArgs)
+        Dim dvm = ApoyoSeleccionadoParaGiro()
+        If dvm Is Nothing Then Return
+        _vm.UsarPosicionDelTipo({dvm.Modelo})
+    End Sub
+
+    Private Sub MnuPosicionDado_Click(sender As Object, e As RoutedEventArgs)
+        Dim dvm = ApoyoSeleccionadoParaGiro()
+        If dvm Is Nothing Then Return
+        PedirPosicionDado(dvm.Modelo)
+    End Sub
+
+    ''' <summary>
+    ''' Diálogo de posición exacta: el centroide de pilotes del dado en
+    ''' coordenadas globales, o desplazado respecto al centroide de las columnas.
+    ''' </summary>
+    Private Sub PedirPosicionDado(d As Dado)
+        If d Is Nothing Then Return
+        Dim td = _vm.Modelo.BuscarTipoDado(d.NombreTipoDado)
+        If td Is Nothing Then
+            MessageBox.Show("El apoyo no tiene tipo de dado asignado.", "Posición del dado",
+                            MessageBoxButton.OK, MessageBoxImage.Information)
+            Return
+        End If
+        Dim ga = DadoCombinadoService.CentroideApoyosGlobal(d)
+        Dim gd = DadoCombinadoService.CentroDadoGlobal(d, td)
+        Dim inv = Globalization.CultureInfo.InvariantCulture
+        Dim f = Function(v As Double) v.ToString("0.000", inv)
+
+        Dim win As New Window With {
+            .Title = $"Posición del dado — {d.EtiquetaApoyos()}", .Owner = Me,
+            .SizeToContent = SizeToContent.WidthAndHeight, .ResizeMode = ResizeMode.NoResize,
+            .WindowStartupLocation = WindowStartupLocation.CenterOwner, .ShowInTaskbar = False}
+        Dim panel As New StackPanel With {.Margin = New Thickness(16)}
+        panel.Children.Add(New TextBlock With {
+            .TextWrapping = TextWrapping.Wrap, .MaxWidth = 420, .Margin = New Thickness(0, 0, 0, 10),
+            .Text = "Ubicación del CENTROIDE DE PILOTES del dado, en coordenadas globales del modelo [m]. " &
+                    "El giro se conserva y el dado gira alrededor de ese punto." & vbCrLf & vbCrLf &
+                    $"Centroide de las columnas: X = {f(ga.X)}, Y = {f(ga.Y)}" & vbCrLf &
+                    $"Posición actual del dado:  X = {f(gd.X)}, Y = {f(gd.Y)}"})
+        Dim fila = Function(etq As String, valor As String) As TextBox
+                       Dim g As New Grid With {.Margin = New Thickness(0, 3, 0, 3)}
+                       g.ColumnDefinitions.Add(New ColumnDefinition With {.Width = New GridLength(220)})
+                       g.ColumnDefinitions.Add(New ColumnDefinition With {.Width = New GridLength(120)})
+                       g.Children.Add(New TextBlock With {.Text = etq, .VerticalAlignment = VerticalAlignment.Center})
+                       Dim tb As New TextBox With {.Text = valor, .Padding = New Thickness(4, 2, 4, 2)}
+                       Grid.SetColumn(tb, 1)
+                       g.Children.Add(tb)
+                       panel.Children.Add(g)
+                       Return tb
+                   End Function
+        Dim tbX = fila("X del centroide de pilotes [m]", f(gd.X))
+        Dim tbY = fila("Y del centroide de pilotes [m]", f(gd.Y))
+        Dim tbDX = fila("ó desplazamiento ΔX desde las columnas [m]", f(gd.X - ga.X))
+        Dim tbDY = fila("ó desplazamiento ΔY desde las columnas [m]", f(gd.Y - ga.Y))
+
+        ' X/Y y ΔX/ΔY son la misma información: editar uno actualiza el otro.
+        Dim sincronizando = False
+        Dim enlazar = Sub(origen As TextBox, destino As TextBox, base As Double, signo As Double)
+                          AddHandler origen.TextChanged,
+                              Sub()
+                                  If sincronizando Then Return
+                                  Dim v As Double
+                                  If Not LeerNumeroCaja(origen, v) Then Return
+                                  sincronizando = True
+                                  destino.Text = f(v + signo * base)
+                                  sincronizando = False
+                              End Sub
+                      End Sub
+        enlazar(tbX, tbDX, ga.X, -1) : enlazar(tbDX, tbX, ga.X, 1)
+        enlazar(tbY, tbDY, ga.Y, -1) : enlazar(tbDY, tbY, ga.Y, 1)
+
+        Dim botones As New StackPanel With {.Orientation = Orientation.Horizontal,
+            .HorizontalAlignment = HorizontalAlignment.Right, .Margin = New Thickness(0, 12, 0, 0)}
+        Dim bCentrar As New Button With {.Content = "Centrar en las columnas", .Padding = New Thickness(10, 4, 10, 4), .Margin = New Thickness(0, 0, 8, 0)}
+        Dim bOk As New Button With {.Content = "Aceptar", .IsDefault = True, .Padding = New Thickness(14, 4, 14, 4), .Margin = New Thickness(0, 0, 8, 0)}
+        Dim bCancel As New Button With {.Content = "Cancelar", .IsCancel = True, .Padding = New Thickness(14, 4, 14, 4)}
+        AddHandler bCentrar.Click, Sub()
+                                       tbX.Text = f(ga.X)
+                                       tbY.Text = f(ga.Y)
+                                   End Sub
+        AddHandler bOk.Click, Sub() win.DialogResult = True
+        botones.Children.Add(bCentrar) : botones.Children.Add(bOk) : botones.Children.Add(bCancel)
+        panel.Children.Add(botones)
+        win.Content = panel
+        If win.ShowDialog() <> True Then Return
+
+        Dim x As Double, y As Double
+        If Not LeerNumeroCaja(tbX, x) OrElse Not LeerNumeroCaja(tbY, y) Then
+            MessageBox.Show("Las coordenadas no son números válidos.", "Posición del dado",
+                            MessageBoxButton.OK, MessageBoxImage.Warning)
+            Return
+        End If
+        If Math.Abs(x - ga.X) < 0.0005 AndAlso Math.Abs(y - ga.Y) < 0.0005 Then
+            _vm.CentrarDadosEnApoyos({d})
+        Else
+            _vm.PosicionarDado(d, x, y)
+        End If
+    End Sub
+
+    ''' <summary>Número de una caja de texto (acepta coma o punto decimal).</summary>
+    Private Shared Function LeerNumeroCaja(tb As TextBox, ByRef v As Double) As Boolean
+        Return Double.TryParse(tb.Text.Replace(","c, "."c), Globalization.NumberStyles.Float,
+                               Globalization.CultureInfo.InvariantCulture, v)
+    End Function
+
+    ' ── Planta: selección y menú contextual ──────────────────────
+
+    Private Function TextoAyudaPlanta() As String
+        Dim ayuda = "Clic: seleccionar · Ctrl+clic: varios · Doble clic: detalle" & Environment.NewLine &
+                    "Clic derecho en apoyo: girar / agrupar · Clic derecho + arrastrar: mover · Rueda: zoom"
+        If _selPlanta.Count = 0 Then Return ayuda
+        Return $"{_selPlanta.Count} apoyo(s) seleccionado(s): " &
+               String.Join(", ", _selPlanta.Take(6).Select(Function(d) d.EtiquetaApoyos())) &
+               If(_selPlanta.Count > 6, "…", "") & " · Esc: quitar selección" & Environment.NewLine & ayuda
+    End Function
+
+    ''' <summary>Resalta en la planta los apoyos seleccionados (sin redibujar todo).</summary>
+    Private Sub PintarSeleccionPlanta()
+        Dim brSel = BuscarBrush("BrushPiloteSelec")
+        For Each kv In _formasPlanta
+            Dim sh = kv.Value
+            If _selPlanta.Contains(kv.Key) Then
+                sh.Stroke = brSel
+                sh.StrokeThickness = 3.5
+            ElseIf TypeOf sh Is Polygon Then
+                sh.Stroke = BuscarBrush("BrushDadoBorde")
+                sh.StrokeThickness = 1.3
+            Else
+                sh.Stroke = Brushes.White
+                sh.StrokeThickness = 2
+            End If
+        Next
+        If LblInfoPlanta IsNot Nothing Then LblInfoPlanta.Text = TextoAyudaPlanta()
+    End Sub
+
+    Private Sub LimpiarSeleccionPlanta()
+        If _selPlanta.Count = 0 Then Return
+        _selPlanta.Clear()
+        PintarSeleccionPlanta()
+    End Sub
+
+    ''' <summary>Clic en el fondo de la planta (no en un apoyo): quita la selección.</summary>
+    Private Sub CanvasPlanta_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
+        If (Keyboard.Modifiers And ModifierKeys.Control) <> 0 Then Return
+        LimpiarSeleccionPlanta()
+    End Sub
+
+    Private Sub OnEscapeSeleccionPlanta(sender As Object, e As KeyEventArgs)
+        If e.Key <> System.Windows.Input.Key.Escape OrElse _selPlanta.Count = 0 Then Return
+        If Not _vm.EsResultados Then Return
+        LimpiarSeleccionPlanta()
+        e.Handled = True
+    End Sub
+
+    ''' <summary>
+    ''' Menú del clic derecho en la planta. Sobre un apoyo que no está en la
+    ''' selección, la selección pasa a ser ese apoyo; sobre uno seleccionado,
+    ''' actúa sobre toda la selección.
+    ''' </summary>
+    Private Sub MostrarMenuPlanta(dadoClic As Dado)
+        If dadoClic IsNot Nothing AndAlso Not _selPlanta.Contains(dadoClic) Then
+            _selPlanta.Clear()
+            _selPlanta.Add(dadoClic)
+            PintarSeleccionPlanta()
+        End If
+        Dim sel = _vm.Modelo.Dados.Where(Function(d) _selPlanta.Contains(d)).ToList()
+        Dim n = sel.Count
+        Dim cm As New ContextMenu With {.PlacementTarget = CanvasPlanta}
+        Dim agregar = Sub(texto As String, accion As Action, habilitado As Boolean)
+                          Dim mi As New MenuItem With {.Header = texto, .IsEnabled = habilitado}
+                          AddHandler mi.Click, Sub(s2, e2) accion()
+                          cm.Items.Add(mi)
+                      End Sub
+
+        If n = 0 Then
+            agregar("Sugerir dados combinados…", Sub() MnuSugerirGrupos_Click(Nothing, Nothing), True)
+            agregar("Ajustar vista", Sub() BtnAjustarVista_Click(Nothing, Nothing), True)
+            cm.IsOpen = True
+            Return
+        End If
+
+        Dim sufijo = If(n > 1, $"  ({n} apoyos)", "")
+        Dim uno = If(n = 1, sel(0), Nothing)
+        If uno IsNot Nothing Then
+            agregar($"Ver detalle de {uno.EtiquetaApoyos()}", Sub() AbrirDetalleApoyo(uno), True)
+            cm.Items.Add(New Separator())
+        End If
+        agregar("Girar +90°" & sufijo, Sub() _vm.GirarDados(sel, 90), True)
+        agregar("Girar −90°" & sufijo, Sub() _vm.GirarDados(sel, -90), True)
+        agregar("Girar +15°" & sufijo, Sub() _vm.GirarDados(sel, 15), True)
+        agregar("Girar −15°" & sufijo, Sub() _vm.GirarDados(sel, -15), True)
+        agregar("Fijar ángulo del dado…" & sufijo, Sub() FijarAnguloPlanta(sel), True)
+        agregar("Alinear dado con la columna" & sufijo, Sub() _vm.AlinearDadosConColumna(sel), True)
+        cm.Items.Add(New Separator())
+        agregar("Centrar dado en los apoyos" & sufijo, Sub() _vm.CentrarDadosEnApoyos(sel), True)
+        agregar("Posición exacta del dado…", Sub() PedirPosicionDado(uno), uno IsNot Nothing)
+        agregar("Usar la posición del tipo de dado" & sufijo, Sub() _vm.UsarPosicionDelTipo(sel), True)
+        If uno IsNot Nothing Then
+            agregar("Aplicar este giro a los apoyos con el mismo tipo de dado",
+                    Sub()
+                        Dim dvm = _vm.VMDe(uno)
+                        If dvm Is Nothing Then Return
+                        _vm.DadoSeleccionado = dvm
+                        MnuAplicarGiroMismoTipo_Click(Nothing, Nothing)
+                    End Sub, Not String.IsNullOrEmpty(uno.NombreTipoDado))
+        End If
+
+        cm.Items.Add(New Separator())
+        Dim principal = If(dadoClic IsNot Nothing AndAlso sel.Contains(dadoClic), dadoClic, If(n > 0, sel(0), Nothing))
+        agregar(If(n >= 2, $"Agrupar en un dado ({n} apoyos, principal {principal.JointLabel})",
+                   "Agrupar en un dado (Ctrl+clic para elegir varios)"),
+                Sub()
+                    Dim pvm = _vm.VMDe(principal)
+                    Dim otros = sel.Where(Function(d) d IsNot principal).Select(Function(d) _vm.VMDe(d)).
+                                    Where(Function(x) x IsNot Nothing).ToList()
+                    If AgruparConConfirmacion(pvm, otros) Then
+                        _selPlanta.Clear()
+                        _selPlanta.Add(principal)
+                        DibujarPlanta()
+                    End If
+                End Sub, n >= 2)
+        agregar("Desagrupar este dado",
+                Sub()
+                    _vm.DesagruparApoyos(_vm.VMDe(uno))
+                    DibujarPlanta()
+                End Sub, uno IsNot Nothing AndAlso uno.EsCombinado())
+        agregar("Sugerir dados combinados…", Sub() MnuSugerirGrupos_Click(Nothing, Nothing), True)
+        cm.Items.Add(New Separator())
+        agregar("Quitar selección", Sub() LimpiarSeleccionPlanta(), True)
+        cm.IsOpen = True
+    End Sub
+
+    Private Sub FijarAnguloPlanta(sel As List(Of Dado))
+        If sel Is Nothing OrElse sel.Count = 0 Then Return
+        Dim actual = sel(0).AnguloPlanta.ToString("0.##", Globalization.CultureInfo.InvariantCulture)
+        Dim txt = Microsoft.VisualBasic.Interaction.InputBox(
+            $"Ángulo del dado en planta [°], antihorario desde X global ({sel.Count} apoyo(s)):",
+            "Fijar ángulo del dado", actual)
+        If String.IsNullOrWhiteSpace(txt) Then Return
+        Dim ang As Double
+        If Not Double.TryParse(txt.Replace(","c, "."c), Globalization.NumberStyles.Float,
+                               Globalization.CultureInfo.InvariantCulture, ang) Then
+            MessageBox.Show($"'{txt}' no es un ángulo válido.", "Fijar ángulo del dado",
+                            MessageBoxButton.OK, MessageBoxImage.Warning)
+            Return
+        End If
+        _vm.FijarAnguloDados(sel, ang)
+    End Sub
+
     Private Sub ApoyoShape_MouseLeave(sender As Object, e As MouseEventArgs)
         If LblInfoPlanta IsNot Nothing Then
-            LblInfoPlanta.Text = "Rueda: zoom · Clic derecho + arrastrar: mover · Clic apoyo: detalle"
+            LblInfoPlanta.Text = TextoAyudaPlanta()
         End If
     End Sub
 
@@ -1769,8 +2078,18 @@ Partial Public Class PiloteOverviewWindow
         If shape Is Nothing Then Return
         Dim d = TryCast(shape.Tag, Dado)
         If d Is Nothing Then Return
-        AbrirDetalleApoyo(d)
         e.Handled = True
+        If e.ClickCount >= 2 Then
+            AbrirDetalleApoyo(d)
+            Return
+        End If
+        If (Keyboard.Modifiers And ModifierKeys.Control) <> 0 Then
+            If Not _selPlanta.Remove(d) Then _selPlanta.Add(d)
+        Else
+            _selPlanta.Clear()
+            _selPlanta.Add(d)
+        End If
+        PintarSeleccionPlanta()
     End Sub
 
     ''' <summary>

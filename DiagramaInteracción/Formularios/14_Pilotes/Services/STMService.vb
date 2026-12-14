@@ -405,7 +405,8 @@ Public Module STMService
         Dim lista As New List(Of ResultadoSTM)
         If d Is Nothing OrElse td Is Nothing OrElse rGeot Is Nothing Then Return lista
         If Not d.EsCombinado() Then
-            lista.Add(Evaluar(GenerarModelo(td, rGeot, contenedor, d.AnguloColumnaRelativo()), td))
+            Dim p0 = DadoCombinadoService.PuntosDeCarga(d, td)(0)
+            lista.Add(Evaluar(GenerarModelo(td, rGeot, contenedor, d.AnguloColumnaRelativo(), p0), td))
             Return lista
         End If
         Dim puntos = DadoCombinadoService.PuntosDeCarga(d, td)

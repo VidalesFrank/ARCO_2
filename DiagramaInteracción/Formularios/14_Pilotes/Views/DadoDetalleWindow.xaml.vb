@@ -378,7 +378,12 @@ Partial Public Class DadoDetalleWindow
             .Stroke = BuscarBrush("BrushDadoBorde"),
             .Opacity = 0.65
         }
-        Canvas.SetLeft(col, mX(td.ColumnaX - td.LadoColumna_X * 0.5))
+        ' x' de la columna del modelo STM que se muestra (en el dado combinado,
+        ' la que gobierna); si no hay modelo, el punto de inserción del dado.
+        Dim xColElev = If(_vm.STM IsNot Nothing AndAlso _vm.STM.Modelo IsNot Nothing AndAlso _vm.STM.Modelo.NodoSuperior IsNot Nothing,
+                          _vm.STM.Modelo.NodoSuperior.X,
+                          DadoCombinadoService.PuntoInsercion(_vm.Modelo, td).X)
+        Canvas.SetLeft(col, mX(xColElev - td.LadoColumna_X * 0.5))
         Canvas.SetTop(col, mZ(td.Espesor + colAlto))
         CanvasSTM.Children.Add(col)
 
@@ -523,21 +528,23 @@ Partial Public Class DadoDetalleWindow
         ' ── Columna arriba del dado ───────────────────────────────
         If Chk3D_Columna IsNot Nothing AndAlso Chk3D_Columna.IsChecked = True Then
             Dim colAlto As Double = 0.6
-            Dim col As New BoxVisual3D With {
-                .Center = New Point3D(td.ColumnaX, td.ColumnaY, td.Espesor + colAlto * 0.5),
-                .Length = td.LadoColumna_X,
-                .Width = td.LadoColumna_Y,
-                .Height = colAlto,
-                .Fill = New SolidColorBrush(Color.FromRgb(&H3C, &H3C, &H3C))
-            }
-            ' Giro de la columna respecto al dado, alrededor de su propio eje.
-            Dim angRel3D = _vm.Modelo.AnguloColumnaRelativo()
-            If Math.Abs(angRel3D) > 0.001 Then
-                col.Transform = New RotateTransform3D(
-                    New AxisAngleRotation3D(New Vector3D(0, 0, 1), angRel3D),
-                    New Point3D(td.ColumnaX, td.ColumnaY, 0))
-            End If
-            Viewport3D.Children.Add(col)
+            ' Todas las columnas del dado (una, o varias en el combinado).
+            For Each pc In DadoCombinadoService.PuntosDeCarga(_vm.Modelo, td)
+                Dim col As New BoxVisual3D With {
+                    .Center = New Point3D(pc.X, pc.Y, td.Espesor + colAlto * 0.5),
+                    .Length = pc.LadoX,
+                    .Width = pc.LadoY,
+                    .Height = colAlto,
+                    .Fill = New SolidColorBrush(Color.FromRgb(&H3C, &H3C, &H3C))
+                }
+                ' Giro de la columna respecto al dado, alrededor de su propio eje.
+                If Math.Abs(pc.AnguloRel) > 0.001 Then
+                    col.Transform = New RotateTransform3D(
+                        New AxisAngleRotation3D(New Vector3D(0, 0, 1), pc.AnguloRel),
+                        New Point3D(pc.X, pc.Y, 0))
+                End If
+                Viewport3D.Children.Add(col)
+            Next
         End If
 
         ' ── Modelo STM encima ─────────────────────────────────────

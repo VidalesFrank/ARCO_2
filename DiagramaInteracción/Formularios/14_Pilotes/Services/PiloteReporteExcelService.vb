@@ -193,7 +193,8 @@ Public Module PiloteReporteExcelService
                    "C/D geot. comp.", "C/D geot. trac.",
                    "C/D estr. comp.", "C/D estr. trac.",
                    "Combo gob. comp.", "Combo gob. trac.",
-                   "Veredicto", "Ángulo columna [°]"}
+                   "Veredicto", "Ángulo columna [°]",
+                   "Posición del dado", "X centro dado [m]", "Y centro dado [m]"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.Dados.Count = 0 Then
@@ -230,6 +231,15 @@ Public Module PiloteReporteExcelService
             Dim cumple = EsCumplimientoOk(d, umbral) AndAlso Not String.IsNullOrEmpty(d.NombreTipoDado)
             ReporteHelpers.EscribirEstado(ws.Cell(fila, 16), cumple)
             ReporteHelpers.EscribirValor(ws.Cell(fila, 17), d.AnguloColumna, "0.0")
+            ' Posición del dado: modo y dónde queda su centroide de pilotes.
+            ws.Cell(fila, 18).Value = If(d.ModoInsercion = eInsercionDado.CentradoEnApoyos, "Centrado en apoyos",
+                                      If(d.ModoInsercion = eInsercionDado.Manual, "Manual", "Según tipo"))
+            Dim tdPos = c.BuscarTipoDado(d.NombreTipoDado)
+            If tdPos IsNot Nothing Then
+                Dim gd = DadoCombinadoService.CentroDadoGlobal(d, tdPos)
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 19), gd.X, "0.000")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 20), gd.Y, "0.000")
+            End If
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1
