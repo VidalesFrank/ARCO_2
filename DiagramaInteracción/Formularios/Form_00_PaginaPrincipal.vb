@@ -1,5 +1,6 @@
 ﻿Imports System.Data.OleDb
 Imports System.IO
+Imports System.Threading.Tasks
 Imports System.Windows.Forms.DataVisualization.Charting
 Imports ARCO.eNumeradores
 Imports ARCO.Funciones_00_Varias
@@ -541,7 +542,13 @@ Public Class Form_00_PaginaPrincipal
     Private Sub AbrirProyectoToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles AbrirProyectoToolStripMenuItem.Click
         Open()
     End Sub
-    Public Sub Open()
+    ''' <summary>
+    ''' Abre un .esm. La deserialización (BinaryFormatter) puede tardar más de
+    ''' 60 s para proyectos grandes (160+ MB); por eso corre en Task.Run con una
+    ''' ventana modal "Cargando…". Si no se moviera a background, el hilo UI
+    ''' quedaría bloqueado y Windows activaría el MDA ContextSwitchDeadlock.
+    ''' </summary>
+    Public Async Sub Open()
         ' La ventana de pilotes guarda una referencia al proyecto actual: si
         ' siguiera abierta tras abrir otro .esm, editaría el proyecto anterior.
         If _ventanaPilotes IsNot Nothing Then
@@ -560,9 +567,16 @@ Public Class Form_00_PaginaPrincipal
 
         Dim dlg As New OpenFileDialog With {.Filter = "Archivo|*.esm", .Title = "Abrir Archivo"}
         If dlg.ShowDialog() <> DialogResult.OK Then Return
+
+        Dim splash As Form = Nothing
         Try
-            proyecto = Funciones_Programa.DeSerializar(Of Proyecto)(dlg.FileName)
-            proyecto.Ruta = dlg.FileName
+            splash = CrearSplash("Abriendo proyecto…", "Leyendo " & Path.GetFileName(dlg.FileName))
+            splash.Show(Me)
+            Application.DoEvents()   ' que WPF/WinForms pinten el splash antes de empezar
+
+            Dim ruta = dlg.FileName
+            proyecto = Await Task.Run(Function() Funciones_Programa.DeSerializar(Of Proyecto)(ruta))
+            proyecto.Ruta = ruta
             FijarFirmaPilotes()
 
             Dim eraAntiguo As Boolean = (proyecto.VersionFormato < Proyecto.VersionActual)
@@ -577,8 +591,10 @@ Public Class Form_00_PaginaPrincipal
 
             Dim nombreProyecto As String = If(Not String.IsNullOrWhiteSpace(proyecto.Info?.Nombre),
                                               proyecto.Info.Nombre,
-                                              IO.Path.GetFileNameWithoutExtension(dlg.FileName))
+                                              IO.Path.GetFileNameWithoutExtension(ruta))
             Me.Text = "ARCO 2.0 — " & nombreProyecto
+
+            splash.Close() : splash = Nothing
 
             If eraAntiguo Then
                 MessageBox.Show(
@@ -597,8 +613,55 @@ Public Class Form_00_PaginaPrincipal
                             "No se pudo abrir el proyecto. El archivo puede estar dañado o ser de una versión incompatible.")
             MessageBox.Show("No se pudo abrir el archivo. Puede estar dañado o ser de una versión incompatible.",
                             "Error al abrir", MessageBoxButtons.OK, MessageBoxIcon.Error)
+        Finally
+            If splash IsNot Nothing Then splash.Close()
         End Try
     End Sub
+
+    ''' <summary>
+    ''' Splash modal (Form sin bordes) con título, subtexto y barra de progreso
+    ''' indeterminada. Vive mientras se ejecuta una tarea pesada en background
+    ''' para que el hilo UI siga bombeando mensajes y no dispare el MDA
+    ''' ContextSwitchDeadlock. El caller usa Show() + Close() (no ShowDialog).
+    ''' </summary>
+    Private Function CrearSplash(titulo As String, subtitulo As String) As Form
+        Dim f As New Form With {
+            .FormBorderStyle = FormBorderStyle.FixedToolWindow,
+            .StartPosition = FormStartPosition.CenterParent,
+            .ClientSize = New Size(420, 120),
+            .BackColor = Color.White,
+            .Text = "ARCO",
+            .ShowInTaskbar = False,
+            .ControlBox = False,
+            .MaximizeBox = False, .MinimizeBox = False
+        }
+        Dim lblTit As New Label With {
+            .Text = titulo,
+            .Location = New Point(18, 18),
+            .Size = New Size(384, 26),
+            .Font = New Font("Segoe UI Semibold", 12),
+            .TextAlign = ContentAlignment.MiddleLeft
+        }
+        Dim lblSub As New Label With {
+            .Text = subtitulo,
+            .Location = New Point(18, 44),
+            .Size = New Size(384, 22),
+            .Font = New Font("Segoe UI", 9),
+            .ForeColor = Color.Gray,
+            .TextAlign = ContentAlignment.MiddleLeft,
+            .AutoEllipsis = True
+        }
+        Dim pb As New ProgressBar With {
+            .Style = ProgressBarStyle.Marquee,
+            .MarqueeAnimationSpeed = 30,
+            .Location = New Point(18, 78),
+            .Size = New Size(384, 20)
+        }
+        f.Controls.Add(lblTit)
+        f.Controls.Add(lblSub)
+        f.Controls.Add(pb)
+        Return f
+    End Function
 
     ''' <summary>
     ''' Marca que hay cambios sin guardar. Llamar desde cualquier módulo al modificar datos.
