@@ -38,7 +38,26 @@ Partial Public Class Funciones_00_Varias
         End If
     End Function
 
-    Public Shared Function DataTableToJoints(dt As DataTable) As List(Of cJoint)
+    ''' <summary>
+    ''' Convierte la hoja "Objects and Elements - Joints" (E23) o "Joint
+    ''' Coordinates" (E17) en una lista tipada de cJoint.
+    '''
+    ''' Por defecto filtra las filas con Object Type = "Joint" (los joints
+    ''' originales del modelo, los que importan para apoyos de Pilas/Zapatas).
+    ''' En E23 esa hoja TAMBIÉN trae los nodos mesh de áreas/frames (Object
+    ''' Type = "Shell" / "Frame"), que son nodos auxiliares interpolados
+    ''' por ETABS para el análisis. Los módulos que arman vigas o losas a
+    ''' partir de los Frames de la hoja "Objects and Elements - Frames" SÍ
+    ''' necesitan estos nodos mesh (los JointI/JointJ de un frame pueden
+    ''' apuntar a un nodo "~35965" que es Type=Frame). Para esos casos pasar
+    ''' <paramref name="incluirTodosLosTipos"/> = True.
+    '''
+    ''' Historia: hasta 2026-12-15 el filtro era siempre Type = "Joint" y los
+    ''' Form_09_Vigas fallaban con "La clave proporcionada no se encontró en
+    ''' el diccionario" al correr GenerarVigas sobre un ETABS con mesh de vigas.
+    ''' </summary>
+    Public Shared Function DataTableToJoints(dt As DataTable,
+                                             Optional incluirTodosLosTipos As Boolean = False) As List(Of cJoint)
 
         Dim lista As New List(Of cJoint)
         If dt Is Nothing OrElse dt.Rows.Count = 0 Then Return lista
@@ -66,8 +85,9 @@ Partial Public Class Funciones_00_Varias
         Dim colGlobalY = If(GetColumnName(columnas, "Global Y"), GetColumnName(columnas, "Y"))
         Dim colGlobalZ = If(GetColumnName(columnas, "Global Z"), GetColumnName(columnas, "Z"))
 
-        ' El filtro por tipo solo aplica si la hoja trae esa columna.
-        Dim filtrarPorTipo As Boolean = Not String.IsNullOrEmpty(colObjectType)
+        ' El filtro por tipo solo aplica si la hoja trae esa columna y el caller
+        ' no pidió incluir todos los tipos (p. ej. nodos mesh para vigas con mesh).
+        Dim filtrarPorTipo As Boolean = Not incluirTodosLosTipos AndAlso Not String.IsNullOrEmpty(colObjectType)
 
         ' 🔹 Recorremos cada fila
         For Each r As DataRow In dt.Rows

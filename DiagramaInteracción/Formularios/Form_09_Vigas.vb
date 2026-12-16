@@ -128,10 +128,46 @@ Public Class Form_09_Vigas
                                    (f.Section IsNot Nothing AndAlso seccFiltro.Contains(f.Section.Nombre))) _
                 .ToList()
 
-            Dim jointsDict As Dictionary(Of String, cJoint) = Proyecto.Elementos.Vigas.Joints.ToDictionary(Function(j) j.ElementLabel)
+            ' ToDictionary con anti-duplicados: en E23 un mismo ElementLabel puede
+            ' aparecer varias veces (joint principal + nodo mesh con mismo label);
+            ' nos quedamos con el primero y no abortamos.
+            Dim jointsDict As New Dictionary(Of String, cJoint)(StringComparer.OrdinalIgnoreCase)
+            For Each j In Proyecto.Elementos.Vigas.Joints
+                If Not String.IsNullOrEmpty(j.ElementLabel) AndAlso Not jointsDict.ContainsKey(j.ElementLabel) Then
+                    jointsDict.Add(j.ElementLabel, j)
+                End If
+            Next
 
-            ' 2. Generar vigas a partir de joints y frames
-            Dim vigas As List(Of cViga) = _vigaService.GenerarVigas(beams, jointsDict)
+            ' Filtrar beams cuyos JointI/JointJ NO están en el dict (referencias
+            ' huérfanas — pasa cuando ETABS exporta la hoja "Objects and
+            ' Elements - Joints" incompleta o filtrada). Antes del 2026-12-15
+            ' esto reventaba el cálculo con "La clave proporcionada no se
+            ' encontró en el diccionario" dentro de GeometryService.
+            Dim beamsHuerfanas As New List(Of cFrame)
+            Dim beamsValidas As New List(Of cFrame)
+            For Each f In beams
+                If jointsDict.ContainsKey(If(f.JointI, "")) AndAlso jointsDict.ContainsKey(If(f.JointJ, "")) Then
+                    beamsValidas.Add(f)
+                Else
+                    beamsHuerfanas.Add(f)
+                End If
+            Next
+            If beamsHuerfanas.Count > 0 Then
+                Logger.Warning("Form_09_Vigas.ImportarDemandas",
+                               $"{beamsHuerfanas.Count}/{beams.Count} frames de viga tienen JointI/JointJ no presentes en la hoja de Joints. " &
+                               "El Excel de ETABS parece estar incompleto. Se descartan esos frames para no romper el cálculo.")
+                MessageBox.Show(
+                    $"El archivo de ETABS trae {beamsHuerfanas.Count} de {beams.Count} frames de viga con " &
+                    "nodos (JointI/JointJ) que no aparecen en la hoja de Joints." & vbCrLf & vbCrLf &
+                    "Es muy posible que la hoja ""Objects and Elements - Joints"" se haya exportado " &
+                    "incompleta. Se continúa el cálculo descartando esos frames." & vbCrLf & vbCrLf &
+                    "Si falta información importante, reexporte el Excel desde ETABS incluyendo todos los joints.",
+                    "Frames sin joints — se descartan",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            End If
+
+            ' 2. Generar vigas a partir de joints y frames (solo con beams válidas)
+            Dim vigas As List(Of cViga) = _vigaService.GenerarVigas(beamsValidas, jointsDict)
 
             For Each v In vigas
                 _vigaService.OrdenarFramesViga(v, jointsDict)
@@ -312,7 +348,12 @@ Public Class Form_09_Vigas
                     Proyecto.TablasEtabs.TablaOEJoints = LeerHojaExcel(path, hJoints)
                     Proyecto.TablasEtabs.TablaOEFrames = LeerHojaExcel(path, hFrames)
 
-                    Proyecto.Elementos.Vigas.Joints = DataTableToJoints(Proyecto.TablasEtabs.TablaOEJoints)
+                    ' incluirTodosLosTipos:=True porque en ETABS con mesh de vigas,
+                    ' los Frames (hoja "Objects and Elements - Frames") usan como
+                    ' JointI/JointJ los nodos interpolados Type="Frame" ("~35965"),
+                    ' no los joints originales. Sin esos nodos GenerarVigas falla.
+                    Proyecto.Elementos.Vigas.Joints = DataTableToJoints(Proyecto.TablasEtabs.TablaOEJoints,
+                                                                        incluirTodosLosTipos:=True)
                     Proyecto.Elementos.Vigas.Frames = DataTableToFrames(Proyecto.TablasEtabs.TablaOEFrames)
 
                     Dim hAsigFrame = ResolverNombreHoja(hojas, "Frame Assigns - Sect Prop", "Frame Assignments - Sections")

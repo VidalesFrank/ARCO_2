@@ -2,11 +2,20 @@
 
 Public Class GeometryService
 
+    ''' <summary>
+    ''' Defensa contra KeyNotFoundException al acceder al dict de joints.
+    ''' En modelos ETABS con mesh, un frame puede referenciar JointI/J que
+    ''' no está en la lista de joints importados (bug recurrente). Antes
+    ''' esto crashaba la importación; ahora devolvemos New Vector3(0, 0, 0) y seguimos.
+    ''' El VigaService detecta vigas sin dirección válida y las descarta más
+    ''' arriba, sin romper el flujo.
+    ''' </summary>
     Public Function PuntoMedioFrame(f As cFrame,
                       joints As Dictionary(Of String, cJoint)) As Vector3
 
-        Dim ji = joints(f.JointI)
-        Dim jj = joints(f.JointJ)
+        Dim ji As cJoint = Nothing, jj As cJoint = Nothing
+        If Not joints.TryGetValue(If(f.JointI, ""), ji) OrElse ji Is Nothing Then Return New Vector3(0, 0, 0)
+        If Not joints.TryGetValue(If(f.JointJ, ""), jj) OrElse jj Is Nothing Then Return New Vector3(0, 0, 0)
 
         Return New Vector3(
         (ji.GlobalX + jj.GlobalX) / 2.0,
@@ -45,8 +54,13 @@ Public Class GeometryService
                      (p1.GlobalZ - p2.GlobalZ) ^ 2)
     End Function
 
+    ''' <summary>
+    ''' Defensa: devuelve New Vector3(0, 0, 0) si el joint no está en el dict
+    ''' (ver nota en PuntoMedioFrame).
+    ''' </summary>
     Public Function PuntoJoint(id As String, joints As Dictionary(Of String, cJoint)) As Vector3
-        Dim j = joints(id)
+        Dim j As cJoint = Nothing
+        If id Is Nothing OrElse Not joints.TryGetValue(id, j) OrElse j Is Nothing Then Return New Vector3(0, 0, 0)
         Return New Vector3(j.GlobalX, j.GlobalY, j.GlobalZ)
     End Function
 
