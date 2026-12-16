@@ -272,6 +272,11 @@ Public Module DadoChequeosService
     ''' borde del dado en esa misma dirección, menos el recubrimiento lateral.
     ''' Es una cota inferior conservadora (no considera ganchos — si hay ganchos
     ''' estándar, el ingeniero multiplica por 0.7 a mano según C.12.5).
+    '''
+    ''' "direccion" = eje del TENSOR del STM. El tensor en X (fuerza paralela al
+    ''' eje X) se resiste con barras paralelas al eje X. Con la convención ARCO
+    ''' (2026-12-15), barras paralelas al eje X = "NumBarras_Inf_Y" (barras
+    ''' repartidas a lo largo de Y). Por eso el acceso a los campos va cruzado.
     ''' </summary>
     Public Function EvaluarLongitudDesarrollo(tipoDado As TipoDado,
                                               direccion As String) As ResultadoLD
@@ -280,9 +285,10 @@ Public Module DadoChequeosService
            tipoDado.Pilotes.Count = 0 Then Return r
 
         Dim esX = (direccion = "X")
-        Dim numBarras = If(esX, tipoDado.NumBarras_Inf_X, tipoDado.NumBarras_Inf_Y)
+        ' Barras paralelas al eje del tensor (acero que lo resiste):
+        Dim numBarras = If(esX, tipoDado.NumBarras_Inf_Y, tipoDado.NumBarras_Inf_X)
         If numBarras <= 0 Then Return r
-        Dim diametro = If(esX, tipoDado.Diametro_Barras_Inf_X, tipoDado.Diametro_Barras_Inf_Y)
+        Dim diametro = If(esX, tipoDado.Diametro_Barras_Inf_Y, tipoDado.Diametro_Barras_Inf_X)
         Dim db_mm = DiametroBarraEnMm(diametro)
 
         r.Ld_Req_m = LdRequerida(tipoDado.Fy, tipoDado.Fc, db_mm)
@@ -324,7 +330,16 @@ Public Module DadoChequeosService
     ' ─── 4) Cuantía mínima (NSR-10 C.10.5.4 / C.7.12) ──────────────────────
 
     Public Class ResultadoCuantiaMin
-        ''' <summary>C/D = As_provisto / As_min por cara. 0 = no aplica (sin refuerzo en esa cara).</summary>
+        ''' <summary>As_min por dirección [cm²] = ρ·b·h (total entre ambas caras).</summary>
+        Public Property AsMinX_cm2 As Double
+        Public Property AsMinY_cm2 As Double
+        ''' <summary>As provisto sumado inferior + superior en cada dirección [cm²].</summary>
+        Public Property AsProvX_cm2 As Double
+        Public Property AsProvY_cm2 As Double
+        ''' <summary>C/D = As_prov_total / As_min por dirección. 0 = sin refuerzo en esa dirección.</summary>
+        Public Property CD_X As Double
+        Public Property CD_Y As Double
+        ''' <summary>C/D de cada cara individual (informativo — ya no manda).</summary>
         Public Property CD_Inf_X As Double
         Public Property CD_Inf_Y As Double
         Public Property CD_Sup_X As Double
@@ -333,10 +348,23 @@ Public Module DadoChequeosService
     End Class
 
     ''' <summary>
-    ''' As_min [cm²] = ρ·b·h, donde b y h están en metros. Convierte a cm².
-    ''' Para dirección X (barras paralelas a X) → b = ancho del dado en Y.
-    ''' Para dirección Y (barras paralelas a Y) → b = ancho del dado en X.
-    ''' h = Espesor del dado.
+    ''' Cuantía mínima por retracción y temperatura, NSR-10 C.10.5.4 / C.7.12
+    ''' (= ACI 318 24.4.3). Para elementos con h > 0.25 m el refuerzo total
+    ''' 0.0018·b·h se distribuye entre las DOS caras (superior + inferior).
+    ''' Por eso el chequeo compara As_prov_total_dir = As_inf_dir + As_sup_dir
+    ''' contra 0.0018·b·h, por dirección. Antes del 2026-12-15 se exigía
+    ''' 0.0018·b·h en cada cara individualmente, lo que era 2x más exigente
+    ''' que la norma y hacía fallar dados masivos con refuerzo bien distribuido.
+    '''
+    ''' Convención de barras del TipoDado (desde 2026-12-15): "NumBarras_Inf_X"
+    ''' = barras REPARTIDAS A LO LARGO del lado X (perpendiculares al eje X,
+    ''' paralelas al eje Y). Antes de esa fecha se interpretaba al revés;
+    ''' cuando apareció el apoyo T4 con dado 11.44×5.9 la cuantía "en X" salía
+    ''' 2.57 contra 0.5 en Y, pero el ingeniero ingresa los números pensando
+    ''' "77 barras a lo largo de los 11.44 m" — eso es "en X" en los planos.
+    '''
+    ''' Para dirección X (barras repartidas en X) → b = ancho en X (bX).
+    ''' Para dirección Y → b = ancho en Y (bY). h = Espesor del dado.
     ''' </summary>
     Public Function EvaluarCuantiaMinima(tipoDado As TipoDado) As ResultadoCuantiaMin
         Dim r As New ResultadoCuantiaMin()
@@ -350,9 +378,9 @@ Public Module DadoChequeosService
         Dim h = tipoDado.Espesor
         If bX <= 0 OrElse bY <= 0 OrElse h <= 0 Then Return r
 
-        ' As_min por dirección en cm². bX, bY en m, h en m. Pasar a cm² × 10000.
-        Dim AsMinX_cm2 = CUANTIA_MIN_FLEXION * bY * h * 10000.0  ' barras en X → ancho perp. = bY
-        Dim AsMinY_cm2 = CUANTIA_MIN_FLEXION * bX * h * 10000.0  ' barras en Y → ancho perp. = bX
+        ' As_min por dirección [cm²]: ρ·b·h, b y h en m → ×10 000 a cm².
+        r.AsMinX_cm2 = CUANTIA_MIN_FLEXION * bX * h * 10000.0  ' barras EN X → b = bX
+        r.AsMinY_cm2 = CUANTIA_MIN_FLEXION * bY * h * 10000.0  ' barras EN Y → b = bY
 
         Dim AsInfX_cm2 = tipoDado.NumBarras_Inf_X *
                         Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Inf_X) / 100.0
@@ -363,18 +391,347 @@ Public Module DadoChequeosService
         Dim AsSupY_cm2 = tipoDado.NumBarras_Sup_Y *
                         Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Sup_Y) / 100.0
 
-        If AsInfX_cm2 > 0 Then r.CD_Inf_X = Math.Round(AsInfX_cm2 / AsMinX_cm2, 2)
-        If AsInfY_cm2 > 0 Then r.CD_Inf_Y = Math.Round(AsInfY_cm2 / AsMinY_cm2, 2)
-        If AsSupX_cm2 > 0 Then r.CD_Sup_X = Math.Round(AsSupX_cm2 / AsMinX_cm2, 2)
-        If AsSupY_cm2 > 0 Then r.CD_Sup_Y = Math.Round(AsSupY_cm2 / AsMinY_cm2, 2)
+        r.AsProvX_cm2 = AsInfX_cm2 + AsSupX_cm2
+        r.AsProvY_cm2 = AsInfY_cm2 + AsSupY_cm2
 
-        ' Mínimo entre las caras que aplican (sentinela 0 excluida).
-        Dim ls = {r.CD_Inf_X, r.CD_Inf_Y, r.CD_Sup_X, r.CD_Sup_Y}.Where(Function(v) v > 0).ToList()
+        ' C/D por dirección: As TOTAL (ambas caras) / As_min.
+        If r.AsProvX_cm2 > 0 Then r.CD_X = Math.Round(r.AsProvX_cm2 / r.AsMinX_cm2, 2)
+        If r.AsProvY_cm2 > 0 Then r.CD_Y = Math.Round(r.AsProvY_cm2 / r.AsMinY_cm2, 2)
+
+        ' Informativo: C/D por cara individual (ya no entra al mínimo).
+        If AsInfX_cm2 > 0 Then r.CD_Inf_X = Math.Round(AsInfX_cm2 / r.AsMinX_cm2, 2)
+        If AsInfY_cm2 > 0 Then r.CD_Inf_Y = Math.Round(AsInfY_cm2 / r.AsMinY_cm2, 2)
+        If AsSupX_cm2 > 0 Then r.CD_Sup_X = Math.Round(AsSupX_cm2 / r.AsMinX_cm2, 2)
+        If AsSupY_cm2 > 0 Then r.CD_Sup_Y = Math.Round(AsSupY_cm2 / r.AsMinY_cm2, 2)
+
+        ' Mínimo entre las direcciones que aplican (sentinela 0 excluida).
+        Dim ls = {r.CD_X, r.CD_Y}.Where(Function(v) v > 0).ToList()
         r.CD_Minimo = If(ls.Count > 0, ls.Min(), 0)
         Return r
     End Function
 
-    ' ─── 5) Orquestación: evalúa todos los chequeos adicionales y persiste ───
+    ' ─── 5) Flexión y cortante del dado como viga (dado de un apoyo) ───
+    '
+    ' El dado combinado ya se chequea como viga entre columnas en
+    ' DadoCombinadoService.EvaluarVigaCombinada. Faltaba el dual del dado de un
+    ' solo apoyo: seccionar en X y en Y usando la columna como sección crítica
+    ' de flexión (cara de la columna) y a d de la cara para cortante (NSR-10
+    ' C.15.4 / C.15.5). Antes solo quedaba cubierto por STM.
+    '
+    ' Convenciones del eje:
+    '   · direccion="X" ⇒ se secciona a lo largo de X (planos perpendiculares a X).
+    '     La "viga" va en X; el ancho b es el extensión del dado en Y.
+    '   · Reacción de pilote > 0 (compresión) tracciona el acero INFERIOR.
+    '   · Con reacciones negativas (tracción en los pilotes exteriores) aparece
+    '     Mu_neg (tracciona el acero superior).
+
+    ''' <summary>Resultado por dirección (X o Y) de flexión + cortante por sección.</summary>
+    Public Class ResultadoFlexionCortanteSeccion
+        Public Property Direccion As String = ""   ' "X" o "Y"
+        Public Property Ancho_b As Double          ' extensión del dado perpendicular [m]
+        Public Property D_Efectivo As Double
+        ''' <summary>Peor Mu positivo en la cara de la columna [kN·m] (tracción abajo).</summary>
+        Public Property Mu_Pos As Double
+        Public Property Combo_Mu_Pos As String = ""
+        ''' <summary>Peor Mu negativo en la cara de la columna [kN·m] (tracción arriba).</summary>
+        Public Property Mu_Neg As Double
+        Public Property Combo_Mu_Neg As String = ""
+        ''' <summary>Peor Vu a d de la cara de la columna [kN].</summary>
+        Public Property Vu As Double
+        Public Property Combo_Vu As String = ""
+        Public Property PhiVc_kN As Double
+        Public Property As_Req_Inf_cm2 As Double
+        Public Property As_Prov_Inf_cm2 As Double
+        Public Property As_Req_Sup_cm2 As Double
+        Public Property As_Prov_Sup_cm2 As Double
+        Public Property CD_Flexion As Double       ' mín. entre CDs de cara aplicable
+        Public Property CD_Cortante As Double
+    End Class
+
+    Private Const PHI_FLEXION_DADO As Double = 0.9
+    Private Const PHI_CORTANTE_DADO As Double = 0.75
+
+    ''' <summary>
+    ''' As requerido [cm²] por el método clásico As = Mu / (φ·fy·0.9d).
+    ''' Mu en kN·m, fy en MPa, d en m. j = 0.9 es la aproximación de siempre.
+    ''' </summary>
+    Public Function AsRequeridaFlexion(mu_kNm As Double, fy_MPa As Double, d_m As Double) As Double
+        If mu_kNm <= 0 OrElse fy_MPa <= 0 OrElse d_m <= 0 Then Return 0
+        Return mu_kNm * 1000000.0 / (PHI_FLEXION_DADO * fy_MPa * 0.9 * d_m * 1000.0) / 100.0
+    End Function
+
+    ''' <summary>
+    ''' Flexión y cortante del dado de un APOYO como viga en la dirección indicada
+    ''' ("X" o "Y"). Sección crítica de flexión en la cara de la columna; cortante
+    ''' a d de la cara. Se chequean las dos caras (±s) y se toma la peor.
+    '''
+    ''' Para el dado combinado hay una ruta específica (DadoCombinadoService
+    ''' EvaluarVigaCombinada) que usa el eje entre columnas; aquí devolvemos
+    ''' resultado vacío para que no se confundan.
+    ''' </summary>
+    Public Function EvaluarFlexionCortante(dado As Dado, td As TipoDado,
+                                           r As PiloteService.ResultadoDado,
+                                           contenedor As cPilotes,
+                                           direccion As String) As ResultadoFlexionCortanteSeccion
+        Dim res As New ResultadoFlexionCortanteSeccion With {.Direccion = direccion}
+        If dado Is Nothing OrElse td Is Nothing OrElse r Is Nothing Then Return res
+        If dado.EsCombinado() Then Return res
+        If td.Pilotes Is Nothing OrElse td.Pilotes.Count = 0 Then Return res
+        If td.Poligono Is Nothing OrElse td.Poligono.Count < 3 Then Return res
+        If r.PorCombinacion Is Nothing OrElse r.PorCombinacion.Count = 0 Then Return res
+
+        Dim esX = (direccion = "X")
+        Dim sPil = r.PorPilote.Select(Function(p) If(esX, p.X_Local, p.Y_Local)).ToArray()
+
+        ' Columna (punto de inserción del apoyo, según modo del dado).
+        Dim ins = DadoCombinadoService.PuntoInsercion(dado, td)
+        Dim xc = If(esX, ins.X, ins.Y)
+        Dim lado = If(esX, td.LadoColumna_X, td.LadoColumna_Y)
+        Dim halfCol = 0.5 * lado
+        Dim s_cara_pos = xc + halfCol
+        Dim s_cara_neg = xc - halfCol
+
+        ' Extensión del polígono en la dirección del eje (para el peso por m) y
+        ' en la dirección perpendicular (ancho b).
+        Dim s_min = td.Poligono.Min(Function(v) If(esX, v.X, v.Y))
+        Dim s_max = td.Poligono.Max(Function(v) If(esX, v.X, v.Y))
+        Dim t_min = td.Poligono.Min(Function(v) If(esX, v.Y, v.X))
+        Dim t_max = td.Poligono.Max(Function(v) If(esX, v.Y, v.X))
+        res.Ancho_b = Math.Max(0, t_max - t_min)
+        Dim d = Math.Max(0.01, td.Espesor - td.Recub_Inf)
+        res.D_Efectivo = d
+
+        ' Peso estabilizante, repartido como carga uniforme sobre el largo del dado.
+        Dim peso = PiloteService.PesoEstabilizante(td, contenedor)
+        Dim w = If(s_max > s_min, peso / (s_max - s_min), 0.0)
+
+        Dim s_cort_pos = s_cara_pos + d
+        Dim s_cort_neg = s_cara_neg - d
+
+        Dim mPosMax = 0.0, mNegMax = 0.0, vMax = 0.0
+        For Each rc In r.PorCombinacion
+            If rc.Fuerzas Is Nothing OrElse rc.Fuerzas.Length <> sPil.Length Then Continue For
+
+            ' Cara +s: equilibrio del cuerpo libre al lado +s de la sección.
+            Dim m_pos = 0.0
+            For i = 0 To sPil.Length - 1
+                If sPil(i) > s_cara_pos Then m_pos += rc.Fuerzas(i) * (sPil(i) - s_cara_pos)
+            Next
+            Dim ell_r = Math.Max(0, s_max - s_cara_pos)
+            m_pos -= w * ell_r * (ell_r * 0.5)
+
+            ' Cara -s: espejo.
+            Dim m_neg = 0.0
+            For i = 0 To sPil.Length - 1
+                If sPil(i) < s_cara_neg Then m_neg += rc.Fuerzas(i) * (s_cara_neg - sPil(i))
+            Next
+            Dim ell_l = Math.Max(0, s_cara_neg - s_min)
+            m_neg -= w * ell_l * (ell_l * 0.5)
+
+            ' m_pos positivo ⇒ tracción abajo en la cara +s; negativo ⇒ tracción arriba.
+            ' El peor Mu+ es el más positivo entre ambas caras; el peor Mu− el más negativo.
+            Dim mMayor = Math.Max(m_pos, m_neg)
+            Dim mMenor = Math.Min(m_pos, m_neg)
+            If mMayor > mPosMax Then
+                mPosMax = mMayor
+                res.Combo_Mu_Pos = rc.LoadCase
+            End If
+            If -mMenor > mNegMax Then
+                mNegMax = -mMenor
+                res.Combo_Mu_Neg = rc.LoadCase
+            End If
+
+            ' Cortante a d de cada cara: solo pilotes con centro MÁS ALLÁ de la
+            ' sección crítica contribuyen (convención simple, del lado seguro).
+            Dim v_pos = 0.0
+            For i = 0 To sPil.Length - 1
+                If sPil(i) > s_cort_pos Then v_pos += rc.Fuerzas(i)
+            Next
+            v_pos -= w * Math.Max(0, s_max - s_cort_pos)
+            Dim v_neg = 0.0
+            For i = 0 To sPil.Length - 1
+                If sPil(i) < s_cort_neg Then v_neg += rc.Fuerzas(i)
+            Next
+            v_neg -= w * Math.Max(0, s_cort_neg - s_min)
+
+            Dim vComboMax = Math.Max(Math.Abs(v_pos), Math.Abs(v_neg))
+            If vComboMax > vMax Then
+                vMax = vComboMax
+                res.Combo_Vu = rc.LoadCase
+            End If
+        Next
+
+        res.Mu_Pos = mPosMax
+        res.Mu_Neg = mNegMax
+        res.Vu = vMax
+
+        ' As provisto en la dirección (barras paralelas al eje de la viga).
+        ' Convención ARCO (2026-12-15): "NumBarras_Inf_X" = barras repartidas
+        ' a lo largo del lado X → son perpendiculares al eje X → PARALELAS AL
+        ' EJE Y. Por eso cuando la viga va en X (esX=True), su acero paralelo
+        ' es "NumBarras_Inf_Y" (barras repartidas a lo largo de Y).
+        Dim nInf = If(esX, td.NumBarras_Inf_Y, td.NumBarras_Inf_X)
+        Dim dInf = If(esX, td.Diametro_Barras_Inf_Y, td.Diametro_Barras_Inf_X)
+        Dim nSup = If(esX, td.NumBarras_Sup_Y, td.NumBarras_Sup_X)
+        Dim dSup = If(esX, td.Diametro_Barras_Sup_Y, td.Diametro_Barras_Sup_X)
+        res.As_Prov_Inf_cm2 = If(nInf > 0, nInf * Funciones_00_Varias.AreaRefuerzo(dInf) / 100.0, 0)
+        res.As_Prov_Sup_cm2 = If(nSup > 0, nSup * Funciones_00_Varias.AreaRefuerzo(dSup) / 100.0, 0)
+        res.As_Req_Inf_cm2 = AsRequeridaFlexion(res.Mu_Pos, td.Fy, d)
+        res.As_Req_Sup_cm2 = AsRequeridaFlexion(res.Mu_Neg, td.Fy, d)
+
+        Dim cds As New List(Of Double)
+        If res.As_Req_Inf_cm2 > 0.01 Then
+            cds.Add(If(res.As_Prov_Inf_cm2 > 0, Math.Round(res.As_Prov_Inf_cm2 / res.As_Req_Inf_cm2, 2), 0.01))
+        End If
+        If res.As_Req_Sup_cm2 > 0.01 Then
+            cds.Add(If(res.As_Prov_Sup_cm2 > 0, Math.Round(res.As_Prov_Sup_cm2 / res.As_Req_Sup_cm2, 2), 0.01))
+        End If
+        res.CD_Flexion = If(cds.Count > 0, cds.Min(), 0)
+
+        ' Cortante 1 dir, solo concreto: φVc = φ·0.17·√f'c·b·d [kN]
+        If td.Fc > 0 AndAlso res.Ancho_b > 0 Then
+            res.PhiVc_kN = PHI_CORTANTE_DADO * 0.17 * Math.Sqrt(td.Fc) * res.Ancho_b * d * 1000.0
+        End If
+        If res.Vu > 0.01 AndAlso res.PhiVc_kN > 0 Then
+            res.CD_Cortante = Math.Round(res.PhiVc_kN / res.Vu, 2)
+        End If
+        Return res
+    End Function
+
+    ' ─── 6) Punzonamiento por pilote individual (NSR-10 C.15.5.4) ───
+    '
+    ' El perímetro crítico se idealiza como un cuadrado centrado en el pilote,
+    ' a d/2 del borde del pilote: lado = D + d, b0 = 4(D + d). Para pilote
+    ' circular con D ≪ lado del dado es prácticamente igual al perímetro
+    ' circular 2π(D + d)/2 ≈ 3.14·(D + d) y el cuadrado 4·(D + d) queda del
+    ' lado conservador.
+    '
+    ' Si el perímetro del pilote se solapa con la cara de la columna, la
+    ' reacción se transmite al nodo sin atravesar la sección crítica (lo cubre
+    ' el STM). En ese caso devolvemos CD = 0 (sentinela "no aplica") con una
+    ' advertencia descriptiva.
+
+    ''' <summary>Resultado de punzonamiento para un pilote individual.</summary>
+    Public Class ResultadoPunzonamientoPilote
+        Public Property Numero As Integer
+        Public Property X_Local As Double
+        Public Property Y_Local As Double
+        Public Property Pu_Max_kN As Double
+        Public Property Combo_Max As String = ""
+        Public Property Diametro_m As Double
+        Public Property b0_m As Double
+        Public Property d_m As Double
+        Public Property Vc_kN As Double
+        Public Property PhiVc_kN As Double
+        ''' <summary>φVc / Pu_max. 0 = no aplica (sin compresión o solape con columna).</summary>
+        Public Property CD As Double
+        Public Property Advertencia As String = ""
+    End Class
+
+    ''' <summary>Resultado agregado del punzonamiento por pilotes del dado.</summary>
+    Public Class ResultadoPunzonamientoPilotes
+        Public Property PorPilote As New List(Of ResultadoPunzonamientoPilote)
+        Public Property CD_Minimo As Double
+        ''' <summary>Número 1-based del pilote crítico; 0 si no aplica a ninguno.</summary>
+        Public Property Pilote_Critico As Integer
+        Public Property Advertencias As New List(Of String)
+    End Class
+
+    ''' <summary>
+    ''' Punzonamiento por pilote: cada pilote con Pu_max > 0 puede perforar el
+    ''' dado hacia arriba (dual al punzonamiento por columna hacia abajo).
+    ''' Aplica a dados de un apoyo y a cada apoyo del combinado.
+    ''' </summary>
+    Public Function EvaluarPunzonamientoPorPilote(dado As Dado, td As TipoDado,
+                                                  r As PiloteService.ResultadoDado,
+                                                  contenedor As cPilotes) As ResultadoPunzonamientoPilotes
+        Dim res As New ResultadoPunzonamientoPilotes()
+        If dado Is Nothing OrElse td Is Nothing OrElse r Is Nothing Then Return res
+        If td.Pilotes Is Nothing OrElse td.Pilotes.Count = 0 Then Return res
+        If td.Fc <= 0 Then
+            res.Advertencias.Add("fc del dado inválido.")
+            Return res
+        End If
+
+        Dim d = Math.Max(0.01, td.Espesor - td.Recub_Inf)
+        Dim raizFc = Math.Sqrt(td.Fc)
+        Dim puntos = DadoCombinadoService.PuntosDeCarga(dado, td)
+
+        Dim cdMin = Double.MaxValue
+        Dim critico As Integer = 0
+        For i = 0 To r.PorPilote.Count - 1
+            Dim rp = r.PorPilote(i)
+            Dim tp = contenedor?.BuscarTipoPilote(rp.NombreTipoPilote)
+            Dim D_m = If(tp IsNot Nothing AndAlso tp.Diametro > 0, tp.Diametro, 0.6)
+
+            Dim rr As New ResultadoPunzonamientoPilote With {
+                .Numero = rp.Numero,
+                .X_Local = rp.X_Local, .Y_Local = rp.Y_Local,
+                .Pu_Max_kN = rp.Pu_Max, .Combo_Max = rp.Combo_Max,
+                .Diametro_m = D_m, .d_m = d}
+
+            If rp.Pu_Max <= 0 Then
+                rr.Advertencia = "Sin compresión en este pilote."
+                res.PorPilote.Add(rr)
+                Continue For
+            End If
+
+            ' Perímetro crítico cuadrado alrededor del pilote (lado = D + d).
+            Dim lado = D_m + d
+            rr.b0_m = 4.0 * lado
+
+            ' Si el perímetro del pilote solapa con la cara de alguna columna
+            ' que recibe, no aplica — lo cubre el STM / la conexión directa.
+            Dim solape = False
+            For Each pc In puntos
+                Dim halfX = 0.5 * pc.LadoX + d * 0.5
+                Dim halfY = 0.5 * pc.LadoY + d * 0.5
+                ' Ejes de la columna.
+                Dim rad = pc.AnguloRel * Math.PI / 180.0
+                Dim cs = Math.Cos(rad), sn = Math.Sin(rad)
+                Dim dx = rp.X_Local - pc.X, dy = rp.Y_Local - pc.Y
+                Dim u = dx * cs + dy * sn
+                Dim v = -dx * sn + dy * cs
+                ' Distancias del centro del pilote al "muro" del perímetro crítico
+                ' de la columna (expandido en d/2). El perímetro cuadrado del
+                ' pilote solapa si el centro del pilote está a menos de lado/2
+                ' del borde del perímetro crítico de la columna.
+                If Math.Abs(u) < halfX + lado * 0.5 AndAlso
+                   Math.Abs(v) < halfY + lado * 0.5 Then
+                    solape = True
+                    Exit For
+                End If
+            Next
+
+            If solape Then
+                rr.Advertencia = "El perímetro crítico del pilote solapa con la columna (cubierto por STM)."
+                res.PorPilote.Add(rr)
+                Continue For
+            End If
+
+            ' Vc (NSR-10 C.11.11.2), para β = 1 (pilote circular). αs = 40 (interior).
+            Const alfaS As Double = 40.0
+            Const beta As Double = 1.0
+            Dim vc1 = 0.17 * (1 + 2 / beta) * raizFc * rr.b0_m * d * 1000.0
+            Dim vc2 = 0.083 * (alfaS * d / rr.b0_m + 2) * raizFc * rr.b0_m * d * 1000.0
+            Dim vc3 = 0.33 * raizFc * rr.b0_m * d * 1000.0
+            rr.Vc_kN = {vc1, vc2, vc3}.Min()
+            rr.PhiVc_kN = 0.75 * rr.Vc_kN
+            rr.CD = Math.Round(rr.PhiVc_kN / rp.Pu_Max, 2)
+
+            If rr.CD > 0 AndAlso rr.CD < cdMin Then
+                cdMin = rr.CD
+                critico = rp.Numero
+            End If
+            res.PorPilote.Add(rr)
+        Next
+
+        res.CD_Minimo = If(cdMin < Double.MaxValue, cdMin, 0)
+        res.Pilote_Critico = critico
+        Return res
+    End Function
+
+    ' ─── 7) Orquestación: evalúa todos los chequeos adicionales y persiste ───
 
     ''' <summary>
     ''' Corre los chequeos adicionales (rigidez, momento residual, punzonamiento,
@@ -393,6 +750,12 @@ Public Module DadoChequeosService
             d.CD_Cuantia_Minima = 0
             d.CD_Flexion_Combinado = 0
             d.CD_Cortante_Combinado = 0
+            d.CD_Flexion_X = 0
+            d.CD_Flexion_Y = 0
+            d.CD_Cortante_X = 0
+            d.CD_Cortante_Y = 0
+            d.CD_Punz_Pilote = 0
+            d.Pilote_Critico_Punz = 0
             d.Lambda_Rigidez = 0
             d.EsRigido = True
             d.Beta_M = 0
@@ -422,11 +785,26 @@ Public Module DadoChequeosService
             d.CD_Punzonamiento = DadoCombinadoService.CDPunzonamiento(d, td, rGeot)
 
             ' Dado combinado: flexión y cortante como viga entre columnas.
+            ' Dado de un apoyo: flexión y cortante por sección en X e Y.
             If d.EsCombinado() Then
                 Dim rViga = DadoCombinadoService.EvaluarVigaCombinada(d, td, rGeot, contenedor)
                 d.CD_Flexion_Combinado = rViga.CD_Flexion
                 d.CD_Cortante_Combinado = rViga.CD_Cortante
+            Else
+                Dim rFcX = EvaluarFlexionCortante(d, td, rGeot, contenedor, "X")
+                Dim rFcY = EvaluarFlexionCortante(d, td, rGeot, contenedor, "Y")
+                d.CD_Flexion_X = rFcX.CD_Flexion
+                d.CD_Flexion_Y = rFcY.CD_Flexion
+                d.CD_Cortante_X = rFcX.CD_Cortante
+                d.CD_Cortante_Y = rFcY.CD_Cortante
             End If
+
+            ' Punzonamiento por pilote individual (aplica siempre si hay pilotes
+            ' en compresión; en combinado se evalúa igual, cada pilote vs la
+            ' columna que tenga más cerca).
+            Dim rPp = EvaluarPunzonamientoPorPilote(d, td, rGeot, contenedor)
+            d.CD_Punz_Pilote = rPp.CD_Minimo
+            d.Pilote_Critico_Punz = rPp.Pilote_Critico
 
             Dim rFlexo = EvaluarFlexoPilotes(d, td, rGeot, contenedor)
             d.M_Residual_X_Pilote = rFlexo.M_X_Pilote

@@ -32,8 +32,167 @@ Partial Public Class DadoDetalleWindow
         AddHandler Loaded, Sub(s, e)
                                DibujarDado()
                                DibujarSTM()
+                               DibujarDIPilote()
                                DibujarEscena3D()
                            End Sub
+    End Sub
+
+    Private Sub CanvasDIPilote_SizeChanged(sender As Object, e As SizeChangedEventArgs)
+        DibujarDIPilote()
+    End Sub
+
+    Private Sub CbPiloteDI_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        ' El VM ya invalidó DIPilote/DemandasDI; redibujamos.
+        DibujarDIPilote()
+    End Sub
+
+    ''' <summary>
+    ''' Dibuja el diagrama de interacción nominal φPn-φMn del pilote circular
+    ''' (polilínea cerrada de un lado del eje M, espejado al otro lado porque
+    ''' la sección circular es simétrica), con los puntos (Pu, |M|) por
+    ''' combinación encima. Diagnóstico visual del "¿trabaja por P o también
+    ''' flexiona?": dado rígido → puntos sobre el eje P; flexible → separados.
+    ''' </summary>
+    Private Sub DibujarDIPilote()
+        If CanvasDIPilote Is Nothing OrElse _vm Is Nothing Then Return
+        CanvasDIPilote.Children.Clear()
+
+        Dim di = _vm.DIPilote
+        Dim demandas = _vm.DemandasDI
+        Dim w = CanvasDIPilote.ActualWidth, h = CanvasDIPilote.ActualHeight
+        If w < 80 OrElse h < 80 Then Return
+
+        If di Is Nothing OrElse di.PhiMn.Count = 0 OrElse di.PhiPn.Count = 0 Then
+            Dim lbl As New TextBlock With {
+                .Text = "Diagrama no disponible (TipoPilote sin fc/fy/barras).",
+                .Foreground = BuscarBrush("BrushTextoSecundario"),
+                .FontSize = 13
+            }
+            lbl.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
+            Canvas.SetLeft(lbl, (w - lbl.DesiredSize.Width) * 0.5)
+            Canvas.SetTop(lbl, (h - lbl.DesiredSize.Height) * 0.5)
+            CanvasDIPilote.Children.Add(lbl)
+            Return
+        End If
+
+        ' Extents. El DI está en unidades (kN, kN·m). El M siempre positivo
+        ' (lo espejamos al dibujar), P puede ir de Pmin (−) a P0 (+).
+        Dim pMax As Double = di.PhiPn.DefaultIfEmpty(CSng(0)).Max()
+        Dim pMin As Double = Math.Min(0, di.PhiPn.DefaultIfEmpty(CSng(0)).Min())
+        Dim mMax As Double = di.PhiMn.DefaultIfEmpty(CSng(0)).Max()
+        If demandas IsNot Nothing Then
+            For Each d In demandas
+                If d.Pu_kN > pMax Then pMax = d.Pu_kN
+                If d.Pu_kN < pMin Then pMin = d.Pu_kN
+                If d.Mu_kNm > mMax Then mMax = d.Mu_kNm
+            Next
+        End If
+        If mMax <= 0 Then mMax = 1
+        Dim mMin = -mMax * 0.05
+        Dim mFull = mMax * 1.1
+        Dim pFull_hi = pMax * 1.1
+        Dim pFull_lo = pMin - Math.Abs(pMax) * 0.05
+
+        Dim margen As Double = 60
+        Dim escM = (w - 2 * margen) / (mFull - mMin)
+        Dim escP = (h - 2 * margen) / (pFull_hi - pFull_lo)
+        Dim mX = Function(m As Double) margen + (m - mMin) * escM
+        Dim mY = Function(p As Double) h - margen - (p - pFull_lo) * escP
+
+        Dim brushEje = BuscarBrush("BrushTextoSecundario")
+        Dim brushDI = New SolidColorBrush(Color.FromRgb(64, 108, 170))
+        Dim brushPuntoOK = New SolidColorBrush(Color.FromRgb(45, 155, 85))
+        Dim brushPuntoNo = New SolidColorBrush(Color.FromRgb(200, 60, 60))
+
+        ' Ejes
+        CanvasDIPilote.Children.Add(New Line With {
+            .X1 = mX(0), .Y1 = margen * 0.5, .X2 = mX(0), .Y2 = h - margen * 0.5,
+            .Stroke = brushEje, .StrokeThickness = 1
+        })
+        CanvasDIPilote.Children.Add(New Line With {
+            .X1 = margen * 0.5, .Y1 = mY(0), .X2 = w - margen * 0.5, .Y2 = mY(0),
+            .Stroke = brushEje, .StrokeThickness = 1
+        })
+
+        ' Polilínea φPn-φMn: lado M ≥ 0 y su espejo en M ≤ 0 (la sección
+        ' circular es simétrica por rotación → mismo diagrama en ambos sentidos
+        ' de M). Cerramos la polilínea como polígono para rellenar la envolvente.
+        Dim ptsPos As New PointCollection()
+        Dim ptsNeg As New PointCollection()
+        For i = 0 To di.PhiMn.Count - 1
+            ptsPos.Add(New Point(mX(di.PhiMn(i)), mY(di.PhiPn(i))))
+            ptsNeg.Add(New Point(mX(-di.PhiMn(i)), mY(di.PhiPn(i))))
+        Next
+        ' Polígono cerrado: sube por el lado + y baja por el espejo invertido.
+        Dim ptsEnvolvente As New PointCollection()
+        For Each p In ptsPos
+            ptsEnvolvente.Add(p)
+        Next
+        For i = ptsNeg.Count - 1 To 0 Step -1
+            ptsEnvolvente.Add(ptsNeg(i))
+        Next
+        CanvasDIPilote.Children.Add(New System.Windows.Shapes.Polygon With {
+            .Points = ptsEnvolvente,
+            .Stroke = brushDI,
+            .StrokeThickness = 2,
+            .StrokeLineJoin = PenLineJoin.Round,
+            .Fill = New SolidColorBrush(Color.FromArgb(28, 64, 108, 170))
+        })
+
+        ' Puntos de demanda. Verde si |M| ≤ φMn(Pu) interpolado; rojo en caso contrario.
+        If demandas IsNot Nothing Then
+            For Each d In demandas
+                ' Interpolación φMn(Pu)
+                Dim phiMnPu As Double = 0
+                Dim p = d.Pu_kN
+                If di.PhiPn.Count >= 2 Then
+                    For k = 0 To di.PhiPn.Count - 2
+                        Dim p1 = di.PhiPn(k), p2 = di.PhiPn(k + 1)
+                        If (p1 - p) * (p2 - p) <= 0 Then
+                            Dim dp = p2 - p1
+                            Dim t = If(Math.Abs(dp) < 1.0E-6, 0.0, (p - p1) / dp)
+                            phiMnPu = di.PhiMn(k) + t * (di.PhiMn(k + 1) - di.PhiMn(k))
+                            Exit For
+                        End If
+                    Next
+                End If
+                Dim dentro = (phiMnPu > 0 AndAlso d.Mu_kNm <= phiMnPu * 1.001)
+                Dim col = If(dentro, brushPuntoOK, brushPuntoNo)
+                Dim el As New Ellipse With {
+                    .Width = 9, .Height = 9,
+                    .Fill = col, .Stroke = Brushes.White, .StrokeThickness = 1.5,
+                    .ToolTip = $"{d.Combo} · Pu {d.Pu_kN:0.#} kN · |M| {d.Mu_kNm:0.0} kN·m"
+                }
+                Canvas.SetLeft(el, mX(d.Mu_kNm) - 4.5)
+                Canvas.SetTop(el, mY(d.Pu_kN) - 4.5)
+                CanvasDIPilote.Children.Add(el)
+            Next
+        End If
+
+        ' Etiquetas de ejes
+        Dim lblM As New TextBlock With {
+            .Text = "φMn [kN·m]", .Foreground = brushEje, .FontSize = 11
+        }
+        lblM.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
+        Canvas.SetLeft(lblM, w - lblM.DesiredSize.Width - margen * 0.5)
+        Canvas.SetTop(lblM, mY(0) + 4)
+        CanvasDIPilote.Children.Add(lblM)
+
+        Dim lblP As New TextBlock With {
+            .Text = "φPn [kN]", .Foreground = brushEje, .FontSize = 11
+        }
+        Canvas.SetLeft(lblP, mX(0) + 6)
+        Canvas.SetTop(lblP, margen * 0.3)
+        CanvasDIPilote.Children.Add(lblP)
+
+        ' Marca P0 y Pmin
+        Dim tickP0 As New TextBlock With {
+            .Text = $"φP0 = {di.PhiP0:0.#} kN",
+            .Foreground = brushDI, .FontSize = 10
+        }
+        Canvas.SetLeft(tickP0, mX(0) + 8)
+        Canvas.SetTop(tickP0, mY(di.PhiP0) - 14)
+        CanvasDIPilote.Children.Add(tickP0)
     End Sub
 
     ''' <summary>
@@ -232,6 +391,18 @@ Partial Public Class DadoDetalleWindow
         Canvas.SetTop(lblY, ay0 - largoEje - 16)
         CanvasDado.Children.Add(lblY)
 
+        ' Índice por número → resultado de punzonamiento (0 si no aplica).
+        ' Halo coloreado alrededor de los pilotes con punzonamiento independiente
+        ' (perímetro no solapa con la columna). El pilote crítico lleva doble halo.
+        Dim punzPorIndice As New Dictionary(Of Integer, DadoChequeosService.ResultadoPunzonamientoPilote)
+        If _vm.PunzPilotes IsNot Nothing Then
+            For Each pr In _vm.PunzPilotes.PorPilote
+                punzPorIndice(pr.Numero - 1) = pr
+            Next
+        End If
+        Dim idxCriticoPunz As Integer = If(_vm.PunzPilotes Is Nothing, 0,
+                                           _vm.PunzPilotes.Pilote_Critico) - 1
+
         ' Pilotes numerados, coloreados por peor C/D individual
         For i = 0 To td.Pilotes.Count - 1
             Dim pp = td.Pilotes(i)
@@ -245,6 +416,27 @@ Partial Public Class DadoDetalleWindow
             End If
 
             Dim px = mX(pp.X_Local), py = mY(pp.Y_Local)
+
+            ' Halo de punzonamiento: anillo externo si el chequeo aplica (CD > 0).
+            ' Color por nivel; el pilote crítico se dobla el grosor.
+            If punzPorIndice.ContainsKey(i) AndAlso punzPorIndice(i).CD > 0 Then
+                Dim prPunz = punzPorIndice(i)
+                Dim radioHaloPx = radioPx + Math.Max(6, radioPx * 0.5)
+                Dim grosorHalo = If(i = idxCriticoPunz, 5.0, 3.0)
+                Dim colorHalo = ColorPorCDPunz(prPunz.CD)
+                Dim halo As New Ellipse With {
+                    .Width = radioHaloPx * 2, .Height = radioHaloPx * 2,
+                    .Fill = Brushes.Transparent,
+                    .Stroke = colorHalo, .StrokeThickness = grosorHalo,
+                    .IsHitTestVisible = True,
+                    .ToolTip = $"Punzonamiento P{prPunz.Numero}: φVc = {prPunz.PhiVc_kN:0} kN · " &
+                               $"Pu = {prPunz.Pu_Max_kN:0} kN · C/D = {prPunz.CD:0.00}"
+                }
+                Canvas.SetLeft(halo, px - radioHaloPx)
+                Canvas.SetTop(halo, py - radioHaloPx)
+                CanvasDado.Children.Add(halo)
+            End If
+
             Dim el As New Ellipse With {
                 .Width = radioPx * 2, .Height = radioPx * 2,
                 .Fill = colorPilote,
@@ -297,6 +489,14 @@ Partial Public Class DadoDetalleWindow
            (rp.CD_Traccion > 0 AndAlso rp.CD_Traccion < 1.0) Then
             Return BuscarBrush("BrushAdvertencia")
         End If
+        Return BuscarBrush("BrushCumple")
+    End Function
+
+    ''' <summary>Color del halo de punzonamiento (semáforo mismo umbral C/D 0.9).</summary>
+    Private Function ColorPorCDPunz(cd As Double) As Brush
+        If cd <= 0 Then Return BuscarBrush("BrushNoAplica")
+        If cd < 0.9 Then Return BuscarBrush("BrushNoCumple")
+        If cd < 1.0 Then Return BuscarBrush("BrushAdvertencia")
         Return BuscarBrush("BrushCumple")
     End Function
 

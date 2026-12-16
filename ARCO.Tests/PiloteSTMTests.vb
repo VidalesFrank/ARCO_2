@@ -277,4 +277,35 @@ Public Class PiloteSTMTests
             "Dado simétrico persiste As_X = As_Y.")
     End Sub
 
+    <TestMethod>
+    Public Sub CaraInclinada_NodoCCT_SeCalcula()
+        ' Cara inclinada: F_puntal entero / (φ · fcu · Anz · sin θ).
+        ' Con θ ≈ 29.6°, F_puntal ≈ 2020 kN, Anz = π·0.6²/4 ≈ 0.2827 m²,
+        ' fcu = 0.85 · 0.80 · 21 = 14.28 MPa, Anz_inc = 0.2827 · sin(29.6°) ≈ 0.1397 m²
+        ' φFn_inc = 0.75 · 14.28 · 0.1397 · 1000 ≈ 1496 kN
+        ' CD_inc = 1496 / 2020 ≈ 0.74 (más crítico que la cara horizontal, que rondaba 1.5).
+        Dim c = ContenedorBase()
+        Dim r = Evaluar(c)
+        Dim nodoInfBase = r.Modelo.NodosInferiores.First()
+        Assert.IsTrue(nodoInfBase.CD_CaraInclinada > 0,
+            "La cara inclinada del nodo CCT debe calcularse.")
+        Assert.IsTrue(nodoInfBase.CD_CaraInclinada < nodoInfBase.CD,
+            "En este dado delgado, la cara inclinada es más crítica que la horizontal.")
+        Assert.IsTrue(nodoInfBase.CD_CaraInclinada > 0.5 AndAlso nodoInfBase.CD_CaraInclinada < 1.0,
+            $"CD cara inclinada fuera de rango: {nodoInfBase.CD_CaraInclinada}")
+    End Sub
+
+    <TestMethod>
+    Public Sub CaraInclinada_EntraAlCDNodoMinimo()
+        ' El CD_Nodo_Minimo agregado debe tomar la cara inclinada cuando ésta
+        ' gobierna sobre la cara horizontal.
+        Dim c = ContenedorBase()
+        Dim r = Evaluar(c)
+        Dim nodoInfBase = r.Modelo.NodosInferiores.First()
+        ' CD_Nodo_Minimo ≤ CD_CaraInclinada del nodo inferior crítico.
+        Assert.IsTrue(r.CD_Nodo_Minimo <= nodoInfBase.CD_CaraInclinada + 0.001,
+            $"El CD mínimo del nodo agregado ({r.CD_Nodo_Minimo}) debería ser ≤ el CD " &
+            $"cara inclinada ({nodoInfBase.CD_CaraInclinada}) si éste gobierna.")
+    End Sub
+
 End Class

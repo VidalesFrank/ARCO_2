@@ -286,10 +286,14 @@ Public Module STMService
         r.As_Y_cm2 = maxAsY
 
         ' As provisto en cada dirección (barras × área unitaria), pasado a cm².
-        r.As_X_Provisto_cm2 = tipoDado.NumBarras_Inf_X *
-                              Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Inf_X) / 100.0
-        r.As_Y_Provisto_cm2 = tipoDado.NumBarras_Inf_Y *
+        ' Convención ARCO (2026-12-15): "NumBarras_Inf_X" = barras repartidas
+        ' a lo largo del lado X = perpendiculares al eje X = PARALELAS AL EJE Y.
+        ' El tensor X del STM (fuerza paralela al eje X) se resiste con barras
+        ' paralelas al eje X → esas son las "NumBarras_Inf_Y" del TipoDado.
+        r.As_X_Provisto_cm2 = tipoDado.NumBarras_Inf_Y *
                               Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Inf_Y) / 100.0
+        r.As_Y_Provisto_cm2 = tipoDado.NumBarras_Inf_X *
+                              Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Inf_X) / 100.0
 
         ' C/D del tensor por dirección = As_provisto / As_requerido.
         ' Sentinelas (= 0, "no aplica"):
@@ -332,13 +336,38 @@ Public Module STMService
                 n.FCU = 0.85 * n.BetaN * fc
                 n.PhiFn = PHI * n.FCU * n.AreaNodal * 1000.0
                 n.CD = 0
+                n.FuerzaCaraInclinada = 0
+                n.AreaCaraInclinada = 0
+                n.PhiFnCaraInclinada = 0
+                n.CD_CaraInclinada = 0
                 Continue For
             End If
-            n.FuerzaCompresion = pOwner.Fuerza * Math.Sin(pOwner.Angulo * Math.PI / 180.0)
+            Dim senθ = Math.Sin(pOwner.Angulo * Math.PI / 180.0)
+            n.FuerzaCompresion = pOwner.Fuerza * senθ
             n.FCU = 0.85 * n.BetaN * fc
             n.PhiFn = PHI * n.FCU * n.AreaNodal * 1000.0
             n.CD = If(n.FuerzaCompresion > 0, Math.Round(n.PhiFn / n.FuerzaCompresion, 2), 0)
-            If n.CD > 0 AndAlso n.CD < cdNodoMin Then cdNodoMin = n.CD
+
+            ' Cara inclinada del nodo CCT: el puntal entero (no su proyección
+            ' vertical) presiona sobre un área = Anz · sin(θ) (proyección
+            ' perpendicular al puntal). Esta lectura suele gobernar en dados
+            ' delgados y puntales planos. En el nodo CCC también se podría
+            ' calcular pero aquí dejamos sentinel 0 porque la cara horizontal
+            ' (CD) ya es el chequeo canónico de esa zona.
+            n.FuerzaCaraInclinada = pOwner.Fuerza
+            n.AreaCaraInclinada = n.AreaNodal * senθ
+            n.PhiFnCaraInclinada = PHI * n.FCU * n.AreaCaraInclinada * 1000.0
+            n.CD_CaraInclinada = If(pOwner.Fuerza > 0 AndAlso n.PhiFnCaraInclinada > 0,
+                                     Math.Round(n.PhiFnCaraInclinada / pOwner.Fuerza, 2), 0)
+
+            ' El C/D del nodo que entra al mínimo agregado = el MENOR entre
+            ' cara horizontal y cara inclinada (la que gobierna físicamente).
+            Dim cdNodo = n.CD
+            If n.CD_CaraInclinada > 0 AndAlso
+               (cdNodo <= 0 OrElse n.CD_CaraInclinada < cdNodo) Then
+                cdNodo = n.CD_CaraInclinada
+            End If
+            If cdNodo > 0 AndAlso cdNodo < cdNodoMin Then cdNodoMin = cdNodo
         Next
         r.CD_Nodo_Minimo = If(cdNodoMin < Double.MaxValue, cdNodoMin, 0)
 

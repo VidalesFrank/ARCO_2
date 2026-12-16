@@ -840,4 +840,73 @@ Public Module PiloteService
         Return r
     End Function
 
+    ''' <summary>
+    ''' Diagrama de interacción nominal + mayorado del pilote circular. Envoltorio
+    ''' sobre Funciones_10_AnalisisSeccion.DI_Circular10 que arma las barras a
+    ''' partir del TipoPilote. Nothing si faltan datos (diam/fc/fy/barras).
+    ''' Se expone para que la UI del detalle muestre SIEMPRE el DI del pilote
+    ''' (diagnóstico "¿estoy trabajando por P solamente?"), incluso con dado
+    ''' rígido.
+    ''' </summary>
+    Public Function DiagramaInteraccionPilote(tp As TipoPilote) As Funciones_10_AnalisisSeccion.DatosDI10
+        If tp Is Nothing Then Return Nothing
+        If tp.Diametro <= 0 OrElse tp.Fc <= 0 OrElse tp.Fy <= 0 Then Return Nothing
+        If tp.NumBarras_Long < 2 Then Return Nothing
+        Dim barras = GenerarBarrasCirculares(tp)
+        If barras.Count = 0 Then Return Nothing
+        ' Pilote clásico con estribos cerrados; usar el flag del tipo si existiera.
+        Dim espiral As Boolean = False
+        Return Funciones_10_AnalisisSeccion.DI_Circular10(
+            CSng(tp.Diametro), barras,
+            CSng(tp.Fc), CSng(tp.Fy), 200000.0F,
+            0.0F, espiral)
+    End Function
+
+    ''' <summary>Un punto de demanda (P, M) de una combinación para un pilote dado.</summary>
+    Public Class DemandaPMPilote
+        Public Property Combo As String = ""
+        Public Property Pu_kN As Double        ' + compresión
+        Public Property Mu_kNm As Double       ' |M| resultante (biaxial)
+        Public Property DentroDelDI As Boolean ' calculable sólo cuando se tiene el DI
+    End Class
+
+    ''' <summary>
+    ''' Demandas (Pu, |M|) por combinación de un pilote INDIVIDUAL del dado.
+    ''' Pu viene del cabezal rígido para esa combinación; M es β_M · |M_apoyo| / n
+    ''' donde M_apoyo es el momento del apoyo en la misma combinación (biaxial,
+    ''' en ejes locales del dado). Si el dado es rígido β_M = 0 y todos los
+    ''' puntos salen con M = 0 (los pilotes trabajan por P solamente).
+    ''' </summary>
+    Public Function DemandasPilote(dado As Dado, td As TipoDado, r As ResultadoDado,
+                                   contenedor As cPilotes, indicePilote As Integer) As List(Of DemandaPMPilote)
+        Dim lista As New List(Of DemandaPMPilote)
+        If dado Is Nothing OrElse td Is Nothing OrElse r Is Nothing Then Return lista
+        If td.Pilotes Is Nothing OrElse indicePilote < 0 OrElse indicePilote >= td.Pilotes.Count Then Return lista
+
+        Dim n = td.Pilotes.Count
+        Dim betaM = dado.Beta_M     ' 0 si rígido
+        For Each rc In r.PorCombinacion
+            Dim p As Double = 0
+            If rc.Fuerzas IsNot Nothing AndAlso indicePilote < rc.Fuerzas.Length Then
+                p = rc.Fuerzas(indicePilote)
+            End If
+            Dim m As Double = 0
+            If betaM > 0 Then
+                ' Sumo los momentos del apoyo (y los agrupados) en esta combinación.
+                Dim mxT = 0.0, myT = 0.0
+                For Each pc In DadoCombinadoService.PuntosDeCarga(dado, td)
+                    Dim cb = pc.BuscarCombinacion(rc.LoadCase)
+                    If cb Is Nothing Then Continue For
+                    Dim mL = RotarMomentoAGlobalALocal(cb.MX, cb.MY, dado.AnguloPlanta)
+                    mxT += mL.Item1 : myT += mL.Item2
+                Next
+                Dim mXp = betaM * mxT / n
+                Dim mYp = betaM * myT / n
+                m = Math.Sqrt(mXp * mXp + mYp * mYp)
+            End If
+            lista.Add(New DemandaPMPilote With {.Combo = rc.LoadCase, .Pu_kN = p, .Mu_kNm = m})
+        Next
+        Return lista
+    End Function
+
 End Module

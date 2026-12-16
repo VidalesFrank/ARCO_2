@@ -176,6 +176,45 @@ Public Class DadoChequeosTests
         Assert.AreEqual(0.0, rCM.CD_Sup_Y, 1.0E-9, "Sin refuerzo superior → C/D=0 (no aplica).")
     End Sub
 
+    <TestMethod>
+    Public Sub CuantiaMinima_AmbasCaras_SumanContraElMismoAsMin()
+        ' NSR-10 C.10.5.4 / 7.12: el refuerzo total 0.0018·b·h se reparte
+        ' entre las dos caras. El C/D por dirección usa As_inf + As_sup
+        ' contra el mismo As_min. No se exige 0.0018·b·h por CADA cara.
+        Dim c = ContenedorBase()
+        Dim td = c.TiposDado(0)
+        ' Dado: 2.6×2.6, h = 0.8 → As_min por dir = 0.0018·2.6·0.8·1e4 = 37.44 cm².
+        ' 10 #5 inf en X + 10 #5 sup en X = 20·199/100 = 39.8 cm² (total).
+        ' CD_X = 39.8 / 37.44 ≈ 1.06 → cumple apenas.
+        td.NumBarras_Inf_X = 10 : td.Diametro_Barras_Inf_X = "#5"
+        td.NumBarras_Sup_X = 10 : td.Diametro_Barras_Sup_X = "#5"
+        td.NumBarras_Inf_Y = 10 : td.Diametro_Barras_Inf_Y = "#5"
+        td.NumBarras_Sup_Y = 10 : td.Diametro_Barras_Sup_Y = "#5"
+        Dim rCM = DadoChequeosService.EvaluarCuantiaMinima(td)
+        Assert.IsTrue(rCM.CD_X > 1.0 AndAlso rCM.CD_X < 1.1,
+            $"CD_X esperado ≈ 1.06 (sumando ambas caras), obtuvo {rCM.CD_X}")
+        Assert.IsTrue(rCM.AsProvX_cm2 > 39 AndAlso rCM.AsProvX_cm2 < 40.5,
+            $"As_prov_X (inf+sup) esperado ≈ 39.8 cm², obtuvo {rCM.AsProvX_cm2}")
+    End Sub
+
+    <TestMethod>
+    Public Sub CuantiaMinima_SoloCaraInferior_NoFallaPorFaltaDeSup()
+        ' Con el fix: si una dirección tiene TODO el acero en una sola cara y
+        ' la cantidad cubre el 0.0018·b·h total, cumple. Antes (chequeo por
+        ' cara) exigía repartir y marcaba la cara superior vacía como falla.
+        Dim c = ContenedorBase()
+        Dim td = c.TiposDado(0)
+        ' 25 #5 inf en X → 25·199/100 = 49.75 cm² > As_min 37.44 → cumple.
+        td.NumBarras_Inf_X = 25 : td.Diametro_Barras_Inf_X = "#5"
+        td.NumBarras_Sup_X = 0
+        td.NumBarras_Inf_Y = 25 : td.Diametro_Barras_Inf_Y = "#5"
+        td.NumBarras_Sup_Y = 0
+        Dim rCM = DadoChequeosService.EvaluarCuantiaMinima(td)
+        Assert.IsTrue(rCM.CD_X > 1.0,
+            $"Solo cara inferior debe bastar si cubre el total. CD_X = {rCM.CD_X}")
+        Assert.IsTrue(rCM.CD_Minimo > 1.0, $"CD mínimo debe cumplir, obtuvo {rCM.CD_Minimo}")
+    End Sub
+
     ' ─── Barras circulares + flexo-compresión ─────────────────────
 
     <TestMethod>

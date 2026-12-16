@@ -40,6 +40,55 @@ Public Class DadoVM
         End Get
     End Property
 
+    ''' <summary>C/D de flexión por sección en X (dado de un apoyo). 0 = no aplica.</summary>
+    Public ReadOnly Property CD_Flexion_X As Double
+        Get
+            Return Modelo.CD_Flexion_X
+        End Get
+    End Property
+
+    ''' <summary>C/D de flexión por sección en Y. 0 = no aplica.</summary>
+    Public ReadOnly Property CD_Flexion_Y As Double
+        Get
+            Return Modelo.CD_Flexion_Y
+        End Get
+    End Property
+
+    ''' <summary>C/D de cortante 1 dir en X (a d de la cara de columna). 0 = no aplica.</summary>
+    Public ReadOnly Property CD_Cortante_X As Double
+        Get
+            Return Modelo.CD_Cortante_X
+        End Get
+    End Property
+
+    ''' <summary>C/D de cortante 1 dir en Y. 0 = no aplica.</summary>
+    Public ReadOnly Property CD_Cortante_Y As Double
+        Get
+            Return Modelo.CD_Cortante_Y
+        End Get
+    End Property
+
+    ''' <summary>C/D mínimo de punzonamiento por pilote individual (C.15.5.4). 0 = no aplica.</summary>
+    Public ReadOnly Property CD_Punz_Pilote As Double
+        Get
+            Return Modelo.CD_Punz_Pilote
+        End Get
+    End Property
+
+    ''' <summary>Número del pilote crítico de punzonamiento ("P3", vacío si no aplica).</summary>
+    Public ReadOnly Property Pilote_Critico_Punz As String
+        Get
+            Return If(Modelo.Pilote_Critico_Punz > 0, $"P{Modelo.Pilote_Critico_Punz}", "")
+        End Get
+    End Property
+
+    ''' <summary>True si el dado tiene un solo apoyo: habilita las tarjetas por sección X/Y.</summary>
+    Public ReadOnly Property EsUniapoyo As Boolean
+        Get
+            Return Not Modelo.EsCombinado()
+        End Get
+    End Property
+
     Public ReadOnly Property SourceType As String
         Get
             Return If(String.IsNullOrEmpty(Modelo.SourceType), "—", Modelo.SourceType)
@@ -313,6 +362,12 @@ Public Class DadoVM
         OnPropertyChanged(NameOf(ComboGobCompresion))
         OnPropertyChanged(NameOf(CD_Flexion_Combinado))
         OnPropertyChanged(NameOf(CD_Cortante_Combinado))
+        OnPropertyChanged(NameOf(CD_Flexion_X))
+        OnPropertyChanged(NameOf(CD_Flexion_Y))
+        OnPropertyChanged(NameOf(CD_Cortante_X))
+        OnPropertyChanged(NameOf(CD_Cortante_Y))
+        OnPropertyChanged(NameOf(CD_Punz_Pilote))
+        OnPropertyChanged(NameOf(Pilote_Critico_Punz))
         OnPropertyChanged(NameOf(PeorCD))
         OnPropertyChanged(NameOf(ChequeoGobernante))
         OnPropertyChanged(NameOf(ChequeosNoCumplen))

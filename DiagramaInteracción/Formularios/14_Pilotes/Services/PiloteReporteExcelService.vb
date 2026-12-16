@@ -1,20 +1,21 @@
 Imports ClosedXML.Excel
 
 ''' <summary>
-''' Exportación del módulo de Pilotes a Excel. Seis hojas:
+''' Exportación del módulo de Pilotes a Excel. Siete hojas:
 '''
 '''   1. Resumen          · KPIs del proyecto + Top-20 críticos (orden por C/D mín).
 '''   2. Apoyos           · Un renglón por Dado: coord, origen, dado asignado,
-'''                         Pu max/min, 4 C/D (geot + estr) con semáforo, combo
-'''                         gobernante, veredicto consolidado.
+'''                         Pu max/min, C/D geot./estr./lateral/flexión/cortante/
+'''                         punz. pilote con semáforo, combo gobernante, veredicto.
 '''   3. STM              · Chequeo puntal-tensor NSR-10 C.23 por apoyo:
-'''                         C/D puntal, tensor X/Y, nodo + demandas y refuerzo
-'''                         provisto.
-'''   4. Catálogo Pilotes · Un renglón por TipoPilote: geometría, capacidades
+'''                         C/D puntal, tensor X/Y, nodo + demandas y refuerzo.
+'''   4. Punz. por pilote · C.15.5.4 — una fila por pilote: b0, d, φVc, C/D,
+'''                         veredicto; nota cuando el pilote está cubierto por STM.
+'''   5. Catálogo Pilotes · Un renglón por TipoPilote: geometría, capacidades
 '''                         admisibles, refuerzo, cuantía, φPn, φTn.
-'''   5. Catálogo Dados   · Un renglón por TipoDado: espesor, pilotes, dimensiones
+'''   6. Catálogo Dados   · Un renglón por TipoDado: espesor, pilotes, dimensiones
 '''                         del polígono, parámetros STM, refuerzo inferior.
-'''   6. Combinaciones    · Combos seleccionados de diseño vs. todas las del modelo.
+'''   7. Combinaciones    · Combos seleccionados de diseño vs. todas las del modelo.
 '''
 ''' Reutiliza ReporteHelpers compartido (EscribirEncabezados, EscribirFactor,
 ''' EscribirValor, EstilarFilaDatos, AjustarColumnas, AgregarBordesTabla) para que
@@ -55,6 +56,7 @@ Public Module PiloteReporteExcelService
                 ExportarResumen(wb, contenedor, proyecto)
                 ExportarApoyos(wb, contenedor)
                 ExportarSTM(wb, contenedor)
+                ExportarPunzPilotes(wb, contenedor)
                 ExportarCatalogoPilotes(wb, contenedor)
                 ExportarCatalogoDados(wb, contenedor)
                 ExportarCombinaciones(wb, contenedor)
@@ -199,6 +201,9 @@ Public Module PiloteReporteExcelService
                    "Veredicto", "Ángulo columna [°]",
                    "Posición del dado", "X centro dado [m]", "Y centro dado [m]",
                    "V por pilote [kN]", "C/D lateral geot.", "C/D cortante pilote",
+                   "C/D flexión X", "C/D flexión Y",
+                   "C/D cortante X", "C/D cortante Y",
+                   "C/D punz. pilote", "Pilote crítico punz.",
                    "C/D mínimo (todos)", "No cumplen"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
@@ -248,8 +253,14 @@ Public Module PiloteReporteExcelService
             ReporteHelpers.EscribirValor(ws.Cell(fila, 21), d.Vu_Pilote_Max, "0.0")
             ReporteHelpers.EscribirFactor(ws.Cell(fila, 22), d.CD_Lateral, ReporteHelpers.SinDato.CeroOMenor)
             ReporteHelpers.EscribirFactor(ws.Cell(fila, 23), d.CD_Cortante_Pilote, ReporteHelpers.SinDato.CeroOMenor)
-            ReporteHelpers.EscribirFactor(ws.Cell(fila, 24), PeorCD(d), ReporteHelpers.SinDato.CeroOMenor)
-            ws.Cell(fila, 25).Value = PiloteVeredictoService.TextoNoCumplen(d)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 24), d.CD_Flexion_X, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 25), d.CD_Flexion_Y, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 26), d.CD_Cortante_X, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 27), d.CD_Cortante_Y, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 28), d.CD_Punz_Pilote, ReporteHelpers.SinDato.CeroOMenor)
+            ws.Cell(fila, 29).Value = If(d.Pilote_Critico_Punz > 0, $"P{d.Pilote_Critico_Punz}", "—")
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 30), PeorCD(d), ReporteHelpers.SinDato.CeroOMenor)
+            ws.Cell(fila, 31).Value = PiloteVeredictoService.TextoNoCumplen(d)
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1
@@ -485,6 +496,70 @@ Public Module PiloteReporteExcelService
         If cds.Count = 0 Then Return False
         Return cds.All(Function(v) v >= umbral)
     End Function
+
+    ' ══════════════════════════════════════════════════════════════════════
+    ' Hoja — Punzonamiento por pilote (una fila por pilote de cada dado)
+    ' ══════════════════════════════════════════════════════════════════════
+    Private Sub ExportarPunzPilotes(wb As XLWorkbook, c As cPilotes)
+        Dim ws = wb.Worksheets.Add("Punz. por pilote")
+        Dim enc = {"Joint/Pier", "Tipo dado", "Pilote",
+                   "X local [m]", "Y local [m]", "Ø pilote [m]",
+                   "Pu max [kN]", "Combo", "b0 [m]", "d [m]",
+                   "φVc [kN]", "C/D", "Veredicto", "Nota"}
+        ReporteHelpers.EscribirEncabezados(ws, 1, enc)
+
+        If c.Dados.Count = 0 Then
+            ws.Cell(2, 1).Value = "Sin apoyos."
+            ws.Range(2, 1, 2, enc.Length).Merge()
+            ws.Cell(2, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
+            ws.Cell(2, 1).Style.Font.Italic = True
+            ReporteHelpers.AjustarColumnas(ws, enc.Length)
+            Return
+        End If
+
+        Dim fila = 2
+        For Each d In c.Dados.OrderBy(Function(x) x.JointLabel)
+            Dim td = c.BuscarTipoDado(d.NombreTipoDado)
+            If td Is Nothing OrElse td.Pilotes.Count = 0 Then Continue For
+            Dim tpDef = c.BuscarTipoPilote(td.Pilotes.First().NombreTipoPilote)
+            If tpDef Is Nothing Then Continue For
+            Dim rGeot = PiloteService.EvaluarDado(d, td, tpDef, c)
+            Dim rPunz = DadoChequeosService.EvaluarPunzonamientoPorPilote(d, td, rGeot, c)
+            For Each pr In rPunz.PorPilote
+                ws.Cell(fila, 1).Value = d.EtiquetaApoyos()
+                ws.Cell(fila, 2).Value = If(String.IsNullOrEmpty(d.NombreTipoDado), "—", d.NombreTipoDado)
+                ws.Cell(fila, 3).Value = $"P{pr.Numero}"
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 4), pr.X_Local, "0.000")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 5), pr.Y_Local, "0.000")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 6), pr.Diametro_m, "0.000")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 7), pr.Pu_Max_kN, "0")
+                ws.Cell(fila, 8).Value = If(String.IsNullOrEmpty(pr.Combo_Max), "—", pr.Combo_Max)
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 9), pr.b0_m, "0.00")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 10), pr.d_m, "0.000")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 11), pr.PhiVc_kN, "0")
+                ReporteHelpers.EscribirFactor(ws.Cell(fila, 12), pr.CD, ReporteHelpers.SinDato.CeroOMenor)
+                If pr.CD <= 0 Then
+                    ws.Cell(fila, 13).Value = "N/A"
+                    ws.Cell(fila, 13).Style.Font.Italic = True
+                Else
+                    ReporteHelpers.EscribirEstado(ws.Cell(fila, 13), pr.CD >= PiloteService.UMBRAL_CD)
+                End If
+                ws.Cell(fila, 14).Value = If(String.IsNullOrEmpty(pr.Advertencia), "", pr.Advertencia)
+                ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=3)
+                fila += 1
+            Next
+        Next
+
+        If fila = 2 Then
+            ws.Cell(2, 1).Value = "Sin pilotes evaluables."
+            ws.Range(2, 1, 2, enc.Length).Merge()
+            ws.Cell(2, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
+            ws.Cell(2, 1).Style.Font.Italic = True
+        Else
+            ReporteHelpers.AgregarBordesTabla(ws, 1, fila - 1, enc.Length)
+        End If
+        ReporteHelpers.AjustarColumnas(ws, enc.Length, anchoMinimo:=12)
+    End Sub
 
     ''' <summary>Ancho y largo del rectángulo que envuelve el polígono.</summary>
     Private Function BoundingBoxPoligono(poligono As List(Of Punto2D)) As Tuple(Of Double, Double)

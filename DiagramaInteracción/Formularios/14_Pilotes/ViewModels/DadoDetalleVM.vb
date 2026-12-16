@@ -18,6 +18,12 @@ Public Class DadoDetalleVM
     Public ReadOnly STM As STMService.ResultadoSTM
     ''' <summary>Dado combinado: flexión y cortante como viga entre columnas (Nothing si no aplica).</summary>
     Public ReadOnly Viga As DadoCombinadoService.ResultadoVigaCombinada
+    ''' <summary>Flexión + cortante por sección en X (dado de un apoyo).</summary>
+    Public ReadOnly FlexCortX As DadoChequeosService.ResultadoFlexionCortanteSeccion
+    ''' <summary>Flexión + cortante por sección en Y (dado de un apoyo).</summary>
+    Public ReadOnly FlexCortY As DadoChequeosService.ResultadoFlexionCortanteSeccion
+    ''' <summary>Punzonamiento por pilote individual (C.15.5.4).</summary>
+    Public ReadOnly PunzPilotes As DadoChequeosService.ResultadoPunzonamientoPilotes
 
     ''' <summary>Tabla con columnas dinámicas: Combo | P1 | P2 | ... | Pn | Pmax | Pmin.</summary>
     Public ReadOnly Property MatrizCombinaciones As DataTable
@@ -34,6 +40,7 @@ Public Class DadoDetalleVM
         If TipoDado IsNot Nothing AndAlso TipoDado.Pilotes.Count > 0 Then
             tpDefault = contenedor?.BuscarTipoPilote(TipoDado.Pilotes.First().NombreTipoPilote)
         End If
+        _tipoPiloteDefault = tpDefault
 
         If TipoDado Is Nothing OrElse tpDefault Is Nothing Then
             Resultado = New PiloteService.ResultadoDado()
@@ -44,7 +51,12 @@ Public Class DadoDetalleVM
             STM = STMService.Gobernante(STMService.EvaluarPorColumna(modelo, TipoDado, Resultado, contenedor))
             If modelo.EsCombinado() Then
                 Viga = DadoCombinadoService.EvaluarVigaCombinada(modelo, TipoDado, Resultado, contenedor)
+            Else
+                ' Dado de un apoyo: chequeos por sección en X e Y (dual al combinado).
+                FlexCortX = DadoChequeosService.EvaluarFlexionCortante(modelo, TipoDado, Resultado, contenedor, "X")
+                FlexCortY = DadoChequeosService.EvaluarFlexionCortante(modelo, TipoDado, Resultado, contenedor, "Y")
             End If
+            PunzPilotes = DadoChequeosService.EvaluarPunzonamientoPorPilote(modelo, TipoDado, Resultado, contenedor)
         End If
 
         _resumenPorPilote = Resultado.PorPilote
@@ -414,8 +426,247 @@ Public Class DadoDetalleVM
             If Modelo.CD_LD_Tensor_Y > 0 Then xs.Add($"ldY {Modelo.CD_LD_Tensor_Y:0.00}")
             If CD_Flexion_Combinado > 0 Then xs.Add($"Flex comb {CD_Flexion_Combinado:0.00}")
             If CD_Cortante_Combinado > 0 Then xs.Add($"V comb {CD_Cortante_Combinado:0.00}")
+            If Modelo.CD_Flexion_X > 0 Then xs.Add($"Flex X {Modelo.CD_Flexion_X:0.00}")
+            If Modelo.CD_Flexion_Y > 0 Then xs.Add($"Flex Y {Modelo.CD_Flexion_Y:0.00}")
+            If Modelo.CD_Punz_Pilote > 0 Then xs.Add($"Punz pil {Modelo.CD_Punz_Pilote:0.00}")
             Return String.Join(" · ", xs)
         End Get
     End Property
 
+    ' ── Flexión y cortante por sección (dado uniapoyo) ──────────────
+
+    ''' <summary>True si el dado es de un solo apoyo (los chequeos por sección X/Y aplican).</summary>
+    Public ReadOnly Property EsUniapoyo As Boolean
+        Get
+            Return Not Modelo.EsCombinado()
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Flexion_X As Double
+        Get
+            Return Modelo.CD_Flexion_X
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Flexion_Y As Double
+        Get
+            Return Modelo.CD_Flexion_Y
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Cortante_X As Double
+        Get
+            Return Modelo.CD_Cortante_X
+        End Get
+    End Property
+
+    Public ReadOnly Property CD_Cortante_Y As Double
+        Get
+            Return Modelo.CD_Cortante_Y
+        End Get
+    End Property
+
+    ''' <summary>
+    ''' Texto largo con el detalle de flexión y cortante por sección (dado
+    ''' uniapoyo). Dos líneas por dirección: Mu, As req/prov y Vu/φVc.
+    ''' </summary>
+    Public ReadOnly Property ResumenFlexCortSeccion As String
+        Get
+            If FlexCortX Is Nothing OrElse FlexCortY Is Nothing Then Return ""
+            Dim lineas As New List(Of String)
+            Dim pares = {Tuple.Create("X", FlexCortX), Tuple.Create("Y", FlexCortY)}
+            For Each pair In pares
+                Dim dir = pair.Item1, fc = pair.Item2
+                Dim tieneMu = fc.Mu_Pos > 0.01 OrElse fc.Mu_Neg > 0.01
+                Dim tieneVu = fc.Vu > 0.01
+                If Not (tieneMu OrElse tieneVu) Then Continue For
+                Dim l1 As String
+                If fc.Mu_Pos > 0.01 Then
+                    l1 = $"{dir}: Mu+ {fc.Mu_Pos:0.0} kN·m ({If(fc.Combo_Mu_Pos, "—")}) · " &
+                         $"As_inf req {fc.As_Req_Inf_cm2:0.0} / prov {fc.As_Prov_Inf_cm2:0.0} cm²"
+                Else
+                    l1 = $"{dir}: sin Mu+ (acero inferior no demandado)"
+                End If
+                If fc.Mu_Neg > 0.01 Then
+                    l1 &= $" · Mu− {fc.Mu_Neg:0.0} kN·m · As_sup req {fc.As_Req_Sup_cm2:0.0} / prov {fc.As_Prov_Sup_cm2:0.0} cm²"
+                End If
+                lineas.Add(l1)
+                If tieneVu Then
+                    lineas.Add($"{dir}: Vu {fc.Vu:0.0} kN ({If(fc.Combo_Vu, "—")}) · φVc {fc.PhiVc_kN:0.0} kN " &
+                               $"(b = {fc.Ancho_b:0.00} m, d = {fc.D_Efectivo:0.00} m)")
+                Else
+                    lineas.Add($"{dir}: cortante no aplica (pilotes dentro de la sección crítica — lo cubre STM)")
+                End If
+            Next
+            Return String.Join(Environment.NewLine, lineas)
+        End Get
+    End Property
+
+    ' ── Punzonamiento por pilote (C.15.5.4) ─────────────────────────
+
+    Public ReadOnly Property CD_Punz_Pilote As Double
+        Get
+            Return Modelo.CD_Punz_Pilote
+        End Get
+    End Property
+
+    ''' <summary>"P3" si hay pilote crítico, vacío si no aplica.</summary>
+    Public ReadOnly Property Pilote_Critico_Punz As String
+        Get
+            Return If(Modelo.Pilote_Critico_Punz > 0, $"P{Modelo.Pilote_Critico_Punz}", "")
+        End Get
+    End Property
+
+    ''' <summary>Tabla para la grilla de punzonamiento por pilote (una fila por pilote).</summary>
+    Public ReadOnly Property PunzFilas As List(Of DadoChequeosService.ResultadoPunzonamientoPilote)
+        Get
+            Return If(PunzPilotes IsNot Nothing, PunzPilotes.PorPilote, New List(Of DadoChequeosService.ResultadoPunzonamientoPilote))
+        End Get
+    End Property
+
+    ''' <summary>Resumen textual del chequeo de punzonamiento por pilote.</summary>
+    Public ReadOnly Property ResumenPunzPilote As String
+        Get
+            If PunzPilotes Is Nothing OrElse PunzPilotes.PorPilote.Count = 0 Then Return ""
+            Dim conChequeo = PunzPilotes.PorPilote.Where(Function(p) p.CD > 0).Count()
+            Dim sinChequeo = PunzPilotes.PorPilote.Count - conChequeo
+            If conChequeo = 0 Then
+                Return "Todos los pilotes quedan cubiertos por el STM (perímetro crítico solapa con la columna)."
+            End If
+            Dim txt = $"{conChequeo} pilote(s) con punzonamiento independiente"
+            If sinChequeo > 0 Then txt &= $" · {sinChequeo} cubierto(s) por STM"
+            If Not String.IsNullOrEmpty(Pilote_Critico_Punz) Then
+                txt &= $" · gobierna {Pilote_Critico_Punz} (C/D {CD_Punz_Pilote:0.00})"
+            End If
+            Return txt
+        End Get
+    End Property
+
+    ' ── Diagrama de interacción del pilote (siempre visible, diagnóstico) ──
+    ' Reutiliza Funciones_10_AnalisisSeccion.DI_Circular10 vía envoltorio en
+    ' PiloteService. Las demandas de cada combinación (Pu, |M| biaxial) se
+    ' evalúan contra el DI para ver a simple vista si el pilote trabaja por P
+    ' solo (dado rígido) o si recibe momento residual (dado flexible).
+
+    Private ReadOnly _tipoPiloteDefault As TipoPilote
+    Private _indicePiloteDI As Integer = -1
+    Private _diPilote As Funciones_10_AnalisisSeccion.DatosDI10
+    Private _demandasDI As List(Of PiloteService.DemandaPMPilote)
+
+    ''' <summary>TipoPilote del pilote mostrado en el DI.</summary>
+    Public ReadOnly Property TipoPiloteDI As TipoPilote
+        Get
+            Return If(TipoPiloteDelIndice(IndicePiloteDI), _tipoPiloteDefault)
+        End Get
+    End Property
+
+    Private Function TipoPiloteDelIndice(idx As Integer) As TipoPilote
+        If TipoDado Is Nothing OrElse Contenedor Is Nothing Then Return Nothing
+        If idx < 0 OrElse idx >= TipoDado.Pilotes.Count Then Return Nothing
+        Return Contenedor.BuscarTipoPilote(TipoDado.Pilotes(idx).NombreTipoPilote)
+    End Function
+
+    ''' <summary>
+    ''' Pilote cuyo DI y demandas se muestran. Default: el más cargado. Setter
+    ''' invalida la demanda y el DI cacheados (el DI depende del TipoPilote, que
+    ''' puede cambiar entre pilotes con tipos diferentes dentro del mismo dado).
+    ''' </summary>
+    Public Property IndicePiloteDI As Integer
+        Get
+            If _indicePiloteDI < 0 AndAlso ResumenPorPilote IsNot Nothing AndAlso ResumenPorPilote.Count > 0 Then
+                Dim mejor As PiloteService.ResumenPilote = Nothing
+                For Each rp In ResumenPorPilote
+                    If mejor Is Nothing OrElse rp.Pu_Max > mejor.Pu_Max Then mejor = rp
+                Next
+                If mejor IsNot Nothing Then _indicePiloteDI = mejor.Indice
+            End If
+            Return Math.Max(0, _indicePiloteDI)
+        End Get
+        Set(value As Integer)
+            If value < 0 OrElse value = _indicePiloteDI Then Return
+            _indicePiloteDI = value
+            _diPilote = Nothing          ' invalida la DI (puede cambiar de TipoPilote)
+            _demandasDI = Nothing
+            OnPropertyChanged(NameOf(IndicePiloteDI))
+            OnPropertyChanged(NameOf(TipoPiloteDI))
+            OnPropertyChanged(NameOf(DIPilote))
+            OnPropertyChanged(NameOf(DemandasDI))
+            OnPropertyChanged(NameOf(DIEncabezado))
+            OnPropertyChanged(NameOf(DIDiagnostico))
+        End Set
+    End Property
+
+    ''' <summary>Lista de pilotes seleccionables para el combo (número, tipo, Pu_max).</summary>
+    Public ReadOnly Property PilotesSeleccionables As List(Of PiloteSeleccionableItem)
+        Get
+            Dim lista As New List(Of PiloteSeleccionableItem)
+            If ResumenPorPilote Is Nothing Then Return lista
+            For i = 0 To ResumenPorPilote.Count - 1
+                Dim rp = ResumenPorPilote(i)
+                lista.Add(New PiloteSeleccionableItem With {
+                    .Indice = i,
+                    .Etiqueta = $"P{rp.Numero} · {rp.NombreTipoPilote} · Pu máx {rp.Pu_Max:0} kN"
+                })
+            Next
+            Return lista
+        End Get
+    End Property
+
+    ''' <summary>Diagrama de interacción del pilote circular (Nothing si falta info).</summary>
+    Public ReadOnly Property DIPilote As Funciones_10_AnalisisSeccion.DatosDI10
+        Get
+            If _diPilote Is Nothing Then
+                Dim tp = TipoPiloteDI
+                If tp IsNot Nothing Then _diPilote = PiloteService.DiagramaInteraccionPilote(tp)
+            End If
+            Return _diPilote
+        End Get
+    End Property
+
+    ''' <summary>Puntos (Pu, |M|) por combinación del pilote seleccionado.</summary>
+    Public ReadOnly Property DemandasDI As List(Of PiloteService.DemandaPMPilote)
+        Get
+            If _demandasDI Is Nothing Then
+                _demandasDI = PiloteService.DemandasPilote(Modelo, TipoDado, Resultado, Contenedor, IndicePiloteDI)
+            End If
+            Return _demandasDI
+        End Get
+    End Property
+
+    ''' <summary>Encabezado textual sobre el DI con el número del pilote y su tipo.</summary>
+    Public ReadOnly Property DIEncabezado As String
+        Get
+            Dim tp = TipoPiloteDI
+            If tp Is Nothing Then Return "DI no disponible (falta TipoPilote con fc/fy/barras)."
+            Dim num = IndicePiloteDI + 1
+            Dim rp As PiloteService.ResumenPilote = Nothing
+            If num - 1 < ResumenPorPilote.Count Then rp = ResumenPorPilote(num - 1)
+            Dim pMax = If(rp IsNot Nothing, $"Pu máx = {rp.Pu_Max:0} kN", "")
+            Return $"Pilote P{num} · {tp.Nombre} · Ø{tp.Diametro * 1000:0} mm · " &
+                   $"{tp.NumBarras_Long}×{tp.Diametro_Barra_Long} · {pMax}"
+        End Get
+    End Property
+
+    ''' <summary>Mensaje sobre si el dado trabaja por P o también flexiona.</summary>
+    Public ReadOnly Property DIDiagnostico As String
+        Get
+            If Modelo.Beta_M <= 0 Then
+                Return "Dado rígido (λ ≥ 0.50): los puntos caen sobre el eje P. El pilote " &
+                       "trabaja por compresión/tracción únicamente."
+            End If
+            Dim pct = CInt(Math.Round(Modelo.Beta_M * 100.0))
+            Return $"Dado flexible (λ = {Modelo.Lambda_Rigidez:0.00}): se estima que ≈ {pct}% del momento " &
+                   "del apoyo llega como flexión a cada pilote. Los puntos se separan del eje P."
+        End Get
+    End Property
+
+End Class
+
+''' <summary>Fila del combo "Pilote para el DI" del detalle (plano, de solo lectura).</summary>
+Public Class PiloteSeleccionableItem
+    Public Property Indice As Integer
+    Public Property Etiqueta As String = ""
+    Public Overrides Function ToString() As String
+        Return Etiqueta
+    End Function
 End Class

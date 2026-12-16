@@ -5,7 +5,7 @@ Imports ARCO
 
 ''' <summary>
 ''' Pruebas del PiloteReporteExcelService. Verifican que el archivo se genere,
-''' tenga las 5 hojas esperadas, los encabezados correctos, y que no aborte
+''' tenga las 7 hojas esperadas, los encabezados correctos, y que no aborte
 ''' con un modelo vacío (caso sin apoyos).
 ''' </summary>
 <TestClass>
@@ -58,17 +58,18 @@ Public Class PiloteReporteExcelTests
         td.NumBarras_Inf_Y = 15 : td.Diametro_Barras_Inf_Y = "#6"
         PiloteService.EvaluarTodos(c)
         STMService.EvaluarTodos(c)
+        DadoChequeosService.EvaluarTodos(c)
         Return c
     End Function
 
     <TestMethod>
-    Public Sub Exportar_GeneraArchivoCon6Hojas()
+    Public Sub Exportar_GeneraArchivoCon7Hojas()
         Dim c = ContenedorConDatos()
         Dim r = PiloteReporteExcelService.Exportar(c, Nothing, _tempFile)
 
         Assert.IsTrue(r.Exito, "La exportación debe tener éxito: " & r.Mensaje)
         Assert.IsTrue(File.Exists(_tempFile), "El archivo debe existir en disco.")
-        Assert.AreEqual(6, r.NumHojas)
+        Assert.AreEqual(7, r.NumHojas)
     End Sub
 
     <TestMethod>
@@ -81,9 +82,42 @@ Public Class PiloteReporteExcelTests
             CollectionAssert.Contains(nombres, "Resumen")
             CollectionAssert.Contains(nombres, "Apoyos")
             CollectionAssert.Contains(nombres, "STM")
+            CollectionAssert.Contains(nombres, "Punz. por pilote")
             CollectionAssert.Contains(nombres, "Catálogo Pilotes")
             CollectionAssert.Contains(nombres, "Catálogo Dados")
             CollectionAssert.Contains(nombres, "Combinaciones")
+        End Using
+    End Sub
+
+    <TestMethod>
+    Public Sub Exportar_HojaPunzPilote_UnaFilaPorPilote()
+        ' Dado base 4 pilotes → la hoja debe tener 4 filas de datos (encabezado + 4).
+        Dim c = ContenedorConDatos()
+        PiloteReporteExcelService.Exportar(c, Nothing, _tempFile)
+        Using wb As New XLWorkbook(_tempFile)
+            Dim ws = wb.Worksheet("Punz. por pilote")
+            Assert.AreEqual("Joint/Pier", ws.Cell(1, 1).GetString())
+            Assert.AreEqual("C/D", ws.Cell(1, 12).GetString())
+            ' Fila 2..5 deben estar pobladas (P1..P4).
+            Assert.AreEqual("P1", ws.Cell(2, 3).GetString())
+            Assert.AreEqual("P4", ws.Cell(5, 3).GetString())
+        End Using
+    End Sub
+
+    <TestMethod>
+    Public Sub Exportar_HojaApoyos_TieneColumnasDeFlexionCortantePunz()
+        Dim c = ContenedorConDatos()
+        PiloteReporteExcelService.Exportar(c, Nothing, _tempFile)
+        Using wb As New XLWorkbook(_tempFile)
+            Dim ws = wb.Worksheet("Apoyos")
+            ' Según el orden de ExportarApoyos: col 24=Flex X, 25=Flex Y, 26=Cort X,
+            ' 27=Cort Y, 28=Punz pil, 29=Pilote crít, 30=C/D mín, 31=No cumplen.
+            Assert.AreEqual("C/D flexión X", ws.Cell(1, 24).GetString())
+            Assert.AreEqual("C/D flexión Y", ws.Cell(1, 25).GetString())
+            Assert.AreEqual("C/D cortante X", ws.Cell(1, 26).GetString())
+            Assert.AreEqual("C/D cortante Y", ws.Cell(1, 27).GetString())
+            Assert.AreEqual("C/D punz. pilote", ws.Cell(1, 28).GetString())
+            Assert.AreEqual("Pilote crítico punz.", ws.Cell(1, 29).GetString())
         End Using
     End Sub
 
@@ -140,7 +174,7 @@ Public Class PiloteReporteExcelTests
         Dim c As New cPilotes()
         Dim r = PiloteReporteExcelService.Exportar(c, Nothing, _tempFile)
         Assert.IsTrue(r.Exito, "Un modelo vacío igual debe generar un archivo válido.")
-        Assert.AreEqual(6, r.NumHojas)
+        Assert.AreEqual(7, r.NumHojas)
     End Sub
 
     <TestMethod>

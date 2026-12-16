@@ -167,6 +167,23 @@ Public Class Dado
     ''' <summary>C/D de cortante en una dirección del dado combinado (0 = no aplica).</summary>
     <OptionalField> Public CD_Cortante_Combinado As Double
 
+    ' ── Flexión y cortante por sección del dado uniapoyo (desde 2026-12-15) ──
+    ' Para el dado de un solo apoyo el chequeo como viga no existía: solo quedaba
+    ' cubierto por STM. Dual del combinado pero seccionado en X y en Y respecto
+    ' a la columna del apoyo. 0 = no evaluado (o es un dado combinado).
+    ''' <summary>C/D de flexión del dado como viga en X (cara de columna crítica). 0 = no aplica.</summary>
+    <OptionalField> Public CD_Flexion_X As Double
+    ''' <summary>C/D de flexión del dado como viga en Y. 0 = no aplica.</summary>
+    <OptionalField> Public CD_Flexion_Y As Double
+    ''' <summary>C/D de cortante 1 dir en X (a d de la cara de columna). 0 = no aplica.</summary>
+    <OptionalField> Public CD_Cortante_X As Double
+    ''' <summary>C/D de cortante 1 dir en Y. 0 = no aplica.</summary>
+    <OptionalField> Public CD_Cortante_Y As Double
+    ''' <summary>C/D mínimo de punzonamiento por pilote individual (C.15.5.4). 0 = no aplica.</summary>
+    <OptionalField> Public CD_Punz_Pilote As Double
+    ''' <summary>Número (1-based) del pilote que gobierna el punzonamiento. 0 si no aplica.</summary>
+    <OptionalField> Public Pilote_Critico_Punz As Integer
+
     ' ── Posición del dado respecto a sus apoyos ──────────────────
     ''' <summary>
     ''' Dónde queda el dado respecto a los apoyos (ver DadoCombinadoService.PuntoInsercion):

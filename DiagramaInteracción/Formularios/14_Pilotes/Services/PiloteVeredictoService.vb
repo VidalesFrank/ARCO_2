@@ -48,6 +48,11 @@ Public Module PiloteVeredictoService
         k("Desarrollo tensor Y", d.CD_LD_Tensor_Y)
         k("Flexión dado combinado", d.CD_Flexion_Combinado)
         k("Cortante dado combinado", d.CD_Cortante_Combinado)
+        k("Flexión por sección X", d.CD_Flexion_X)
+        k("Flexión por sección Y", d.CD_Flexion_Y)
+        k("Cortante 1 dir X", d.CD_Cortante_X)
+        k("Cortante 1 dir Y", d.CD_Cortante_Y)
+        k("Punzonamiento por pilote", d.CD_Punz_Pilote)
         Return l
     End Function
 

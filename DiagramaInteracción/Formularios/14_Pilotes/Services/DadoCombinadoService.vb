@@ -396,13 +396,16 @@ Public Module DadoCombinadoService
                                  "el apoyo que no la trae cuenta como carga 0.")
         End If
 
-        ' Acero en la dirección del eje (barras X o Y del dado, la más alineada).
+        ' Acero en la dirección del eje de la viga (= dirección del Mu).
+        ' Convención ARCO (2026-12-15): "NumBarras_Inf_X" = barras repartidas
+        ' a lo largo del lado X = perpendiculares al eje X = paralelas al eje Y.
+        ' La viga que va en X necesita acero paralelo al eje X → "NumBarras_Inf_Y".
         Dim enX = Math.Abs(ux) >= Math.Abs(uy)
         res.DireccionBarras = If(enX, "X", "Y")
-        Dim nInf = If(enX, td.NumBarras_Inf_X, td.NumBarras_Inf_Y)
-        Dim dInf = If(enX, td.Diametro_Barras_Inf_X, td.Diametro_Barras_Inf_Y)
-        Dim nSup = If(enX, td.NumBarras_Sup_X, td.NumBarras_Sup_Y)
-        Dim dSup = If(enX, td.Diametro_Barras_Sup_X, td.Diametro_Barras_Sup_Y)
+        Dim nInf = If(enX, td.NumBarras_Inf_Y, td.NumBarras_Inf_X)
+        Dim dInf = If(enX, td.Diametro_Barras_Inf_Y, td.Diametro_Barras_Inf_X)
+        Dim nSup = If(enX, td.NumBarras_Sup_Y, td.NumBarras_Sup_X)
+        Dim dSup = If(enX, td.Diametro_Barras_Sup_Y, td.Diametro_Barras_Sup_X)
         res.As_Prov_Inf_cm2 = If(nInf > 0, nInf * Funciones_00_Varias.AreaRefuerzo(dInf) / 100.0, 0)
         res.As_Prov_Sup_cm2 = If(nSup > 0, nSup * Funciones_00_Varias.AreaRefuerzo(dSup) / 100.0, 0)
 

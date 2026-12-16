@@ -73,6 +73,21 @@ Public Class NodoSTM
 
     ''' <summary>C/D del nodo = φFn / FuerzaCompresion. ≥ 1 cumple.</summary>
     Public Property CD As Double
+
+    ' ── Cara inclinada del nodo CCT (desde 2026-12-15) ───────────────
+    ' La cara horizontal del nodo CCT ya la cubre CD (toma F·sin(θ) contra Anz).
+    ' La cara inclinada perpendicular al puntal se chequea aparte:
+    '   demanda  = F_puntal (fuerza completa del puntal)
+    '   área     = Anz · sin(θ)     (proyección perpendicular al puntal)
+    ' Esta lectura suele gobernar en dados delgados (θ pequeño). 0 = no aplica.
+    ''' <summary>Fuerza del puntal entero sobre la cara inclinada [kN].</summary>
+    Public Property FuerzaCaraInclinada As Double
+    ''' <summary>Área de la cara inclinada (proyección) [m²].</summary>
+    Public Property AreaCaraInclinada As Double
+    ''' <summary>Resistencia φFn de la cara inclinada [kN].</summary>
+    Public Property PhiFnCaraInclinada As Double
+    ''' <summary>C/D de la cara inclinada; 0 si no aplica (nodo CCC).</summary>
+    Public Property CD_CaraInclinada As Double
 End Class
 
 ''' <summary>

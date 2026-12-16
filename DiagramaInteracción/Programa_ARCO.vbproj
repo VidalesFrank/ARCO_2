@@ -818,7 +818,9 @@
     <Compile Include="Formularios\06_Muros\MurosExportBaseService.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Tema.vb" />
     <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Diagramas.vb" />
-    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Paneles.vb" />
+    <Compile Include="Formularios\06_Muros\LaboratorioEB\LabEB_UI_Paneles.vb">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Formularios\06_Muros\LaboratorioEB\Form_LaboratorioEB.vb">
       <SubType>Form</SubType>
     </Compile>
