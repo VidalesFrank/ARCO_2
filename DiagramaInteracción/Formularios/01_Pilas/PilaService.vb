@@ -5,6 +5,13 @@
 ' VigaService / NervioService (patrón: co-ubicado con su formulario en Formularios/XX_XXX/).
 Public Class PilaService
 
+    ''' <summary>
+    ''' Subir en 1 cuando un cambio de criterio altere los resultados: los proyectos
+    ''' calculados con un número menor muestran la advertencia de recalcular.
+    '''   1 (2026-12-17): Mu y Vu resultantes, signo del axial en el cortante, pila hueca.
+    ''' </summary>
+    Public Const VERSION_CALCULO As Integer = 1
+
 
     ' =========================================================================
     ' Construye los Elemento_Pila a partir de los parámetros comunes del UI y

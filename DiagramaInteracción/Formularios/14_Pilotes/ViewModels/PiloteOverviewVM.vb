@@ -599,7 +599,32 @@ Public Class PiloteOverviewVM
         NotificarIndicadores()
     End Sub
 
+    ' ── Criterio del nodo superior (columna sobre el dado) ────────
+    Public ReadOnly Property CriteriosNodoSuperior As String() =
+        {"Con confinamiento √(A2/A1) — C.10.14", "Solo el área de la columna"}
+
+    ''' <summary>El que entra al veredicto. Al cambiarlo se recalculan todos los apoyos.</summary>
+    Public Property CriterioNodoSuperior As Integer
+        Get
+            Return If(Modelo.NodoSuperiorSinConfinar, 1, 0)
+        End Get
+        Set(value As Integer)
+            If value < 0 OrElse (value = 1) = Modelo.NodoSuperiorSinConfinar Then Return
+            Modelo.NodoSuperiorSinConfinar = (value = 1)
+            OnPropertyChanged()
+            RecalcularYRefrescar()
+        End Set
+    End Property
+
+    ''' <summary>Los resultados guardados son de una versión anterior: franja de advertencia.</summary>
+    Public ReadOnly Property ResultadosDesactualizados As Boolean
+        Get
+            Return Modelo.ResultadosDesactualizados()
+        End Get
+    End Property
+
     Private Sub NotificarIndicadores()
+        OnPropertyChanged(NameOf(ResultadosDesactualizados))
         OnPropertyChanged(NameOf(NumApoyosCumplen))
         OnPropertyChanged(NameOf(NumNoCumplen))
         OnPropertyChanged(NameOf(NumPendientes))
@@ -1022,6 +1047,12 @@ Public Class PiloteOverviewVM
     ''' servicio — aquí sólo UI y manejo de errores.
     ''' </summary>
     Private Sub ExportarExcel()
+        If Modelo.ResultadosDesactualizados() AndAlso
+           System.Windows.MessageBox.Show(
+               "Estos resultados son de una versión anterior del cálculo y no se han actualizado." & vbCrLf & vbCrLf &
+               "¿Exportar de todas formas?", "Resultados de una versión anterior",
+               System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning,
+               System.Windows.MessageBoxResult.No) <> System.Windows.MessageBoxResult.Yes Then Return
         Dim nombreDefault As String
         If Proyecto IsNot Nothing AndAlso Proyecto.Info IsNot Nothing AndAlso
            Not String.IsNullOrWhiteSpace(Proyecto.Info.Nombre) Then

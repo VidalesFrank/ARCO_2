@@ -8,6 +8,14 @@
 ''' </summary>
 Public Module PiloteService
 
+    ''' <summary>
+    ''' Subir en 1 cuando un cambio de criterio altere los resultados (ver PilaService.VERSION_CALCULO).
+    '''   1 (2026-12-17): servicio/diseño, flexo con todas las combinaciones, refuerzo por definir, pilas.
+    '''   2 (2026-12-17): nodo superior del dado con confinamiento √(A2/A1).
+    '''   3 (2026-12-17): flexo del pilote = menor entre corte horizontal y recta diagonal, como en Pilas.
+    ''' </summary>
+    Public Const VERSION_CALCULO As Integer = 3
+
     Public Const UMBRAL_CD As Double = 0.90
 
     ''' <summary>
@@ -633,7 +641,12 @@ Public Module PiloteService
                 .Esf_Adm_Est = CSng(tp.EsfAdm_Estatico), .Esf_Adm_Din = CSng(tp.EsfAdm_Dinamico),
                 .Esf_Friccion = CSng(tp.Esf_Friccion)})
             If e.Vu <= 0 Then e.FactorShear = 0                    ' sin cortante: no aplica
-            If e.Matriz_PU.Count = 0 Then e.Factor_Diagonal = 0 : e.Factor_CortesH = 0
+            If e.Matriz_PU.Count = 0 Then
+                e.Factor_Diagonal = 0 : e.Factor_CortesH = 0
+            ElseIf e.Matriz_DI_PhiPn.Count > 0 AndAlso e.Factor_CortesH = 0 Then
+                ' En Pilas, 0 = alguna axial fuera del diagrama (no cumple); aquí 0 es "no aplica".
+                e.Factor_CortesH = 0.01F
+            End If
             If tp.RefuerzoPorDefinir Then
                 e.Check1_PsE = 0 : e.Check2_PsD = 0 : e.Check3_PuE = 0 : e.Check4_PuD = 0 : e.Check5_PuT = 0
                 e.FactorShear = 0 : e.Factor_Diagonal = 0 : e.Factor_CortesH = 0
@@ -1044,9 +1057,12 @@ Public Module PiloteService
         If tp.NumBarras_Long < 2 Then Return Nothing
         Dim barras = GenerarBarrasCirculares(tp)
         If barras.Count = 0 Then Return Nothing
+        ' La pila guarda f'c entero (Elemento_Pila.fc): el mismo valor, para que el
+        ' diagrama que se dibuja sea el del veredicto.
+        Dim fc = If(tp.EsPila(), Math.Floor(tp.Fc), tp.Fc)
         Return Funciones_10_AnalisisSeccion.DI_Circular10(
             CSng(tp.Diametro), barras,
-            CSng(tp.Fc), CSng(tp.Fy), 200000.0F,
+            CSng(fc), CSng(tp.Fy), 200000.0F,
             0.0F, tp.EsEspiral)
     End Function
 
@@ -1057,8 +1073,45 @@ Public Module PiloteService
         Public Property Mu_kNm As Double       ' |M| resultante (biaxial)
         Public Property Mx_kNm As Double
         Public Property My_kNm As Double
-        Public Property DentroDelDI As Boolean ' calculable sólo cuando se tiene el DI
+        Public Property Familia As String = ""
+        ''' <summary>φMn del diagrama a la axial Pu; 0 si Pu queda fuera.</summary>
+        Public Property PhiMn_kNm As Double
+        ''' <summary>Corte horizontal: φMn(Pu) / Mu. 0 = no aplica (sin momento).</summary>
+        Public Property CD_Horizontal As Double
+        ''' <summary>Recta diagonal: P y M crecen en la misma proporción.</summary>
+        Public Property CD_Diagonal As Double
+        ''' <summary>El menor de los dos que aplican; 0 = sin diagrama o sin demanda.</summary>
+        Public Property CD As Double
     End Class
+
+    ''' <summary>
+    ''' C/D de cada demanda contra el diagrama del pilote: única definición, la usan
+    ''' el veredicto (EvaluarFlexoPilotes) y la pestaña del diagrama. Mismo criterio
+    ''' de Pilas: corte horizontal y recta diagonal, y decide el menor. Hasta
+    ''' 2026-12-17 el pilote solo miraba el corte horizontal.
+    ''' Sin momento queda la axial, φPn,max / Pu o φTn / |Pu|. Axial fuera del
+    ''' diagrama o micropilote con momento → 0.01 (no cumple).
+    ''' </summary>
+    Public Sub CalcularCDDemandas(demandas As List(Of DemandaPMPilote), tp As TipoPilote,
+                                  di As Funciones_10_AnalisisSeccion.DatosDI10)
+        If demandas Is Nothing OrElse tp Is Nothing OrElse tp.RefuerzoPorDefinir Then Return
+        Dim micro = tp.Tipo = eTipoPilote.Micropilote
+        For Each q In demandas
+            Dim conM = q.Mu_kNm > 0.01
+            If di Is Nothing OrElse di.PhiPn.Count < 2 Then
+                If conM Then q.CD = 0.01
+                Continue For
+            End If
+            Dim phiMn = PhiMnEnP(di, q.Pu_kN)
+            q.PhiMn_kNm = Math.Max(0, phiMn)
+            If conM Then q.CD_Horizontal = If(phiMn < 0, 0.01, Math.Max(0.01, Math.Round(phiMn / q.Mu_kNm, 2)))
+            If conM OrElse Math.Abs(q.Pu_kN) > 0.01 Then
+                Dim dg As Double = PilaService.FDiagonal(q.Pu_kN, If(conM, q.Mu_kNm, 0), di.PhiPn, di.PhiMn)
+                If Not Double.IsNaN(dg) AndAlso Not Double.IsInfinity(dg) Then q.CD_Diagonal = Math.Max(0.01, Math.Round(dg, 2))
+            End If
+            q.CD = If(micro AndAlso conM, 0.01, MinPositivo({q.CD_Horizontal, q.CD_Diagonal}))
+        Next
+    End Sub
 
     ''' <summary>
     ''' Demandas (Pu, |M|) por combinación de un pilote INDIVIDUAL del dado.
@@ -1070,10 +1123,21 @@ Public Module PiloteService
         If dado Is Nothing OrElse td Is Nothing OrElse r Is Nothing Then Return lista
         If td.Pilotes Is Nothing OrElse indicePilote < 0 OrElse indicePilote >= td.Pilotes.Count Then Return lista
 
+        ' La flexo de la pila va con las de diseño (PilaService); las de tracción, en su chequeo.
+        Dim tp = contenedor?.BuscarTipoPilote(td.Pilotes(indicePilote).NombreTipoPilote)
+        Dim conFamilias = contenedor IsNot Nothing AndAlso contenedor.TieneFamilias()
+        Dim solo As HashSet(Of String) = Nothing
+        If conFamilias AndAlso tp IsNot Nothing AndAlso tp.EsPila() Then
+            solo = New HashSet(Of String)(contenedor.Familias.Diseno(), StringComparer.OrdinalIgnoreCase)
+        End If
         For Each rc In r.PorCombinacion
+            If solo IsNot Nothing AndAlso Not solo.Contains(rc.LoadCase) Then Continue For
             Dim m = MomentoPorPilote(dado, td, rc.LoadCase, contenedor)
+            Dim fam = If(Not conFamilias, "",
+                If(contenedor.Familias.SismoDiseno.Contains(rc.LoadCase, StringComparer.OrdinalIgnoreCase), "Sísmica",
+                If(contenedor.Familias.GravDiseno.Contains(rc.LoadCase, StringComparer.OrdinalIgnoreCase), "Gravitacional", "Tracción")))
             lista.Add(New DemandaPMPilote With {
-                .Combo = rc.LoadCase, .Pu_kN = rc.Fuerzas(indicePilote),
+                .Combo = rc.LoadCase, .Familia = fam, .Pu_kN = rc.Fuerzas(indicePilote),
                 .Mx_kNm = m(0), .My_kNm = m(1), .Mu_kNm = Math.Sqrt(m(0) * m(0) + m(1) * m(1))})
         Next
         Return lista

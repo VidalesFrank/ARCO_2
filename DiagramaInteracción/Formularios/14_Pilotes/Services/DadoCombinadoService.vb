@@ -402,12 +402,10 @@ Public Module DadoCombinadoService
         ' La viga que va en X necesita acero paralelo al eje X → "NumBarras_Inf_Y".
         Dim enX = Math.Abs(ux) >= Math.Abs(uy)
         res.DireccionBarras = If(enX, "X", "Y")
-        Dim nInf = If(enX, td.NumBarras_Inf_Y, td.NumBarras_Inf_X)
-        Dim dInf = If(enX, td.Diametro_Barras_Inf_Y, td.Diametro_Barras_Inf_X)
-        Dim nSup = If(enX, td.NumBarras_Sup_Y, td.NumBarras_Sup_X)
-        Dim dSup = If(enX, td.Diametro_Barras_Sup_Y, td.Diametro_Barras_Sup_X)
-        res.As_Prov_Inf_cm2 = If(nInf > 0, nInf * Funciones_00_Varias.AreaRefuerzo(dInf) / 100.0, 0)
-        res.As_Prov_Sup_cm2 = If(nSup > 0, nSup * Funciones_00_Varias.AreaRefuerzo(dSup) / 100.0, 0)
+        ' Base + adicional.
+        Dim lado = If(enX, "Y", "X")
+        res.As_Prov_Inf_cm2 = td.AsTotal(False, lado)
+        res.As_Prov_Sup_cm2 = td.AsTotal(True, lado)
 
         ' As = Mu / (φ·fy·0.9d)   [Mu kN·m → N·mm; fy MPa; d mm] → mm² → cm²
         Dim asReq = Function(mu As Double) If(mu > 0 AndAlso td.Fy > 0,

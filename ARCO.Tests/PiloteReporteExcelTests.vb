@@ -138,6 +138,26 @@ Public Class PiloteReporteExcelTests
         End Using
     End Sub
 
+    ''' <summary>As req / prov / C-D del tensor deben ser coherentes cuando X ≠ Y (salían cruzados).</summary>
+    <TestMethod>
+    Public Sub Exportar_HojaSTM_ProvistoCoherenteConElCD_ConAdicional()
+        Dim c = ContenedorConDatos()
+        c.TiposDado(0).NumBarrasAd_Inf_Y = 10 : c.TiposDado(0).Diametro_BarrasAd_Inf_Y = "#5"
+        PiloteService.EvaluarTodos(c) : STMService.EvaluarTodos(c) : DadoChequeosService.EvaluarTodos(c)
+        PiloteReporteExcelService.Exportar(c, Nothing, _tempFile)
+        Using wb As New XLWorkbook(_tempFile)
+            Dim ws = wb.Worksheet("STM")
+            Assert.AreEqual("15 × #6 + 10 × #5", ws.Cell(2, 9).GetString())
+            Assert.AreEqual("15 × #6", ws.Cell(2, 13).GetString())
+            For Each k In {7, 11}
+                Assert.AreEqual(ws.Cell(2, k + 1).GetDouble() / ws.Cell(2, k).GetDouble(), ws.Cell(2, k + 3).GetDouble(), 0.01)
+            Next
+            Dim cat = wb.Worksheet("Catálogo Dados")
+            Assert.AreEqual("15 × #6 + 10 × #5", cat.Cell(2, 16).GetString())
+            Assert.AreEqual("—", cat.Cell(2, 21).GetString())
+        End Using
+    End Sub
+
     <TestMethod>
     Public Sub Exportar_HojaApoyos_UsaDatosDelDado()
         Dim c = ContenedorConDatos()

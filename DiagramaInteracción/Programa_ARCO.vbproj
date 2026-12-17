@@ -918,6 +918,7 @@
     <Compile Include="Clases\Pilotes\Dado.vb" />
     <Compile Include="Clases\Pilotes\cPilotes.vb" />
     <Compile Include="Clases\FamiliasCombinaciones.vb" />
+    <Compile Include="Formularios\Complementos\ChromeSeguro.vb" />
     <Compile Include="Formularios\Complementos\CombinacionesFamiliasService.vb" />
     <Compile Include="Formularios\Complementos\FamiliasCombinacionesDialog.xaml.vb">
       <DependentUpon>FamiliasCombinacionesDialog.xaml</DependentUpon>
@@ -946,6 +947,10 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Formularios\14_Pilotes\Views\DadoDetalleWindow.xaml.vb">
+      <DependentUpon>DadoDetalleWindow.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Formularios\14_Pilotes\Views\DadoDetalleWindow.DI.vb">
       <DependentUpon>DadoDetalleWindow.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>

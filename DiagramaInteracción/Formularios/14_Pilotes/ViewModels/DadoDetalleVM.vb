@@ -52,7 +52,9 @@ Public Class DadoDetalleVM
             STM = New STMService.ResultadoSTM()
         Else
             ' Dado combinado: se muestra el modelo de la columna que gobierna.
-            STM = STMService.Gobernante(STMService.EvaluarPorColumna(modelo, TipoDado, Resultado, contenedor))
+            Dim modelos = STMService.EvaluarPorColumna(modelo, TipoDado, Resultado, contenedor)
+            STM = STMService.Gobernante(modelos)
+            _nodosSuperiores = modelos.Select(Function(x) x.Modelo.Comparacion).ToList()
             If modelo.EsCombinado() Then
                 Viga = DadoCombinadoService.EvaluarVigaCombinada(modelo, TipoDado, Resultado, contenedor)
             Else
@@ -68,6 +70,15 @@ Public Class DadoDetalleVM
     End Sub
 
     ' ── Bindings para la pestaña STM ─────────────────────────────
+
+    Private ReadOnly _nodosSuperiores As New List(Of ComparacionNodoSuperior)
+
+    ''' <summary>Nodo superior con los dos criterios, una fila por columna.</summary>
+    Public ReadOnly Property NodosSuperiores As List(Of ComparacionNodoSuperior)
+        Get
+            Return _nodosSuperiores
+        End Get
+    End Property
 
     Public ReadOnly Property Puntales As List(Of PuntalSTM)
         Get
@@ -146,15 +157,17 @@ Public Class DadoDetalleVM
 
     Public ReadOnly Property Refuerzo_X_Resumen As String
         Get
-            If TipoDado Is Nothing OrElse TipoDado.NumBarras_Inf_X <= 0 Then Return "sin refuerzo"
-            Return $"{TipoDado.NumBarras_Inf_X} × {TipoDado.Diametro_Barras_Inf_X}"
+            ' Barras paralelas al tensor X (las repartidas en Y): base + adicional.
+            Dim t = If(TipoDado Is Nothing, "", TipoDado.TextoRefuerzo(False, "Y"))
+            Return If(t = "", "sin refuerzo", t)
         End Get
     End Property
 
     Public ReadOnly Property Refuerzo_Y_Resumen As String
         Get
-            If TipoDado Is Nothing OrElse TipoDado.NumBarras_Inf_Y <= 0 Then Return "sin refuerzo"
-            Return $"{TipoDado.NumBarras_Inf_Y} × {TipoDado.Diametro_Barras_Inf_Y}"
+            ' Barras paralelas al tensor Y (las repartidas en X): base + adicional.
+            Dim t = If(TipoDado Is Nothing, "", TipoDado.TextoRefuerzo(False, "X"))
+            Return If(t = "", "sin refuerzo", t)
         End Get
     End Property
 
@@ -590,8 +603,6 @@ Public Class DadoDetalleVM
 
     Private ReadOnly _tipoPiloteDefault As TipoPilote
     Private _indicePiloteDI As Integer = -1
-    Private _diPilote As Funciones_10_AnalisisSeccion.DatosDI10
-    Private _demandasDI As List(Of PiloteService.DemandaPMPilote)
 
     ''' <summary>TipoPilote del pilote mostrado en el DI.</summary>
     Public ReadOnly Property TipoPiloteDI As TipoPilote
@@ -607,45 +618,42 @@ Public Class DadoDetalleVM
     End Function
 
     ''' <summary>
-    ''' Pilote cuyo DI y demandas se muestran. Default: el más cargado. Setter
-    ''' invalida la demanda y el DI cacheados (el DI depende del TipoPilote, que
-    ''' puede cambiar entre pilotes con tipos diferentes dentro del mismo dado).
+    ''' Pilote cuyo DI y demandas se muestran. Por defecto, el de menor C/D de
+    ''' flexo-compresión (antes, el más cargado, que no siempre gobierna).
     ''' </summary>
     Public Property IndicePiloteDI As Integer
         Get
             If _indicePiloteDI < 0 AndAlso ResumenPorPilote IsNot Nothing AndAlso ResumenPorPilote.Count > 0 Then
-                Dim mejor As PiloteService.ResumenPilote = Nothing
-                For Each rp In ResumenPorPilote
-                    If mejor Is Nothing OrElse rp.Pu_Max > mejor.Pu_Max Then mejor = rp
-                Next
-                If mejor IsNot Nothing Then _indicePiloteDI = mejor.Indice
+                _indicePiloteDI = Enumerable.Range(0, ResumenPorPilote.Count).
+                    OrderBy(Function(i) If(CDMinimo(i) > 0, CDMinimo(i), Double.MaxValue)).
+                    ThenByDescending(Function(i) ResumenPorPilote(i).Pu_Max).First()
             End If
             Return Math.Max(0, _indicePiloteDI)
         End Get
         Set(value As Integer)
             If value < 0 OrElse value = _indicePiloteDI Then Return
             _indicePiloteDI = value
-            _diPilote = Nothing          ' invalida la DI (puede cambiar de TipoPilote)
-            _demandasDI = Nothing
-            OnPropertyChanged(NameOf(IndicePiloteDI))
-            OnPropertyChanged(NameOf(TipoPiloteDI))
-            OnPropertyChanged(NameOf(DIPilote))
-            OnPropertyChanged(NameOf(DemandasDI))
-            OnPropertyChanged(NameOf(DIEncabezado))
-            OnPropertyChanged(NameOf(DIDiagnostico))
+            _demandaSeleccionada = Nothing
+            For Each n In {NameOf(IndicePiloteDI), NameOf(TipoPiloteDI), NameOf(DIPilote), NameOf(DemandasDI),
+                           NameOf(DemandaSeleccionada), NameOf(TextoSeleccionDI), NameOf(DIEncabezado), NameOf(DIDiagnostico),
+                           NameOf(DI_CDMinimo), NameOf(DI_Gobierna), NameOf(DI_NoCumplen), NameOf(DI_Resistencias),
+                           NameOf(DI_Momentos), NameOf(DI_Refuerzo)}
+                OnPropertyChanged(n)
+            Next
         End Set
     End Property
 
-    ''' <summary>Lista de pilotes seleccionables para el combo (número, tipo, Pu_max).</summary>
+    ''' <summary>Lista de pilotes seleccionables para el combo (número, tipo, C/D).</summary>
     Public ReadOnly Property PilotesSeleccionables As List(Of PiloteSeleccionableItem)
         Get
             Dim lista As New List(Of PiloteSeleccionableItem)
             If ResumenPorPilote Is Nothing Then Return lista
             For i = 0 To ResumenPorPilote.Count - 1
                 Dim rp = ResumenPorPilote(i)
+                Dim cd = CDMinimo(i)
                 lista.Add(New PiloteSeleccionableItem With {
                     .Indice = i,
-                    .Etiqueta = $"P{rp.Numero} · {rp.NombreTipoPilote} · Pu máx {rp.Pu_Max:0} kN"
+                    .Etiqueta = $"P{rp.Numero} · {rp.NombreTipoPilote} · Pu máx {rp.Pu_Max:0} kN" & If(cd > 0, $" · C/D {cd:0.00}", "")
                 })
             Next
             Return lista
@@ -655,21 +663,112 @@ Public Class DadoDetalleVM
     ''' <summary>Diagrama de interacción del pilote circular (Nothing si falta info).</summary>
     Public ReadOnly Property DIPilote As Funciones_10_AnalisisSeccion.DatosDI10
         Get
-            If _diPilote Is Nothing Then
-                Dim tp = TipoPiloteDI
-                If tp IsNot Nothing AndAlso Not tp.RefuerzoPorDefinir Then _diPilote = PiloteService.DiagramaInteraccionPilote(tp)
-            End If
-            Return _diPilote
+            Return DIDelTipo(TipoPiloteDI)
         End Get
     End Property
 
-    ''' <summary>Puntos (Pu, |M|) por combinación del pilote seleccionado.</summary>
+    Private ReadOnly _di As New Dictionary(Of TipoPilote, Funciones_10_AnalisisSeccion.DatosDI10)
+
+    Private Function DIDelTipo(tp As TipoPilote) As Funciones_10_AnalisisSeccion.DatosDI10
+        If tp Is Nothing OrElse tp.RefuerzoPorDefinir Then Return Nothing
+        If Not _di.ContainsKey(tp) Then _di(tp) = PiloteService.DiagramaInteraccionPilote(tp)
+        Return _di(tp)
+    End Function
+
+    Private ReadOnly _demandas As New Dictionary(Of Integer, List(Of PiloteService.DemandaPMPilote))
+
+    Private Function DemandasDe(i As Integer) As List(Of PiloteService.DemandaPMPilote)
+        If Not _demandas.ContainsKey(i) Then
+            Dim l = PiloteService.DemandasPilote(Modelo, TipoDado, Resultado, Contenedor, i)
+            Dim tp = If(TipoPiloteDelIndice(i), _tipoPiloteDefault)
+            PiloteService.CalcularCDDemandas(l, tp, DIDelTipo(tp))
+            ' Primero la que gobierna; las que no aplican, al final.
+            _demandas(i) = l.OrderBy(Function(q) If(q.CD > 0, q.CD, Double.MaxValue)).ThenByDescending(Function(q) q.Mu_kNm).ToList()
+        End If
+        Return _demandas(i)
+    End Function
+
+    Private Function CDMinimo(i As Integer) As Double
+        Return PiloteService.MinPositivo(DemandasDe(i).Select(Function(q) q.CD))
+    End Function
+
+    ''' <summary>Cada combinación del pilote elegido con su C/D, de menor a mayor.</summary>
     Public ReadOnly Property DemandasDI As List(Of PiloteService.DemandaPMPilote)
         Get
-            If _demandasDI Is Nothing Then
-                _demandasDI = PiloteService.DemandasPilote(Modelo, TipoDado, Resultado, Contenedor, IndicePiloteDI)
-            End If
-            Return _demandasDI
+            Return DemandasDe(IndicePiloteDI)
+        End Get
+    End Property
+
+    Private _demandaSeleccionada As PiloteService.DemandaPMPilote
+
+    ''' <summary>Combinación resaltada en la gráfica y la tabla; por defecto la que gobierna.</summary>
+    Public Property DemandaSeleccionada As PiloteService.DemandaPMPilote
+        Get
+            If _demandaSeleccionada Is Nothing Then _demandaSeleccionada = DemandasDI.FirstOrDefault()
+            Return _demandaSeleccionada
+        End Get
+        Set(value As PiloteService.DemandaPMPilote)
+            If value Is Nothing OrElse value Is _demandaSeleccionada Then Return
+            _demandaSeleccionada = value
+            OnPropertyChanged()
+            OnPropertyChanged(NameOf(TextoSeleccionDI))
+        End Set
+    End Property
+
+    ''' <summary>De dónde sale el C/D de la combinación resaltada.</summary>
+    Public ReadOnly Property TextoSeleccionDI As String
+        Get
+            Dim q = DemandaSeleccionada
+            If q Is Nothing Then Return "Sin combinaciones de diseño."
+            Dim t = $"{q.Combo}:  Pu = {q.Pu_kN:#,0} kN · Mu = {q.Mu_kNm:#,0.0} kN·m"
+            If q.CD <= 0 Then Return t
+            If q.Mu_kNm <= 0.01 Then Return t & $"  →  sin momento, solo axial: C/D = {q.CD:0.00}"
+            If TipoPiloteDI.Tipo = eTipoPilote.Micropilote Then Return t & "  →  el micropilote no debe tomar momento: no cumple"
+            If q.CD_Horizontal <= 0.01 Then Return t & $"  →  fuera de la capacidad del diagrama · recta diagonal {q.CD_Diagonal:0.00}"
+            Return t & $"  →  φMn a esa axial = {q.PhiMn_kNm:#,0} kN·m · corte horizontal {q.CD_Horizontal:0.00} · " &
+                   $"recta diagonal {q.CD_Diagonal:0.00} · C/D = {q.CD:0.00}"
+        End Get
+    End Property
+
+    Public ReadOnly Property DI_CDMinimo As Double
+        Get
+            Return CDMinimo(IndicePiloteDI)
+        End Get
+    End Property
+
+    Public ReadOnly Property DI_Gobierna As String
+        Get
+            Return If(DI_CDMinimo > 0, DemandasDI.First().Combo, "—")
+        End Get
+    End Property
+
+    Public ReadOnly Property DI_NoCumplen As String
+        Get
+            Dim l = DemandasDI.Where(Function(q) q.CD > 0).ToList()
+            If l.Count = 0 Then Return "—"
+            Return $"{l.Where(Function(q) q.CD < PiloteService.UMBRAL_CD).Count()} de {l.Count}"
+        End Get
+    End Property
+
+    Public ReadOnly Property DI_Resistencias As String
+        Get
+            Dim di = DIPilote
+            Return If(di Is Nothing, "—", $"{di.PhiP0:#,0} / {Math.Abs(di.PhiPmin):#,0} kN")
+        End Get
+    End Property
+
+    Public ReadOnly Property DI_Momentos As String
+        Get
+            Dim di = DIPilote
+            Return If(di Is Nothing, "—", $"{Math.Max(0, PiloteService.PhiMnEnP(di, 0)):#,0} / {di.PhiMn.Max():#,0} kN·m")
+        End Get
+    End Property
+
+    Public ReadOnly Property DI_Refuerzo As String
+        Get
+            Dim tp = TipoPiloteDI
+            If tp Is Nothing OrElse tp.RefuerzoPorDefinir Then Return "Por definir"
+            Return $"{tp.NumBarras_Long}{tp.Diametro_Barra_Long} · ρ {tp.CuantiaPct():0.00} %"
         End Get
     End Property
 
@@ -685,8 +784,8 @@ Public Class DadoDetalleVM
             If tp.RefuerzoPorDefinir Then
                 Return $"Pilote P{num} · {tp.Nombre} · refuerzo por definir. Complétalo en Pilotes → Materiales y refuerzo."
             End If
-            Return $"Pilote P{num} · {tp.Nombre} · Ø{tp.Diametro * 1000:0} mm · f'c {tp.Fc:0.#} MPa · " &
-                   $"{tp.NumBarras_Long}×{tp.Diametro_Barra_Long} · {pMax}"
+            Return $"P{num} · {tp.Nombre} · Ø{tp.Diametro:0.00} m · f'c {tp.Fc:0.#} MPa · fy {tp.Fy:0} MPa · " &
+                   $"recubrimiento {tp.Recubrimiento * 100:0.#} cm al centro · {If(tp.EsEspiral, "espiral", "estribos cerrados")} · {pMax}"
         End Get
     End Property
 
@@ -697,8 +796,8 @@ Public Class DadoDetalleVM
                 Return "Un solo pilote: toma la axial y todo el momento del apoyo en cada combinación."
             End If
             If Modelo.Beta_M <= 0 Then
-                Return "Dado rígido (λ ≥ 0.50): los puntos caen sobre el eje P. El pilote " &
-                       "trabaja por compresión/tracción únicamente."
+                Return "Dado rígido (λ ≥ 0.50): al pilote no le llega momento y los puntos caen " &
+                       "sobre el eje P. El C/D es solo axial: φPn,max / Pu (o φTn / |Pu| en tracción)."
             End If
             Dim pct = CInt(Math.Round(Modelo.Beta_M * 100.0))
             Return $"Dado flexible (λ = {Modelo.Lambda_Rigidez:0.00}): se estima que ≈ {pct}% del momento " &

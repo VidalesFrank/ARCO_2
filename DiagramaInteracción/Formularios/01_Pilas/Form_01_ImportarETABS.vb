@@ -823,7 +823,7 @@ Public Class Form_01_ImportarETABS
         If m.Msg = WM_MOUSEWHEEL Then
             Dim ptOnPic As Point = PicPlanta.PointToClient(Cursor.Position)
             If PicPlanta.ClientRectangle.Contains(ptOnPic) Then
-                Dim delta As Short = CShort((m.WParam.ToInt64() >> 16) And &HFFFF)
+                Dim delta = ChromeSeguro.DeltaRueda(m.WParam)
                 If delta > 0 Then
                     _zoom = Math.Min(_zoom * 1.15, 20.0)
                 Else

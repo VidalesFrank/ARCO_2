@@ -224,7 +224,7 @@ Public Class TipoDadoVM
             If Modelo.NumBarras_Inf_X <> value Then
                 Modelo.NumBarras_Inf_X = Math.Max(0, value)
                 OnPropertyChanged()
-                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+                NotificarRefuerzo()
             End If
         End Set
     End Property
@@ -237,7 +237,7 @@ Public Class TipoDadoVM
             If Modelo.Diametro_Barras_Inf_X <> value Then
                 Modelo.Diametro_Barras_Inf_X = If(value, "")
                 OnPropertyChanged()
-                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+                NotificarRefuerzo()
             End If
         End Set
     End Property
@@ -250,7 +250,7 @@ Public Class TipoDadoVM
             If Modelo.NumBarras_Inf_Y <> value Then
                 Modelo.NumBarras_Inf_Y = Math.Max(0, value)
                 OnPropertyChanged()
-                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+                NotificarRefuerzo()
             End If
         End Set
     End Property
@@ -263,7 +263,7 @@ Public Class TipoDadoVM
             If Modelo.Diametro_Barras_Inf_Y <> value Then
                 Modelo.Diametro_Barras_Inf_Y = If(value, "")
                 OnPropertyChanged()
-                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+                NotificarRefuerzo()
             End If
         End Set
     End Property
@@ -277,7 +277,7 @@ Public Class TipoDadoVM
             If Modelo.NumBarras_Sup_X <> value Then
                 Modelo.NumBarras_Sup_X = Math.Max(0, value)
                 OnPropertyChanged()
-                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+                NotificarRefuerzo()
             End If
         End Set
     End Property
@@ -290,7 +290,7 @@ Public Class TipoDadoVM
             If Modelo.Diametro_Barras_Sup_X <> value Then
                 Modelo.Diametro_Barras_Sup_X = If(value, "")
                 OnPropertyChanged()
-                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+                NotificarRefuerzo()
             End If
         End Set
     End Property
@@ -303,7 +303,7 @@ Public Class TipoDadoVM
             If Modelo.NumBarras_Sup_Y <> value Then
                 Modelo.NumBarras_Sup_Y = Math.Max(0, value)
                 OnPropertyChanged()
-                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+                NotificarRefuerzo()
             End If
         End Set
     End Property
@@ -316,10 +316,153 @@ Public Class TipoDadoVM
             If Modelo.Diametro_Barras_Sup_Y <> value Then
                 Modelo.Diametro_Barras_Sup_Y = If(value, "")
                 OnPropertyChanged()
-                RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+                NotificarRefuerzo()
             End If
         End Set
     End Property
+
+    ' ── Acero adicional ──────────────────────────────────────────
+    Public Property NumBarrasAd_Inf_X As Integer
+        Get
+            Return Modelo.NumBarrasAd_Inf_X
+        End Get
+        Set(value As Integer)
+            If Modelo.NumBarrasAd_Inf_X <> value Then
+                Modelo.NumBarrasAd_Inf_X = Math.Max(0, value)
+                OnPropertyChanged()
+                NotificarRefuerzo()
+            End If
+        End Set
+    End Property
+
+    Public Property Diametro_BarrasAd_Inf_X As String
+        Get
+            Return Modelo.Diametro_BarrasAd_Inf_X
+        End Get
+        Set(value As String)
+            If Modelo.Diametro_BarrasAd_Inf_X <> value Then
+                Modelo.Diametro_BarrasAd_Inf_X = If(value, "")
+                OnPropertyChanged()
+                NotificarRefuerzo()
+            End If
+        End Set
+    End Property
+
+    Public Property NumBarrasAd_Inf_Y As Integer
+        Get
+            Return Modelo.NumBarrasAd_Inf_Y
+        End Get
+        Set(value As Integer)
+            If Modelo.NumBarrasAd_Inf_Y <> value Then
+                Modelo.NumBarrasAd_Inf_Y = Math.Max(0, value)
+                OnPropertyChanged()
+                NotificarRefuerzo()
+            End If
+        End Set
+    End Property
+
+    Public Property Diametro_BarrasAd_Inf_Y As String
+        Get
+            Return Modelo.Diametro_BarrasAd_Inf_Y
+        End Get
+        Set(value As String)
+            If Modelo.Diametro_BarrasAd_Inf_Y <> value Then
+                Modelo.Diametro_BarrasAd_Inf_Y = If(value, "")
+                OnPropertyChanged()
+                NotificarRefuerzo()
+            End If
+        End Set
+    End Property
+
+    Public Property NumBarrasAd_Sup_X As Integer
+        Get
+            Return Modelo.NumBarrasAd_Sup_X
+        End Get
+        Set(value As Integer)
+            If Modelo.NumBarrasAd_Sup_X <> value Then
+                Modelo.NumBarrasAd_Sup_X = Math.Max(0, value)
+                OnPropertyChanged()
+                NotificarRefuerzo()
+            End If
+        End Set
+    End Property
+
+    Public Property Diametro_BarrasAd_Sup_X As String
+        Get
+            Return Modelo.Diametro_BarrasAd_Sup_X
+        End Get
+        Set(value As String)
+            If Modelo.Diametro_BarrasAd_Sup_X <> value Then
+                Modelo.Diametro_BarrasAd_Sup_X = If(value, "")
+                OnPropertyChanged()
+                NotificarRefuerzo()
+            End If
+        End Set
+    End Property
+
+    Public Property NumBarrasAd_Sup_Y As Integer
+        Get
+            Return Modelo.NumBarrasAd_Sup_Y
+        End Get
+        Set(value As Integer)
+            If Modelo.NumBarrasAd_Sup_Y <> value Then
+                Modelo.NumBarrasAd_Sup_Y = Math.Max(0, value)
+                OnPropertyChanged()
+                NotificarRefuerzo()
+            End If
+        End Set
+    End Property
+
+    Public Property Diametro_BarrasAd_Sup_Y As String
+        Get
+            Return Modelo.Diametro_BarrasAd_Sup_Y
+        End Get
+        Set(value As String)
+            If Modelo.Diametro_BarrasAd_Sup_Y <> value Then
+                Modelo.Diametro_BarrasAd_Sup_Y = If(value, "")
+                OnPropertyChanged()
+                NotificarRefuerzo()
+            End If
+        End Set
+    End Property
+
+    ' ── Total (base + adicional), el que usa el diseño ───────────
+    Public ReadOnly Property Total_Inf_X As String
+        Get
+            Return TextoTotal(False, "X")
+        End Get
+    End Property
+
+    Public ReadOnly Property Total_Inf_Y As String
+        Get
+            Return TextoTotal(False, "Y")
+        End Get
+    End Property
+
+    Public ReadOnly Property Total_Sup_X As String
+        Get
+            Return TextoTotal(True, "X")
+        End Get
+    End Property
+
+    Public ReadOnly Property Total_Sup_Y As String
+        Get
+            Return TextoTotal(True, "Y")
+        End Get
+    End Property
+
+    Private Function TextoTotal(superior As Boolean, lado As String) As String
+        Dim a = Modelo.AsTotal(superior, lado)
+        Return If(a > 0, $"{a:0.0} cm²", "—")
+    End Function
+
+    Private Sub NotificarRefuerzo()
+        OnPropertyChanged(NameOf(Total_Inf_X))
+        OnPropertyChanged(NameOf(Total_Inf_Y))
+        OnPropertyChanged(NameOf(Total_Sup_X))
+        OnPropertyChanged(NameOf(Total_Sup_Y))
+        RaiseEvent GeometriaCambiada(Me, EventArgs.Empty)
+    End Sub
 
     ' ── Estribos / confinamiento ─────────────────────────────────
     Public Property Diametro_Estribos As String

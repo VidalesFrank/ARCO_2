@@ -36,153 +36,9 @@ Partial Public Class DadoDetalleWindow
                                DibujarDado()
                                DibujarSTM()
                                DibujarDIPilote()
+                               DibujarSeccionPilote()
                                DibujarEscena3D()
                            End Sub
-    End Sub
-
-    Private Sub CanvasDIPilote_SizeChanged(sender As Object, e As SizeChangedEventArgs)
-        DibujarDIPilote()
-    End Sub
-
-    Private Sub CbPiloteDI_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
-        ' El VM ya invalidó DIPilote/DemandasDI; redibujamos.
-        DibujarDIPilote()
-    End Sub
-
-    ''' <summary>
-    ''' Dibuja el diagrama de interacción nominal φPn-φMn del pilote circular
-    ''' (polilínea cerrada de un lado del eje M, espejado al otro lado porque
-    ''' la sección circular es simétrica), con los puntos (Pu, |M|) por
-    ''' combinación encima. Diagnóstico visual del "¿trabaja por P o también
-    ''' flexiona?": dado rígido → puntos sobre el eje P; flexible → separados.
-    ''' </summary>
-    Private Sub DibujarDIPilote()
-        If CanvasDIPilote Is Nothing OrElse _vm Is Nothing Then Return
-        CanvasDIPilote.Children.Clear()
-
-        Dim di = _vm.DIPilote
-        Dim demandas = _vm.DemandasDI
-        Dim w = CanvasDIPilote.ActualWidth, h = CanvasDIPilote.ActualHeight
-        If w < 80 OrElse h < 80 Then Return
-
-        If di Is Nothing OrElse di.PhiMn.Count = 0 OrElse di.PhiPn.Count = 0 Then
-            Dim lbl As New TextBlock With {
-                .Text = "Sin diagrama: falta definir el refuerzo en Pilotes → Materiales y refuerzo.",
-                .Foreground = BuscarBrush("BrushTextoSecundario"),
-                .FontSize = 13
-            }
-            lbl.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
-            Canvas.SetLeft(lbl, (w - lbl.DesiredSize.Width) * 0.5)
-            Canvas.SetTop(lbl, (h - lbl.DesiredSize.Height) * 0.5)
-            CanvasDIPilote.Children.Add(lbl)
-            Return
-        End If
-
-        ' Extents. El DI está en unidades (kN, kN·m). El M siempre positivo
-        ' (lo espejamos al dibujar), P puede ir de Pmin (−) a P0 (+).
-        Dim pMax As Double = di.PhiPn.DefaultIfEmpty(CSng(0)).Max()
-        Dim pMin As Double = Math.Min(0, di.PhiPn.DefaultIfEmpty(CSng(0)).Min())
-        Dim mMax As Double = di.PhiMn.DefaultIfEmpty(CSng(0)).Max()
-        If demandas IsNot Nothing Then
-            For Each d In demandas
-                If d.Pu_kN > pMax Then pMax = d.Pu_kN
-                If d.Pu_kN < pMin Then pMin = d.Pu_kN
-                If d.Mu_kNm > mMax Then mMax = d.Mu_kNm
-            Next
-        End If
-        If mMax <= 0 Then mMax = 1
-        Dim mMin = -mMax * 0.05
-        Dim mFull = mMax * 1.1
-        Dim pFull_hi = pMax * 1.1
-        Dim pFull_lo = pMin - Math.Abs(pMax) * 0.05
-
-        Dim margen As Double = 60
-        Dim escM = (w - 2 * margen) / (mFull - mMin)
-        Dim escP = (h - 2 * margen) / (pFull_hi - pFull_lo)
-        Dim mX = Function(m As Double) margen + (m - mMin) * escM
-        Dim mY = Function(p As Double) h - margen - (p - pFull_lo) * escP
-
-        Dim brushEje = BuscarBrush("BrushTextoSecundario")
-        Dim brushDI = New SolidColorBrush(Color.FromRgb(64, 108, 170))
-        Dim brushPuntoOK = New SolidColorBrush(Color.FromRgb(45, 155, 85))
-        Dim brushPuntoNo = New SolidColorBrush(Color.FromRgb(200, 60, 60))
-
-        ' Ejes
-        CanvasDIPilote.Children.Add(New Line With {
-            .X1 = mX(0), .Y1 = margen * 0.5, .X2 = mX(0), .Y2 = h - margen * 0.5,
-            .Stroke = brushEje, .StrokeThickness = 1
-        })
-        CanvasDIPilote.Children.Add(New Line With {
-            .X1 = margen * 0.5, .Y1 = mY(0), .X2 = w - margen * 0.5, .Y2 = mY(0),
-            .Stroke = brushEje, .StrokeThickness = 1
-        })
-
-        ' Polilínea φPn-φMn: lado M ≥ 0 y su espejo en M ≤ 0 (la sección
-        ' circular es simétrica por rotación → mismo diagrama en ambos sentidos
-        ' de M). Cerramos la polilínea como polígono para rellenar la envolvente.
-        Dim ptsPos As New PointCollection()
-        Dim ptsNeg As New PointCollection()
-        For i = 0 To di.PhiMn.Count - 1
-            ptsPos.Add(New Point(mX(di.PhiMn(i)), mY(di.PhiPn(i))))
-            ptsNeg.Add(New Point(mX(-di.PhiMn(i)), mY(di.PhiPn(i))))
-        Next
-        ' Polígono cerrado: sube por el lado + y baja por el espejo invertido.
-        Dim ptsEnvolvente As New PointCollection()
-        For Each p In ptsPos
-            ptsEnvolvente.Add(p)
-        Next
-        For i = ptsNeg.Count - 1 To 0 Step -1
-            ptsEnvolvente.Add(ptsNeg(i))
-        Next
-        CanvasDIPilote.Children.Add(New System.Windows.Shapes.Polygon With {
-            .Points = ptsEnvolvente,
-            .Stroke = brushDI,
-            .StrokeThickness = 2,
-            .StrokeLineJoin = PenLineJoin.Round,
-            .Fill = New SolidColorBrush(Color.FromArgb(28, 64, 108, 170))
-        })
-
-        ' Puntos de demanda. Verde si φMn(Pu) / |M| alcanza el umbral del programa.
-        If demandas IsNot Nothing Then
-            For Each d In demandas
-                Dim phiMnPu = PiloteService.PhiMnEnP(di, d.Pu_kN)
-                Dim dentro = (phiMnPu >= 0 AndAlso d.Mu_kNm <= phiMnPu / PiloteService.UMBRAL_CD + 0.01)
-                Dim col = If(dentro, brushPuntoOK, brushPuntoNo)
-                Dim el As New Ellipse With {
-                    .Width = 9, .Height = 9,
-                    .Fill = col, .Stroke = Brushes.White, .StrokeThickness = 1.5,
-                    .ToolTip = $"{d.Combo} · Pu {d.Pu_kN:0.#} kN · |M| {d.Mu_kNm:0.0} kN·m"
-                }
-                Canvas.SetLeft(el, mX(d.Mu_kNm) - 4.5)
-                Canvas.SetTop(el, mY(d.Pu_kN) - 4.5)
-                CanvasDIPilote.Children.Add(el)
-            Next
-        End If
-
-        ' Etiquetas de ejes
-        Dim lblM As New TextBlock With {
-            .Text = "φMn [kN·m]", .Foreground = brushEje, .FontSize = 11
-        }
-        lblM.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
-        Canvas.SetLeft(lblM, w - lblM.DesiredSize.Width - margen * 0.5)
-        Canvas.SetTop(lblM, mY(0) + 4)
-        CanvasDIPilote.Children.Add(lblM)
-
-        Dim lblP As New TextBlock With {
-            .Text = "φPn [kN]", .Foreground = brushEje, .FontSize = 11
-        }
-        Canvas.SetLeft(lblP, mX(0) + 6)
-        Canvas.SetTop(lblP, margen * 0.3)
-        CanvasDIPilote.Children.Add(lblP)
-
-        ' Marca P0 y Pmin
-        Dim tickP0 As New TextBlock With {
-            .Text = $"φP0 = {di.PhiP0:0.#} kN",
-            .Foreground = brushDI, .FontSize = 10
-        }
-        Canvas.SetLeft(tickP0, mX(0) + 8)
-        Canvas.SetTop(tickP0, mY(di.PhiP0) - 14)
-        CanvasDIPilote.Children.Add(tickP0)
     End Sub
 
     ''' <summary>
@@ -828,25 +684,19 @@ Partial Public Class DadoDetalleWindow
         Dim colorEstribo = Color.FromRgb(&H7A, &H7A, &H7A)
         Dim colorLat = Color.FromRgb(&H8A, &H5A, &H5A)
 
-        ' Barras inferiores en X: NumBarras_Inf_X repartidas en Y, van de xMin+rec a xMax-rec.
-        DibujarBarrasEnDireccion(td.NumBarras_Inf_X, "X",
-                                 xMin + recLat, xMax - recLat,
-                                 yMin + recLat, yMax - recLat,
-                                 zInf, colorInf, td.Diametro_Barras_Inf_X)
-        ' Barras inferiores en Y: NumBarras_Inf_Y repartidas en X, van de yMin+rec a yMax-rec.
-        DibujarBarrasEnDireccion(td.NumBarras_Inf_Y, "Y",
-                                 xMin + recLat, xMax - recLat,
-                                 yMin + recLat, yMax - recLat,
-                                 zInf, colorInf, td.Diametro_Barras_Inf_Y)
-        ' Barras superiores.
-        DibujarBarrasEnDireccion(td.NumBarras_Sup_X, "X",
-                                 xMin + recLat, xMax - recLat,
-                                 yMin + recLat, yMax - recLat,
-                                 zSup, colorSup, td.Diametro_Barras_Sup_X)
-        DibujarBarrasEnDireccion(td.NumBarras_Sup_Y, "Y",
-                                 xMin + recLat, xMax - recLat,
-                                 yMin + recLat, yMax - recLat,
-                                 zSup, colorSup, td.Diametro_Barras_Sup_Y)
+        ' Las barras "X" se reparten a lo largo de X y son paralelas a Y (la misma
+        ' convención del cálculo; hasta 2026-12-17 aquí se dibujaban cruzadas).
+        For Each lado In {"X", "Y"}
+            Dim eje = If(lado = "X", "Y", "X")
+            For Each g In td.GruposBarras(False, lado)
+                DibujarBarrasEnDireccion(g.N, eje, xMin + recLat, xMax - recLat, yMin + recLat, yMax - recLat,
+                                         zInf, If(g.EsAdicional, PiloteOverviewWindow.ColorAdicional, colorInf), g.Barra, g.EsAdicional)
+            Next
+            For Each g In td.GruposBarras(True, lado)
+                DibujarBarrasEnDireccion(g.N, eje, xMin + recLat, xMax - recLat, yMin + recLat, yMax - recLat,
+                                         zSup, If(g.EsAdicional, PiloteOverviewWindow.ColorAdicional, colorSup), g.Barra, g.EsAdicional)
+            Next
+        Next
 
         ' Estribos: rectángulos cerrados en el plano (X,Y) × Z recorrido vertical.
         If td.Separacion_Estribos > 0 Then
@@ -891,25 +741,31 @@ Partial Public Class DadoDetalleWindow
     Private Sub DibujarBarrasEnDireccion(n As Integer, dir As String,
                                          xMin As Double, xMax As Double,
                                          yMin As Double, yMax As Double,
-                                         z As Double, c As Color, diamBarra As String)
+                                         z As Double, c As Color, diamBarra As String,
+                                         Optional intercalar As Boolean = False)
         If n <= 0 Then Return
         Dim db As Double = DadoChequeosService.DiametroBarraEnMm(diamBarra) / 1000.0
         If db <= 0 Then db = 0.016
         If dir = "X" Then
             ' Barras a lo largo de X, repartidas en Y.
-            Dim ys = RepartirCoords(n, yMin, yMax)
+            Dim ys = RepartirCoords(n, yMin, yMax, intercalar)
             For Each y In ys
                 DibujarCilindro3D((xMin + xMax) * 0.5, y, z, "X", xMax - xMin, c, db * 0.5)
             Next
         Else
-            Dim xs = RepartirCoords(n, xMin, xMax)
+            Dim xs = RepartirCoords(n, xMin, xMax, intercalar)
             For Each x In xs
                 DibujarCilindro3D(x, (yMin + yMax) * 0.5, z, "Y", yMax - yMin, c, db * 0.5)
             Next
         End If
     End Sub
 
-    Private Function RepartirCoords(n As Integer, cMin As Double, cMax As Double) As Double()
+    ''' <summary>Reparto uniforme de borde a borde; intercalar = al centro de n tramos iguales (acero adicional).</summary>
+    Friend Shared Function RepartirCoords(n As Integer, cMin As Double, cMax As Double,
+                                          Optional intercalar As Boolean = False) As Double()
+        If intercalar Then
+            Return Enumerable.Range(0, n).Select(Function(i) cMin + (i + 0.5) * (cMax - cMin) / n).ToArray()
+        End If
         If n = 1 Then Return New Double() {(cMin + cMax) * 0.5}
         Dim ds(n - 1) As Double
         Dim paso = (cMax - cMin) / (n - 1)

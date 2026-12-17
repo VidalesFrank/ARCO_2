@@ -57,6 +57,22 @@ Public Class cPilotes
     ''' <summary>Profundidad promedio de desplante [m] (para peso de suelo).</summary>
     Public Property ProfundidadDesplante As Double = 2.0
 
+    ''' <summary>
+    ''' Criterio del nodo superior (columna sobre el dado) que entra al C/D y al
+    ''' veredicto. False = con confinamiento √(A2/A1) ≤ 2 (C.10.14); True = solo el
+    ''' área de la columna (el de antes de 2026-12-17). Siempre se calculan los dos.
+    ''' </summary>
+    <OptionalField> Public NodoSuperiorSinConfinar As Boolean
+
+    ''' <summary>Versión del cálculo de los resultados guardados (0 = .esm anterior a 2026-12-17).</summary>
+    <OptionalField> Public VersionCalculo As Integer
+
+    ''' <summary>Hay resultados de un cálculo con otros criterios. Solo se avisa; no se recalcula solo.</summary>
+    Public Function ResultadosDesactualizados() As Boolean
+        Return VersionCalculo < PiloteService.VERSION_CALCULO AndAlso
+               Dados.Any(Function(d) d.Pu_Pilote_Max <> 0 OrElse PiloteVeredictoService.PeorCD(d) > 0)
+    End Function
+
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
         If TiposPilote Is Nothing Then TiposPilote = New List(Of TipoPilote)

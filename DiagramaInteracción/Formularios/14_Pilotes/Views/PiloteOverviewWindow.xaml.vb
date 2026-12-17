@@ -302,18 +302,19 @@ Partial Public Class PiloteOverviewWindow
         Next
 
         ' ── Capa INFERIOR ─────────────────────────────────────────
-        Dim nInf = If(_corteEsXX, td.NumBarras_Inf_X, td.NumBarras_Inf_Y)
-        Dim diaInf = If(_corteEsXX, td.Diametro_Barras_Inf_X, td.Diametro_Barras_Inf_Y)
-        DibujarCapaBarras(nInf, diaInf, mX, mZ, coordMin, coordMax,
-                          td.Recub_Lat, td.Recub_Inf,
-                          esc, New SolidColorBrush(Color.FromRgb(&H3C, &H60, &H9A)))
+        ' Base en azul / gris; adicional en ámbar, intercalado entre las de base.
+        Dim lado = If(_corteEsXX, "X", "Y")
+        Dim brAd As New SolidColorBrush(ColorAdicional)
+        For Each g In td.GruposBarras(False, lado)
+            DibujarCapaBarras(g.N, g.Barra, mX, mZ, coordMin, coordMax, td.Recub_Lat, td.Recub_Inf, esc,
+                              If(g.EsAdicional, brAd, New SolidColorBrush(Color.FromRgb(&H3C, &H60, &H9A))), g.EsAdicional)
+        Next
 
         ' ── Capa SUPERIOR ─────────────────────────────────────────
-        Dim nSup = If(_corteEsXX, td.NumBarras_Sup_X, td.NumBarras_Sup_Y)
-        Dim diaSup = If(_corteEsXX, td.Diametro_Barras_Sup_X, td.Diametro_Barras_Sup_Y)
-        DibujarCapaBarras(nSup, diaSup, mX, mZ, coordMin, coordMax,
-                          td.Recub_Lat, td.Espesor - td.Recub_Sup,
-                          esc, New SolidColorBrush(Color.FromRgb(&H5A, &H5A, &H5A)))
+        For Each g In td.GruposBarras(True, lado)
+            DibujarCapaBarras(g.N, g.Barra, mX, mZ, coordMin, coordMax, td.Recub_Lat, td.Espesor - td.Recub_Sup, esc,
+                              If(g.EsAdicional, brAd, New SolidColorBrush(Color.FromRgb(&H5A, &H5A, &H5A))), g.EsAdicional)
+        Next
 
         ' ── BARRAS LATERALES (si son dado profundo) ───────────────
         Dim nLat = If(_corteEsXX, td.NumBarras_Lat_X, td.NumBarras_Lat_Y)
@@ -380,7 +381,9 @@ Partial Public Class PiloteOverviewWindow
 
         ' ── Etiqueta del corte ────────────────────────────────────
         Dim lbl As New TextBlock With {
-            .Text = $"Corte {If(_corteEsXX, "X-X", "Y-Y")} · h={td.Espesor:0.00} m · ancho={anchoDado:0.00} m",
+            .Text = $"Corte {If(_corteEsXX, "X-X", "Y-Y")} · h={td.Espesor:0.00} m · ancho={anchoDado:0.00} m" &
+                If(td.GruposBarras(False, lado).Concat(td.GruposBarras(True, lado)).Any(Function(g) g.EsAdicional),
+                   " · naranja = acero adicional", ""),
             .FontSize = 11,
             .Foreground = BuscarBrush("BrushTextoSecundario")
         }
@@ -388,17 +391,18 @@ Partial Public Class PiloteOverviewWindow
         CanvasAlzado.Children.Add(lbl)
     End Sub
 
+    ''' <summary>Acero adicional del dado, en la sección y en la vista 3D.</summary>
+    Friend Shared ReadOnly ColorAdicional As Color = Color.FromRgb(&HD0, &H7A, &H1F)
+
     Private Sub DibujarCapaBarras(n As Integer, diam As String,
                                   mX As Func(Of Double, Double), mZ As Func(Of Double, Double),
                                   coordMin As Double, coordMax As Double,
                                   recLat As Double, zMundo As Double,
-                                  esc As Double, br As Brush)
+                                  esc As Double, br As Brush,
+                                  Optional intercalar As Boolean = False)
         If n <= 0 Then Return
-        Dim ancho = coordMax - coordMin - 2 * recLat
-        Dim xi = coordMin + recLat
         Dim rPx = Math.Max(3.0, DadoChequeosService.DiametroBarraEnMm(diam) / 2.0 * esc / 1000.0)
-        For i = 0 To n - 1
-            Dim xpos = If(n = 1, (coordMin + coordMax) * 0.5, xi + i * (ancho / (n - 1)))
+        For Each xpos In DadoDetalleWindow.RepartirCoords(n, coordMin + recLat, coordMax - recLat, intercalar)
             DibujarCirculoBarra(mX(xpos), mZ(zMundo), rPx, br)
         Next
     End Sub

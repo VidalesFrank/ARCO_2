@@ -106,9 +106,10 @@ Public Module DadoChequeosService
             ' La pila se revisa con PilaService (PiloteService.EvaluarPilas).
             If tpPil Is Nothing OrElse tpPil.RefuerzoPorDefinir OrElse tpPil.EsPila() Then Continue For
             Dim di = If(tpPil.Tipo = eTipoPilote.Micropilote, Nothing, PiloteService.DiagramaInteraccionPilote(tpPil))
+            PiloteService.CalcularCDDemandas(demandas, tpPil, di)
             For Each q In demandas
-                If q.Mu_kNm <= 0.01 Then Continue For
-                Dim cd = If(di Is Nothing, 0.01, PiloteService.FlexoConDiagrama(di, q.Pu_kN, q.Mx_kNm, q.My_kNm).CD)
+                If q.Mu_kNm <= 0.01 Then Continue For      ' solo axial: chequeo estructural
+                Dim cd = q.CD
                 If res.CD_Pilote(i) = 0 OrElse cd < res.CD_Pilote(i) Then res.CD_Pilote(i) = cd
                 If cd < cdMin Then
                     cdMin = cd
@@ -282,10 +283,10 @@ Public Module DadoChequeosService
 
         Dim esX = (direccion = "X")
         ' Barras paralelas al eje del tensor (acero que lo resiste):
-        Dim numBarras = If(esX, tipoDado.NumBarras_Inf_Y, tipoDado.NumBarras_Inf_X)
-        If numBarras <= 0 Then Return r
-        Dim diametro = If(esX, tipoDado.Diametro_Barras_Inf_Y, tipoDado.Diametro_Barras_Inf_X)
-        Dim db_mm = DiametroBarraEnMm(diametro)
+        Dim grupos = tipoDado.GruposBarras(False, If(esX, "Y", "X"))
+        If grupos.Count = 0 Then Return r
+        ' Base y adicional: gobierna la barra de mayor diámetro.
+        Dim db_mm = grupos.Max(Function(g) DiametroBarraEnMm(g.Barra))
 
         r.Ld_Req_m = LdRequerida(tipoDado.Fy, tipoDado.Fc, db_mm)
 
@@ -378,14 +379,10 @@ Public Module DadoChequeosService
         r.AsMinX_cm2 = CUANTIA_MIN_FLEXION * bX * h * 10000.0  ' barras EN X → b = bX
         r.AsMinY_cm2 = CUANTIA_MIN_FLEXION * bY * h * 10000.0  ' barras EN Y → b = bY
 
-        Dim AsInfX_cm2 = tipoDado.NumBarras_Inf_X *
-                        Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Inf_X) / 100.0
-        Dim AsInfY_cm2 = tipoDado.NumBarras_Inf_Y *
-                        Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Inf_Y) / 100.0
-        Dim AsSupX_cm2 = tipoDado.NumBarras_Sup_X *
-                        Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Sup_X) / 100.0
-        Dim AsSupY_cm2 = tipoDado.NumBarras_Sup_Y *
-                        Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Sup_Y) / 100.0
+        Dim AsInfX_cm2 = tipoDado.AsTotal(False, "X")
+        Dim AsInfY_cm2 = tipoDado.AsTotal(False, "Y")
+        Dim AsSupX_cm2 = tipoDado.AsTotal(True, "X")
+        Dim AsSupY_cm2 = tipoDado.AsTotal(True, "Y")
 
         r.AsProvX_cm2 = AsInfX_cm2 + AsSupX_cm2
         r.AsProvY_cm2 = AsInfY_cm2 + AsSupY_cm2
@@ -566,12 +563,10 @@ Public Module DadoChequeosService
         ' a lo largo del lado X → son perpendiculares al eje X → PARALELAS AL
         ' EJE Y. Por eso cuando la viga va en X (esX=True), su acero paralelo
         ' es "NumBarras_Inf_Y" (barras repartidas a lo largo de Y).
-        Dim nInf = If(esX, td.NumBarras_Inf_Y, td.NumBarras_Inf_X)
-        Dim dInf = If(esX, td.Diametro_Barras_Inf_Y, td.Diametro_Barras_Inf_X)
-        Dim nSup = If(esX, td.NumBarras_Sup_Y, td.NumBarras_Sup_X)
-        Dim dSup = If(esX, td.Diametro_Barras_Sup_Y, td.Diametro_Barras_Sup_X)
-        res.As_Prov_Inf_cm2 = If(nInf > 0, nInf * Funciones_00_Varias.AreaRefuerzo(dInf) / 100.0, 0)
-        res.As_Prov_Sup_cm2 = If(nSup > 0, nSup * Funciones_00_Varias.AreaRefuerzo(dSup) / 100.0, 0)
+        ' Base + adicional.
+        Dim ladoBarras = If(esX, "Y", "X")
+        res.As_Prov_Inf_cm2 = td.AsTotal(False, ladoBarras)
+        res.As_Prov_Sup_cm2 = td.AsTotal(True, ladoBarras)
         res.As_Req_Inf_cm2 = AsRequeridaFlexion(res.Mu_Pos, td.Fy, d)
         res.As_Req_Sup_cm2 = AsRequeridaFlexion(res.Mu_Neg, td.Fy, d)
 
@@ -738,6 +733,8 @@ Public Module DadoChequeosService
     ''' </summary>
     Public Sub EvaluarTodos(contenedor As cPilotes)
         If contenedor Is Nothing Then Return
+        ' Es el último de los tres evaluadores: el resultado queda con los criterios de hoy.
+        contenedor.VersionCalculo = PiloteService.VERSION_CALCULO
 
         For Each d In contenedor.Dados
             d.CD_Punzonamiento = 0

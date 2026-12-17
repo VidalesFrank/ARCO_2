@@ -176,6 +176,8 @@ Public Class Form_01_00_PagInfoPilas
 
         Form_01_PagPilas.ExportarToolStripMenuItem.Enabled = True
         Form_01_PagPilas.VerToolStripMenuItem.Enabled = True
+        Proyecto.Elementos.Pilas.VersionCalculo = PilaService.VERSION_CALCULO
+        Form_01_PagPilas.ActualizarAvisoVersion()
         MessageBox.Show("Análisis Finalizado con Éxito.", "Ejecución de Análisis", MessageBoxButtons.OK, MessageBoxIcon.Information)
         Catch ex As FormatException
             Logger.Warning("Form_01_00_PagInfoPilas.Button1_Click", "Dato de entrada inválido: " & ex.Message)

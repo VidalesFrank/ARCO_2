@@ -215,6 +215,59 @@ Public Class DadoChequeosTests
         Assert.IsTrue(rCM.CD_Minimo > 1.0, $"CD mínimo debe cumplir, obtuvo {rCM.CD_Minimo}")
     End Sub
 
+    ' ─── Acero base + adicional ───────────────────────────────────
+
+    ''' <summary>20 #6 repartidas en 10 base + 10 adicionales dan lo mismo que 20 #6 de base.</summary>
+    <TestMethod>
+    Public Sub AceroAdicional_ElDisenoUsaElTotal()
+        Dim resultado = Function(base As Integer, adic As Integer) As Dado
+                            Dim c = ContenedorBase()
+                            c.Dados(0).Combinaciones.Add(New CombinacionDado With {.LoadCase = "Du2", .FZ = -800, .MX = 900, .MY = 700})
+                            c.ListA_Combinaciones_Design.Add("Du2")
+                            With c.TiposDado(0)
+                                .NumBarras_Inf_X = base : .NumBarras_Inf_Y = base
+                                .NumBarras_Sup_X = base : .NumBarras_Sup_Y = base
+                                .Diametro_Barras_Sup_X = "#6" : .Diametro_Barras_Sup_Y = "#6"
+                                .NumBarrasAd_Inf_X = adic : .NumBarrasAd_Inf_Y = adic
+                                .NumBarrasAd_Sup_X = adic : .NumBarrasAd_Sup_Y = adic
+                                .Diametro_BarrasAd_Inf_X = "#6" : .Diametro_BarrasAd_Inf_Y = "#6"
+                                .Diametro_BarrasAd_Sup_X = "#6" : .Diametro_BarrasAd_Sup_Y = "#6"
+                            End With
+                            PiloteService.EvaluarTodos(c) : STMService.EvaluarTodos(c) : DadoChequeosService.EvaluarTodos(c)
+                            Return c.Dados(0)
+                        End Function
+        Dim solo = resultado(10, 0), todo = resultado(20, 0), partido = resultado(10, 10)
+        For Each f As Func(Of Dado, Double) In New Func(Of Dado, Double)() {
+                Function(d) d.CD_STM_Tensor_X, Function(d) d.CD_STM_Tensor_Y, Function(d) d.CD_Flexion_X,
+                Function(d) d.CD_Flexion_Y, Function(d) d.CD_Cuantia_Minima}
+            Assert.AreEqual(f(todo), f(partido), 1.0E-9)
+            Assert.IsTrue(f(partido) > f(solo) AndAlso f(solo) > 0)
+        Next
+    End Sub
+
+    ''' <summary>Cada zona es independiente y X no se mezcla con Y.</summary>
+    <TestMethod>
+    Public Sub AceroAdicional_CadaZonaPorSeparado()
+        Dim td As New TipoDado With {
+            .NumBarras_Inf_X = 20, .Diametro_Barras_Inf_X = "#6", .NumBarrasAd_Inf_X = 10, .Diametro_BarrasAd_Inf_X = "#5",
+            .NumBarrasAd_Sup_Y = 8, .Diametro_BarrasAd_Sup_Y = "#4"}
+        Assert.AreEqual((20 * Funciones_00_Varias.AreaRefuerzo("#6") + 10 * Funciones_00_Varias.AreaRefuerzo("#5")) / 100, td.AsTotal(False, "X"), 0.001)
+        Assert.AreEqual("20 × #6 + 10 × #5", td.TextoRefuerzo(False, "X"))
+        Assert.AreEqual(0.0, td.AsTotal(False, "Y"))
+        Assert.AreEqual(0.0, td.AsTotal(True, "X"))
+        Assert.AreEqual("8 × #4", td.TextoRefuerzo(True, "Y"))
+    End Sub
+
+    <TestMethod>
+    Public Sub AceroAdicional_DesarrolloConLaBarraMayor()
+        Dim td = ContenedorBase().TiposDado(0)
+        Dim antes = DadoChequeosService.EvaluarLongitudDesarrollo(td, "X").Ld_Req_m
+        td.NumBarrasAd_Inf_Y = 5 : td.Diametro_BarrasAd_Inf_Y = "#8"
+        Assert.IsTrue(DadoChequeosService.EvaluarLongitudDesarrollo(td, "X").Ld_Req_m > antes)
+        td.Diametro_BarrasAd_Inf_Y = "#4"
+        Assert.AreEqual(antes, DadoChequeosService.EvaluarLongitudDesarrollo(td, "X").Ld_Req_m, 1.0E-9)
+    End Sub
+
     ' ─── Barras circulares + flexo-compresión ─────────────────────
 
     <TestMethod>

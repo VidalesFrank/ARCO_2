@@ -19,6 +19,7 @@ Namespace My
         ) Handles Me.Startup
 
             System.Windows.Forms.Application.EnableVisualStyles()
+            ChromeSeguro.Activar()
 
         End Sub
 

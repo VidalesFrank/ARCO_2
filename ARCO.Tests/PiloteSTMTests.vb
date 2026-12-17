@@ -142,11 +142,52 @@ Public Class PiloteSTMTests
         Next
     End Sub
 
+    ''' <summary>Por defecto: 0.65·0.85·21·0.16·2 = 3713 kN → 0.93. Los dos criterios quedan a la vista.</summary>
+    <TestMethod>
+    Public Sub NodoSuperior_ConfinadoPorDefecto_YLosDosCriterios()
+        Dim c = ContenedorBase()
+        Dim k = Evaluar(c).Modelo.Comparacion
+        Assert.AreEqual(2.0, k.Factor, 1.0E-9)
+        Assert.AreEqual(3712.8, k.PhiFn_Confinado, 0.5)
+        Assert.AreEqual(0.93, k.CD_Confinado, 1.0E-9)
+        Assert.AreEqual(0.54, k.CD_SinConfinar, 1.0E-9)
+        Assert.AreEqual(0.93, Evaluar(c).Modelo.NodoSuperior.CD, 1.0E-9)
+        c.NodoSuperiorSinConfinar = True
+        Assert.AreEqual(0.54, Evaluar(c).Modelo.NodoSuperior.CD, 1.0E-9)
+        Assert.AreEqual(0.93, Evaluar(c).Modelo.Comparacion.CD_Confinado, 1.0E-9)
+    End Sub
+
+    ''' <summary>A2 sale de la geometría: borde, pendiente 2:1, giro, esquina entrante y vecina.</summary>
+    <TestMethod>
+    Public Sub NodoSuperior_A2_SegunLaGeometria()
+        Dim td As New TipoDado With {.Espesor = 0.5, .Poligono = PiloteService.GenerarPoligonoRectangular(3, 3)}
+        Dim hacer = Function(x As Double, y As Double, ang As Double, lado As Double) As ModeloSTM
+                        Return New ModeloSTM With {.LadoColX = lado, .LadoColY = lado, .AnguloColumnaRel = ang,
+                                                   .NodoSuperior = New NodoSTM With {.X = x, .Y = y}}
+                    End Function
+        ' Centrada: manda 2h = 1.0 → lado 0.4 + 2.0.
+        Assert.AreEqual(2.4 ^ 2, STMService.AreaA2(td, hacer(0, 0, 0, 0.4)), 0.001)
+        ' A 0.10 m del borde: e = 0.10.
+        Assert.AreEqual(0.6 ^ 2, STMService.AreaA2(td, hacer(1.2, 0, 0, 0.4)), 0.001)
+        ' En el borde: sin confinamiento.
+        Assert.AreEqual(0.16, STMService.AreaA2(td, hacer(1.3, 0, 0, 0.4)), 0.001)
+        ' Girada 45°: la esquina del cuadrado crecido toca el borde a 1.5 m → lado = 1.5·√2.
+        Assert.AreEqual(4.5, STMService.AreaA2(td, hacer(0, 0, 45, 0.4)), 0.001)
+        ' Columna vecina a 0.30 m libres: e = 0.15.
+        Dim m = hacer(0, 0, 0, 0.4) : m.ExpansionMaxima = 0.15
+        Assert.AreEqual(0.7 ^ 2, STMService.AreaA2(td, m), 0.001)
+        ' En L con la esquina entrante en (0.5, 0.5): e = 0.5 − 0.2.
+        td.Poligono = New List(Of Punto2D) From {New Punto2D(-1.5, -1.5), New Punto2D(1.5, -1.5), New Punto2D(1.5, 0.5),
+                                                New Punto2D(0.5, 0.5), New Punto2D(0.5, 1.5), New Punto2D(-1.5, 1.5)}
+        Assert.AreEqual(1.0, STMService.AreaA2(td, hacer(0, 0, 0, 0.4)), 0.001)
+    End Sub
+
     <TestMethod>
     Public Sub Modelo_NodoSuperior_CDUsaLadoColumna()
         ' φFn = 0.75 · (0.85·1.0·21) · (0.4·0.4) · 1000 ≈ 2142 kN
         ' C/D = 2142 / 4000 ≈ 0.54 (no cumple — columna pequeña para esta carga)
         Dim c = ContenedorBase()
+        c.NodoSuperiorSinConfinar = True
         Dim r = Evaluar(c)
         Assert.IsTrue(r.Modelo.NodoSuperior.CD > 0.50 AndAlso r.Modelo.NodoSuperior.CD < 0.58,
             $"C/D nodo superior fuera de rango: {r.Modelo.NodoSuperior.CD:0.00}")

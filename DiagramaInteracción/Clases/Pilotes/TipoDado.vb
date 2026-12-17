@@ -74,6 +74,8 @@ Public Class TipoDado
     <OptionalField> Public Beta_Puntal As Double = 0.75
 
     ' ── Refuerzo inferior del dado (tensores del STM) ─────────────
+    ' Estos campos son el acero BASE; el ADICIONAL va en NumBarrasAd_*. Todo chequeo
+    ' usa el total: AsTotal(superior, lado), no NumBarras_* directamente.
     ''' <summary>Nº de barras inferiores en dirección X (toda la cara inferior).</summary>
     <OptionalField> Public NumBarras_Inf_X As Integer = 0
 
@@ -91,6 +93,54 @@ Public Class TipoDado
     <OptionalField> Public Diametro_Barras_Sup_X As String = "#5"
     <OptionalField> Public NumBarras_Sup_Y As Integer = 0
     <OptionalField> Public Diametro_Barras_Sup_Y As String = "#5"
+
+    ' ── Acero adicional (desde 2026-12-17) ────────────────────────
+    ' Mismo significado de X/Y que la base. 0 barras = sin adicional (.esm viejos).
+    <OptionalField> Public NumBarrasAd_Inf_X As Integer = 0
+    <OptionalField> Public Diametro_BarrasAd_Inf_X As String = "#5"
+    <OptionalField> Public NumBarrasAd_Inf_Y As Integer = 0
+    <OptionalField> Public Diametro_BarrasAd_Inf_Y As String = "#5"
+    <OptionalField> Public NumBarrasAd_Sup_X As Integer = 0
+    <OptionalField> Public Diametro_BarrasAd_Sup_X As String = "#5"
+    <OptionalField> Public NumBarrasAd_Sup_Y As Integer = 0
+    <OptionalField> Public Diametro_BarrasAd_Sup_Y As String = "#5"
+
+    ''' <summary>
+    ''' Grupos de barras (base y adicional) de una cara. lado = "X" o "Y": lado a lo
+    ''' largo del cual se REPARTEN; las barras "X" son paralelas al eje Y.
+    ''' Omite los grupos sin barras.
+    ''' </summary>
+    Public Function GruposBarras(superior As Boolean, lado As String) As List(Of GrupoBarrasDado)
+        Dim b, a As GrupoBarrasDado
+        If superior Then
+            If lado = "X" Then
+                b = New GrupoBarrasDado(NumBarras_Sup_X, Diametro_Barras_Sup_X, False)
+                a = New GrupoBarrasDado(NumBarrasAd_Sup_X, Diametro_BarrasAd_Sup_X, True)
+            Else
+                b = New GrupoBarrasDado(NumBarras_Sup_Y, Diametro_Barras_Sup_Y, False)
+                a = New GrupoBarrasDado(NumBarrasAd_Sup_Y, Diametro_BarrasAd_Sup_Y, True)
+            End If
+        Else
+            If lado = "X" Then
+                b = New GrupoBarrasDado(NumBarras_Inf_X, Diametro_Barras_Inf_X, False)
+                a = New GrupoBarrasDado(NumBarrasAd_Inf_X, Diametro_BarrasAd_Inf_X, True)
+            Else
+                b = New GrupoBarrasDado(NumBarras_Inf_Y, Diametro_Barras_Inf_Y, False)
+                a = New GrupoBarrasDado(NumBarrasAd_Inf_Y, Diametro_BarrasAd_Inf_Y, True)
+            End If
+        End If
+        Return {b, a}.Where(Function(g) g.N > 0).ToList()
+    End Function
+
+    ''' <summary>As total de la cara, base + adicional [cm²]. Es el que usa todo el diseño.</summary>
+    Public Function AsTotal(superior As Boolean, lado As String) As Double
+        Return GruposBarras(superior, lado).Sum(Function(g) g.As_cm2)
+    End Function
+
+    ''' <summary>"20 × #6 + 10 × #5"; "" si no hay barras.</summary>
+    Public Function TextoRefuerzo(superior As Boolean, lado As String) As String
+        Return String.Join(" + ", GruposBarras(superior, lado).Select(Function(g) $"{g.N} × {g.Barra}"))
+    End Function
 
     ' ── Estribos / confinamiento ──────────────────────────────────
     ''' <summary>Diámetro de la barra del estribo (típicamente #3 o #4).</summary>
@@ -138,6 +188,10 @@ Public Class TipoDado
         If Diametro_Barras_Inf_Y Is Nothing Then Diametro_Barras_Inf_Y = "#5"
         If Diametro_Barras_Sup_X Is Nothing Then Diametro_Barras_Sup_X = "#5"
         If Diametro_Barras_Sup_Y Is Nothing Then Diametro_Barras_Sup_Y = "#5"
+        If Diametro_BarrasAd_Inf_X Is Nothing Then Diametro_BarrasAd_Inf_X = "#5"
+        If Diametro_BarrasAd_Inf_Y Is Nothing Then Diametro_BarrasAd_Inf_Y = "#5"
+        If Diametro_BarrasAd_Sup_X Is Nothing Then Diametro_BarrasAd_Sup_X = "#5"
+        If Diametro_BarrasAd_Sup_Y Is Nothing Then Diametro_BarrasAd_Sup_Y = "#5"
         If Diametro_Estribos Is Nothing Then Diametro_Estribos = "#3"
         If Separacion_Estribos <= 0 Then Separacion_Estribos = 0.20
         If Ramas_Estribos_V <= 0 Then Ramas_Estribos_V = 2
@@ -164,6 +218,25 @@ Public Class TipoDado
         Return $"{Nombre} ({Pilotes.Count} pilotes)"
     End Function
 
+End Class
+
+''' <summary>Un grupo de barras iguales de una cara del dado (base o adicional).</summary>
+Public Class GrupoBarrasDado
+    Public ReadOnly N As Integer
+    Public ReadOnly Barra As String
+    Public ReadOnly EsAdicional As Boolean
+
+    Public Sub New(n As Integer, barra As String, esAdicional As Boolean)
+        Me.N = n
+        Me.Barra = If(barra, "")
+        Me.EsAdicional = esAdicional
+    End Sub
+
+    Public ReadOnly Property As_cm2 As Double
+        Get
+            Return N * Funciones_00_Varias.AreaRefuerzo(Barra) / 100.0
+        End Get
+    End Property
 End Class
 
 ''' <summary>

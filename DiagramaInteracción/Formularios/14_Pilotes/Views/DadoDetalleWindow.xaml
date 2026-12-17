@@ -299,6 +299,7 @@
 
         <!-- ═════════════════ PESTAÑA STM (NSR-10 C.23) ═════════════════ -->
         <TabItem Header="STM (NSR-10 C.23)" Visibility="{Binding TieneDado, Converter={StaticResource BoolVis}}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
             <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="460"/>
@@ -307,7 +308,8 @@
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="620"/>
                 </Grid.RowDefinitions>
 
                 <!-- KPIs del STM -->
@@ -388,8 +390,63 @@
                     </Border>
                 </UniformGrid>
 
+                <!-- Nodo superior: los dos criterios a la vista -->
+                <Border Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource Card}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Nodo superior — llegada de la columna (dos criterios)" Margin="0,0,0,2"
+                                   FontFamily="{DynamicResource FuenteDisplay}" FontSize="14"
+                                   Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                        <TextBlock FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap" Foreground="{DynamicResource BrushTextoSecundario}"
+                                   Text="Solo columna: 0.75·0.85·f'c·A1 (nodo CCC). Confinado: 0.65·0.85·f'c·A1·√(A2/A1) ≤ 2 (C.10.14). El criterio del veredicto se elige en Resultados."/>
+                        <DataGrid ItemsSource="{Binding NodosSuperiores}"
+                                  AutoGenerateColumns="False" HeadersVisibility="Column"
+                                  CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                                  GridLinesVisibility="Horizontal"
+                                  HorizontalGridLinesBrush="{DynamicResource BrushBordeTenue}"
+                                  Background="Transparent" BorderThickness="0"
+                                  RowHeight="26" FontSize="11" MaxHeight="140">
+                            <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Columna" Binding="{Binding Columna}" Width="80"/>
+                                    <DataGridTextColumn Header="Pu nodo [kN]" Binding="{Binding Pu, StringFormat={}{0:0}}" Width="90"/>
+                                    <DataGridTextColumn Header="P columna [kN]" Binding="{Binding P_Columna, StringFormat={}{0:0}}" Width="100"/>
+                                    <DataGridTextColumn Header="Combinación de P" Binding="{Binding Combo_P}" Width="*"/>
+                                    <DataGridTextColumn Header="A1 [m²]" Binding="{Binding A1, StringFormat={}{0:0.000}}" Width="70"/>
+                                    <DataGridTextColumn Header="A2 [m²]" Binding="{Binding A2, StringFormat={}{0:0.000}}" Width="70"/>
+                                    <DataGridTextColumn Header="√(A2/A1)" Binding="{Binding Factor, StringFormat={}{0:0.00}}" Width="70"/>
+                                    <DataGridTextColumn Header="φFn columna [kN]" Binding="{Binding PhiFn_SinConfinar, StringFormat={}{0:0}}" Width="110"/>
+                                    <DataGridTemplateColumn Header="C/D columna" Width="80">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Border Padding="8,2" CornerRadius="4" HorizontalAlignment="Center" Margin="0,2"
+                                                        Background="{Binding CD_SinConfinar, Converter={StaticResource CDColor}}">
+                                                    <TextBlock Text="{Binding CD_SinConfinar, Converter={StaticResource CDTexto}}"
+                                                               Foreground="White" FontSize="11"
+                                                               FontFamily="{DynamicResource FuenteDisplay}"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="φFn conf. [kN]" Binding="{Binding PhiFn_Confinado, StringFormat={}{0:0}}" Width="100"/>
+                                    <DataGridTemplateColumn Header="C/D conf." Width="80">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Border Padding="8,2" CornerRadius="4" HorizontalAlignment="Center" Margin="0,2"
+                                                        Background="{Binding CD_Confinado, Converter={StaticResource CDColor}}">
+                                                    <TextBlock Text="{Binding CD_Confinado, Converter={StaticResource CDTexto}}"
+                                                               Foreground="White" FontSize="11"
+                                                               FontFamily="{DynamicResource FuenteDisplay}"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Veredicto con" Binding="{Binding CriterioUsado}" Width="100"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Border>
+
                 <!-- Diagrama en elevación del modelo STM -->
-                <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource Card}" Padding="16">
+                <Border Grid.Row="2" Grid.Column="0" Style="{StaticResource Card}" Padding="16">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -426,7 +483,7 @@
                 </Border>
 
                 <!-- Tablas apiladas: puntales + tensores + nodos -->
-                <Grid Grid.Row="1" Grid.Column="2">
+                <Grid Grid.Row="2" Grid.Column="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="12"/>
@@ -555,6 +612,7 @@
                     </Border>
                 </Grid>
             </Grid>
+            </ScrollViewer>
         </TabItem>
 
         <!-- ═════════════════ PESTAÑA CHEQUEOS ADICIONALES ═════════════════ -->
@@ -886,12 +944,12 @@
         </TabItem>
 
         <!-- ═════════════════ PESTAÑA PILOTE (flexo-comp) ═════════════════ -->
-        <TabItem Header="Pilote (flexo-comp)">
+        <TabItem x:Name="TabDI" Header="Pilote (flexo-comp)">
             <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="20"/>
-                    <ColumnDefinition Width="360"/>
+                    <ColumnDefinition Width="*" MinWidth="360"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="1.3*" MinWidth="420"/>
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -899,79 +957,158 @@
                 </Grid.RowDefinitions>
 
                 <Border Grid.Row="0" Grid.ColumnSpan="3" Style="{StaticResource Card}" Padding="18,12" Margin="0,0,0,12">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="DIAGRAMA DE INTERACCIÓN DEL PILOTE" FontSize="11"
-                                       Foreground="{DynamicResource BrushTextoSecundario}"/>
-                            <TextBlock Text="{Binding DIEncabezado}" FontSize="13"
-                                       Margin="0,4,0,2"
+                    <DockPanel>
+                        <Canvas x:Name="CanvasSeccionDI" DockPanel.Dock="Left" Width="104" Height="104" Margin="0,0,18,0" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="CbPiloteDI" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="14,0,0,0"
+                                  ItemsSource="{Binding PilotesSeleccionables, Mode=OneWay}"
+                                  SelectedValuePath="Indice"
+                                  SelectedValue="{Binding IndicePiloteDI, Mode=TwoWay}"
+                                  DisplayMemberPath="Etiqueta"
+                                  MinWidth="280" FontSize="12"
+                                  SelectionChanged="CbPiloteDI_SelectionChanged"/>
+                        <StackPanel>
+                            <TextBlock Text="{Binding DIEncabezado, Mode=OneWay}" FontSize="13" TextWrapping="Wrap"
                                        Foreground="{DynamicResource BrushTextoPrincipal}"/>
-                            <TextBlock Text="{Binding DIDiagnostico}" FontSize="11.5" TextWrapping="Wrap"
+                            <TextBlock Text="{Binding DIDiagnostico, Mode=OneWay}" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,0,10"
                                        Foreground="{DynamicResource BrushTextoSecundario}"/>
+                            <WrapPanel>
+                                <StackPanel Margin="0,0,26,8">
+                                    <TextBlock Text="C/D MÍNIMO" FontSize="10.5" Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                    <Border Padding="10,1" CornerRadius="4" Margin="0,2,0,0" HorizontalAlignment="Left"
+                                            Background="{Binding DI_CDMinimo, Mode=OneWay, Converter={StaticResource CDColor}}">
+                                        <TextBlock Text="{Binding DI_CDMinimo, Mode=OneWay, Converter={StaticResource CDTexto}}" Foreground="White"
+                                                   FontSize="15" FontFamily="{DynamicResource FuenteDisplay}"/>
+                                    </Border>
+                                </StackPanel>
+                            <StackPanel Margin="0,0,26,8">
+                                <TextBlock Text="GOBIERNA" FontSize="10.5" Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding DI_Gobierna, Mode=OneWay}" FontSize="14" Margin="0,3,0,0"
+                                           FontFamily="{DynamicResource FuenteDisplay}" Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,26,8">
+                                <TextBlock Text="NO CUMPLEN" FontSize="10.5" Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding DI_NoCumplen, Mode=OneWay}" FontSize="14" Margin="0,3,0,0"
+                                           FontFamily="{DynamicResource FuenteDisplay}" Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,26,8">
+                                <TextBlock Text="φPn,máx / φTn" FontSize="10.5" Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding DI_Resistencias, Mode=OneWay}" FontSize="14" Margin="0,3,0,0"
+                                           FontFamily="{DynamicResource FuenteDisplay}" Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,26,8">
+                                <TextBlock Text="φMn CON P = 0 / MÁXIMO" FontSize="10.5" Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding DI_Momentos, Mode=OneWay}" FontSize="14" Margin="0,3,0,0"
+                                           FontFamily="{DynamicResource FuenteDisplay}" Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,26,8">
+                                <TextBlock Text="REFUERZO" FontSize="10.5" Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                <TextBlock Text="{Binding DI_Refuerzo, Mode=OneWay}" FontSize="14" Margin="0,3,0,0"
+                                           FontFamily="{DynamicResource FuenteDisplay}" Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-                            <TextBlock Text="Pilote:" FontSize="12"
-                                       Foreground="{DynamicResource BrushTextoSecundario}"
-                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <ComboBox x:Name="CbPiloteDI"
-                                      ItemsSource="{Binding PilotesSeleccionables}"
-                                      SelectedValuePath="Indice"
-                                      SelectedValue="{Binding IndicePiloteDI, Mode=TwoWay}"
-                                      DisplayMemberPath="Etiqueta"
-                                      MinWidth="240" FontSize="12"
-                                      SelectionChanged="CbPiloteDI_SelectionChanged"/>
-                        </StackPanel>
-                    </Grid>
+                    </DockPanel>
                 </Border>
 
-                <!-- Canvas con el DI + puntos de demanda -->
-                <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource Card}" Padding="16">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Text="φMn ─ φPn · puntos = demanda por combinación"
+                <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource Card}" Padding="14">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="Diagrama de interacción"
                                    FontFamily="{DynamicResource FuenteDisplay}" FontSize="14"
-                                   Foreground="{DynamicResource BrushTextoPrincipal}" Margin="0,0,0,10"/>
-                        <Border Grid.Row="1" Background="{DynamicResource BrushCanvasFondo}"
+                                   Foreground="{DynamicResource BrushTextoPrincipal}" Margin="0,0,0,8"/>
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding TextoSeleccionDI, Mode=OneWay}" TextWrapping="Wrap" FontSize="12"
+                                   Margin="0,8,0,0" MinHeight="32" Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                        <Border Background="{DynamicResource BrushCanvasFondo}"
                                 BorderBrush="{DynamicResource BrushBorde}" BorderThickness="1"
                                 CornerRadius="4" ClipToBounds="True">
                             <Canvas x:Name="CanvasDIPilote" Background="Transparent"
                                     SizeChanged="CanvasDIPilote_SizeChanged"/>
                         </Border>
-                    </Grid>
+                    </DockPanel>
                 </Border>
 
-                <!-- Tabla con las demandas por combinación -->
-                <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}" Padding="16">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Text="Demandas por combinación"
+                <GridSplitter Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+                <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}" Padding="14">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="C/D por combinación"
                                    FontFamily="{DynamicResource FuenteDisplay}" FontSize="14"
-                                   Foreground="{DynamicResource BrushTextoPrincipal}" Margin="0,0,0,10"/>
-                        <DataGrid Grid.Row="1" ItemsSource="{Binding DemandasDI}"
+                                   Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="11.5" Margin="0,3,0,8"
+                                   Foreground="{DynamicResource BrushTextoSecundario}"
+                                   Text="Horizontal: φMn / Mu con la axial fija. Diagonal: P y M crecen juntos. Decide el menor. Elige una fila o un punto de la gráfica para ver de dónde sale."/>
+                        <DataGrid x:Name="GridDemandasDI" ItemsSource="{Binding DemandasDI, Mode=OneWay}"
+                                  SelectedItem="{Binding DemandaSeleccionada, Mode=TwoWay}" SelectionMode="Single"
+                                  SelectionChanged="GridDemandasDI_SelectionChanged"
                                   AutoGenerateColumns="False" HeadersVisibility="Column"
                                   CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
                                   GridLinesVisibility="Horizontal"
                                   HorizontalGridLinesBrush="{DynamicResource BrushBordeTenue}"
                                   Background="Transparent" BorderThickness="0"
-                                  RowHeight="26" FontSize="11"
-                                  AlternatingRowBackground="{DynamicResource BrushBordeTenue}">
+                                  RowHeight="26" FontSize="11.5">
+                            <DataGrid.Resources>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#DCE6F2"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#1F1F1F"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#DCE6F2"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#1F1F1F"/>
+                            </DataGrid.Resources>
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Combo"      Binding="{Binding Combo}" Width="*"/>
-                                <DataGridTextColumn Header="Pu [kN]"    Binding="{Binding Pu_kN, StringFormat={}{0:0}}"  Width="90"/>
-                                <DataGridTextColumn Header="|M| [kN·m]" Binding="{Binding Mu_kNm, StringFormat={}{0:0.0}}" Width="90"/>
+                                <DataGridTextColumn Header="Combinación" Binding="{Binding Combo}" Width="*" MinWidth="110">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                            <Setter Property="ToolTip"><Setter.Value><MultiBinding StringFormat="{}{0}  {1}"><Binding Path="Combo"/><Binding Path="Familia"/></MultiBinding></Setter.Value></Setter>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Pu [kN]" Binding="{Binding Pu_kN, StringFormat={}{0:#,0}}" Width="62">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock"><Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,8,0"/></Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Mu [kN·m]" Binding="{Binding Mu_kNm, StringFormat={}{0:#,0.0}}" Width="74">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock"><Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,8,0"/></Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="φMn [kN·m]" Binding="{Binding PhiMn_kNm, StringFormat={}{0:#,0}}" Width="78">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock"><Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,8,0"/></Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTemplateColumn Header="Horiz." Width="58" SortMemberPath="CD_Horizontal">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="6,1" CornerRadius="4" HorizontalAlignment="Center" Margin="0,2"
+                                                    Background="{Binding CD_Horizontal, Mode=OneWay, Converter={StaticResource CDColor}}">
+                                                <TextBlock Text="{Binding CD_Horizontal, Mode=OneWay, Converter={StaticResource CDTexto}}" Foreground="White" FontSize="11.5"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Diag." Width="58" SortMemberPath="CD_Diagonal">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="6,1" CornerRadius="4" HorizontalAlignment="Center" Margin="0,2"
+                                                    Background="{Binding CD_Diagonal, Mode=OneWay, Converter={StaticResource CDColor}}">
+                                                <TextBlock Text="{Binding CD_Diagonal, Mode=OneWay, Converter={StaticResource CDTexto}}" Foreground="White" FontSize="11.5"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="C/D" Width="58" SortMemberPath="CD">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="6,1" CornerRadius="4" HorizontalAlignment="Center" Margin="0,2"
+                                                    Background="{Binding CD, Mode=OneWay, Converter={StaticResource CDColor}}">
+                                                <TextBlock Text="{Binding CD, Mode=OneWay, Converter={StaticResource CDTexto}}" Foreground="White" FontSize="11.5"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
-                    </Grid>
+                    </DockPanel>
                 </Border>
             </Grid>
         </TabItem>

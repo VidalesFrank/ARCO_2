@@ -120,6 +120,10 @@ Public Class Dado
     ''' <summary>C/D mínimo entre todos los nodos del modelo STM. 0 = no evaluado.</summary>
     <OptionalField> Public CD_STM_Nodo As Double
 
+    ''' <summary>Nodo superior, los dos criterios (peor columna). Ver cPilotes.NodoSuperiorSinConfinar.</summary>
+    <OptionalField> Public CD_NodoSup_SinConfinar As Double
+    <OptionalField> Public CD_NodoSup_Confinado As Double
+
     ''' <summary>Área de acero requerida por STM para tensores en dirección X [cm²].</summary>
     <OptionalField> Public As_STM_X_cm2 As Double
 

@@ -41,6 +41,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="56"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -128,7 +129,25 @@
         </Border>
 
         <!-- ═════════════════ BODY ═════════════════ -->
-        <Grid Grid.Row="1">
+        <!-- Resultados guardados con otros criterios: se avisa, no se recalcula solo. -->
+        <Border Grid.Row="1" Padding="20,10" Background="#FFF7E3"
+                BorderBrush="{DynamicResource BrushAdvertencia}" BorderThickness="0,0,0,1"
+                Visibility="{Binding ResultadosDesactualizados, Mode=OneWay, Converter={StaticResource BoolVis}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimario}" Content="Recalcular"
+                        Command="{Binding CmdRecalcular}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="⚠ Los resultados de este proyecto son de una versión anterior de ARCO"
+                               FontFamily="{DynamicResource FuenteDisplay}" FontSize="13"
+                               Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0"
+                               Foreground="{DynamicResource BrushTextoPrincipal}"
+                               Text="Los C/D y el estado de los apoyos pueden cambiar. Clasifica las combinaciones en Apoyos, confirma el refuerzo en Pilotes y presiona Recalcular."/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="72"/>
                 <ColumnDefinition Width="*"/>
@@ -952,78 +971,134 @@
                                 <!-- ═══════ REFUERZO DEL DADO (4 bloques agrupados) ═══════ -->
                                 <TextBlock Text="REFUERZO INFERIOR — TENSORES STM" FontSize="11"
                                            Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                <Grid Margin="0,0,0,10">
+                                <Grid Margin="0,0,0,14">
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="60"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="6"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="14"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="6"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="N barras X" FontSize="11"
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="Nº X" FontSize="11" ToolTip="Barras repartidas a lo largo del lado X (paralelas al eje Y)."
                                                Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="0"
+                                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Ø X" FontSize="11" ToolTip="Barras repartidas a lo largo del lado X (paralelas al eje Y)."
+                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="5" Text="Nº Y" FontSize="11" ToolTip="Barras repartidas a lo largo del lado Y (paralelas al eje X)."
+                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="7" Text="Ø Y" FontSize="11" ToolTip="Barras repartidas a lo largo del lado Y (paralelas al eje X)."
+                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Base" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                                    <TextBox Grid.Row="1" Grid.Column="1"
                                              Text="{Binding NumBarras_Inf_X, UpdateSourceTrigger=LostFocus}"
-                                             FontSize="13" Padding="10,8"/>
-                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="Ø barra X" FontSize="11"
-                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="2"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="1" Grid.Column="3"
                                              Text="{Binding Diametro_Barras_Inf_X, UpdateSourceTrigger=LostFocus}"
-                                             FontSize="13" Padding="10,8"/>
-                                    <TextBlock Grid.Row="0" Grid.Column="4" Text="N barras Y" FontSize="11"
-                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="4"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="1" Grid.Column="5"
                                              Text="{Binding NumBarras_Inf_Y, UpdateSourceTrigger=LostFocus}"
-                                             FontSize="13" Padding="10,8"/>
-                                    <TextBlock Grid.Row="0" Grid.Column="6" Text="Ø barra Y" FontSize="11"
-                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="6"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="1" Grid.Column="7"
                                              Text="{Binding Diametro_Barras_Inf_Y, UpdateSourceTrigger=LostFocus}"
-                                             FontSize="13" Padding="10,8"/>
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Adicional" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource BrushTextoPrincipal}" Margin="0,6,0,0"/>
+                                    <TextBox Grid.Row="2" Grid.Column="1" Margin="0,6,0,0"
+                                             Text="{Binding NumBarrasAd_Inf_X, UpdateSourceTrigger=LostFocus}"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="2" Grid.Column="3" Margin="0,6,0,0"
+                                             Text="{Binding Diametro_BarrasAd_Inf_X, UpdateSourceTrigger=LostFocus}"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="2" Grid.Column="5" Margin="0,6,0,0"
+                                             Text="{Binding NumBarrasAd_Inf_Y, UpdateSourceTrigger=LostFocus}"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="2" Grid.Column="7" Margin="0,6,0,0"
+                                             Text="{Binding Diametro_BarrasAd_Inf_Y, UpdateSourceTrigger=LostFocus}"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="As total" FontSize="12" Margin="0,8,0,0"
+                                               ToolTip="Base + adicional. Es el acero que usan todos los chequeos del dado."
+                                               Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" FontSize="13" FontWeight="SemiBold" Margin="6,8,0,0"
+                                               Text="{Binding Total_Inf_X, Mode=OneWay}"
+                                               Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="5" Grid.ColumnSpan="3" FontSize="13" FontWeight="SemiBold" Margin="6,8,0,0"
+                                               Text="{Binding Total_Inf_Y, Mode=OneWay}"
+                                               Foreground="{DynamicResource BrushTextoPrincipal}"/>
                                 </Grid>
 
                                 <TextBlock Text="REFUERZO SUPERIOR" FontSize="11"
                                            Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                <Grid Margin="0,0,0,10">
+                                <Grid Margin="0,0,0,14">
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="60"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="6"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="14"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="6"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="N barras X" FontSize="11"
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="Nº X" FontSize="11" ToolTip="Barras repartidas a lo largo del lado X (paralelas al eje Y)."
                                                Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="0"
+                                    <TextBlock Grid.Row="0" Grid.Column="3" Text="Ø X" FontSize="11" ToolTip="Barras repartidas a lo largo del lado X (paralelas al eje Y)."
+                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="5" Text="Nº Y" FontSize="11" ToolTip="Barras repartidas a lo largo del lado Y (paralelas al eje X)."
+                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="7" Text="Ø Y" FontSize="11" ToolTip="Barras repartidas a lo largo del lado Y (paralelas al eje X)."
+                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Base" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                                    <TextBox Grid.Row="1" Grid.Column="1"
                                              Text="{Binding NumBarras_Sup_X, UpdateSourceTrigger=LostFocus}"
-                                             FontSize="13" Padding="10,8"/>
-                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="Ø barra X" FontSize="11"
-                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="2"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="1" Grid.Column="3"
                                              Text="{Binding Diametro_Barras_Sup_X, UpdateSourceTrigger=LostFocus}"
-                                             FontSize="13" Padding="10,8"/>
-                                    <TextBlock Grid.Row="0" Grid.Column="4" Text="N barras Y" FontSize="11"
-                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="4"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="1" Grid.Column="5"
                                              Text="{Binding NumBarras_Sup_Y, UpdateSourceTrigger=LostFocus}"
-                                             FontSize="13" Padding="10,8"/>
-                                    <TextBlock Grid.Row="0" Grid.Column="6" Text="Ø barra Y" FontSize="11"
-                                               Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
-                                    <TextBox Grid.Row="1" Grid.Column="6"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="1" Grid.Column="7"
                                              Text="{Binding Diametro_Barras_Sup_Y, UpdateSourceTrigger=LostFocus}"
-                                             FontSize="13" Padding="10,8"/>
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Adicional" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource BrushTextoPrincipal}" Margin="0,6,0,0"/>
+                                    <TextBox Grid.Row="2" Grid.Column="1" Margin="0,6,0,0"
+                                             Text="{Binding NumBarrasAd_Sup_X, UpdateSourceTrigger=LostFocus}"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="2" Grid.Column="3" Margin="0,6,0,0"
+                                             Text="{Binding Diametro_BarrasAd_Sup_X, UpdateSourceTrigger=LostFocus}"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="2" Grid.Column="5" Margin="0,6,0,0"
+                                             Text="{Binding NumBarrasAd_Sup_Y, UpdateSourceTrigger=LostFocus}"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBox Grid.Row="2" Grid.Column="7" Margin="0,6,0,0"
+                                             Text="{Binding Diametro_BarrasAd_Sup_Y, UpdateSourceTrigger=LostFocus}"
+                                             FontSize="13" Padding="6,8"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="As total" FontSize="12" Margin="0,8,0,0"
+                                               ToolTip="Base + adicional. Es el acero que usan todos los chequeos del dado."
+                                               Foreground="{DynamicResource BrushTextoSecundario}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" FontSize="13" FontWeight="SemiBold" Margin="6,8,0,0"
+                                               Text="{Binding Total_Sup_X, Mode=OneWay}"
+                                               Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="5" Grid.ColumnSpan="3" FontSize="13" FontWeight="SemiBold" Margin="6,8,0,0"
+                                               Text="{Binding Total_Sup_Y, Mode=OneWay}"
+                                               Foreground="{DynamicResource BrushTextoPrincipal}"/>
                                 </Grid>
 
                                 <TextBlock Text="ESTRIBOS / CONFINAMIENTO" FontSize="11"
@@ -1828,6 +1903,15 @@
                                         ToolTip="Genera el libro Excel con resumen, apoyos, catálogos, pilas, dados y combinaciones."/>
                             </StackPanel>
                         </Grid>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                            <TextBlock Text="Nodo superior del dado (llegada de la columna):" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,8,0"/>
+                            <ComboBox ItemsSource="{Binding CriteriosNodoSuperior, Mode=OneTime}"
+                                      SelectedIndex="{Binding CriterioNodoSuperior, Mode=TwoWay}"
+                                      FontSize="12" Padding="8,5" Width="290"
+                                      ToolTip="Criterio que entra al C/D y al veredicto. Al cambiarlo se recalculan todos los apoyos. El detalle de cada apoyo (pestaña STM) y el Excel muestran siempre los dos."/>
+                        </StackPanel>
 
                         <!-- KPIs -->
                         <Border Margin="0,0,0,16" Padding="14,8" CornerRadius="6" Background="#FFF7E3" 

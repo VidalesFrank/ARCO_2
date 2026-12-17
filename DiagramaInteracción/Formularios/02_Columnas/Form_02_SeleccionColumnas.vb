@@ -562,7 +562,7 @@ Public Class Form_02_SeleccionColumnas
         If m.Msg = WM_MOUSEWHEEL Then
             Dim pt = PanelDibujo.PointToClient(Cursor.Position)
             If PanelDibujo.ClientRectangle.Contains(pt) Then
-                Dim delta As Short = CShort((m.WParam.ToInt64() >> 16) And &HFFFF)
+                Dim delta = ChromeSeguro.DeltaRueda(m.WParam)
                 _zoom = If(delta > 0, Math.Min(_zoom * 1.15, 20.0), Math.Max(_zoom / 1.15, 0.05))
                 ActualizarZoomLabel() : PanelDibujo.Invalidate()
                 m.Result = IntPtr.Zero : Return

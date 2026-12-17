@@ -170,6 +170,7 @@ Public Class Form_01_PagPilas
     End Sub
     '-------------------------- EXPORTAR RESUMEN A EXCEL --------------------------
     Public Sub DatosAExcelToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles Exportar_Excel.Click
+        If Not ConfirmarResultadosViejos() Then Return
         Me.Cursor = Cursors.WaitCursor
         Dim Archivo As String = "Revisión"
         Dim appXL As Microsoft.Office.Interop.Excel.Application = Nothing
@@ -999,6 +1000,7 @@ Public Class Form_01_PagPilas
 
     Private Sub ReporteToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles ReporteToolStripMenuItem.Click
         If Not PreflightValidador.HayPilasImportadas(Proyecto) Then Return
+        If Not ConfirmarResultadosViejos() Then Return
         Dim frm As New Form_Reporte_Pilas()
         frm.Show()
     End Sub
@@ -1208,12 +1210,66 @@ Public Class Form_01_PagPilas
         End Try
     End Sub
 
+    ' ── Resultados de una versión anterior del cálculo ────────────
+    Private _itemAvisoVersion As ToolStripMenuItem
+    Private _pilasAvisadas As cPilas
+
+    ''' <summary>Muestra u oculta el aviso fijo de la barra de menú.</summary>
+    Public Sub ActualizarAvisoVersion()
+        Dim viejo = Proyecto?.Elementos?.Pilas IsNot Nothing AndAlso Proyecto.Elementos.Pilas.ResultadosDesactualizados()
+        If _itemAvisoVersion Is Nothing Then
+            If Not viejo Then Return
+            _itemAvisoVersion = New ToolStripMenuItem("⚠ Resultados de una versión anterior: recalcular") With {
+                .ForeColor = Color.Black, .BackColor = Color.FromArgb(242, 200, 100),
+                .ToolTipText = "Clic: abrir Info Pilas. Al presionar OK se recalcula."}
+            AddHandler _itemAvisoVersion.Click, Sub(s, ev)
+                                                    Form_01_00_PagInfoPilas.Show()
+                                                    Form_01_00_PagInfoPilas.WindowState = FormWindowState.Normal
+                                                    Form_01_00_PagInfoPilas.BringToFront()
+                                                End Sub
+            MenuStrip1.Items.Add(_itemAvisoVersion)
+        End If
+        _itemAvisoVersion.Visible = viejo
+    End Sub
+
+    ''' <summary>
+    ''' Aviso al abrir: una vez por proyecto y solo con el módulo a la vista (la
+    ''' página principal refresca todos los módulos aunque estén ocultos).
+    ''' </summary>
+    Private Sub AvisarVersionCalculo()
+        ActualizarAvisoVersion()
+        Dim pilas = Proyecto?.Elementos?.Pilas
+        If Not Visible OrElse Not IsHandleCreated OrElse pilas Is Nothing OrElse pilas Is _pilasAvisadas Then Return
+        If Not pilas.ResultadosDesactualizados() Then Return
+        _pilasAvisadas = pilas
+        BeginInvoke(New Action(
+            Sub() MessageBox.Show(Me,
+                "Los resultados de pilas de este proyecto se calcularon con una versión anterior de ARCO." & vbCrLf & vbCrLf &
+                "Cambió el cálculo de la flexo-compresión, del cortante y de las pilas huecas, así que una pila que " &
+                "cumplía puede dejar de cumplir." & vbCrLf & vbCrLf &
+                "Para actualizarlos: Ver → Info Pilas → OK. ARCO no recalcula por su cuenta.",
+                "Resultados de una versión anterior", MessageBoxButtons.OK, MessageBoxIcon.Warning)))
+    End Sub
+
+    Private Sub Form_01_PagPilas_VisibleChanged(sender As Object, e As EventArgs) Handles MyBase.VisibleChanged
+        AvisarVersionCalculo()
+    End Sub
+
+    ''' <summary>Antes de sacar un documento con resultados viejos. True = seguir.</summary>
+    Private Function ConfirmarResultadosViejos() As Boolean
+        If Not Proyecto.Elementos.Pilas.ResultadosDesactualizados() Then Return True
+        Return MessageBox.Show("Estos resultados son de una versión anterior del cálculo y no se han actualizado." & vbCrLf & vbCrLf &
+                               "¿Generar el reporte de todas formas?", "Resultados de una versión anterior",
+                               MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) = DialogResult.Yes
+    End Function
+
     ''' <summary>
     ''' Llamado por la página principal al abrir un proyecto.
     ''' Sigue el mismo flujo que Open() pero sin deserializar ni sincronizar.
     ''' </summary>
     Public Sub RefrescarDesdeProyecto()
         Proyecto = Form_00_PaginaPrincipal.proyecto
+        AvisarVersionCalculo()
         If Proyecto.Elementos.Pilas.ListaElementos.Count = 0 Then Return
         BorrarDatos()
         Rellenar()

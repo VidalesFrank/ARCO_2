@@ -68,6 +68,18 @@ Public Class cPilas
         Lista_Combinaciones_Traccion = f.Traccion.ToList()
     End Sub
 
+    ''' <summary>Versión del cálculo con que se obtuvieron los resultados guardados (0 = .esm anterior a 2026-12-17).</summary>
+    <OptionalField> Public VersionCalculo As Integer
+
+    ''' <summary>
+    ''' Hay resultados y son de un cálculo con otros criterios. ARCO no recalcula
+    ''' solo: avisa, y el usuario decide (decisión del ingeniero, 2026-12-17).
+    ''' </summary>
+    Public Function ResultadosDesactualizados() As Boolean
+        Return VersionCalculo < PilaService.VERSION_CALCULO AndAlso
+               ListaElementos.Any(Function(p) p.Matriz_DI_PhiPn IsNot Nothing AndAlso p.Matriz_DI_PhiPn.Count > 0)
+    End Function
+
     Public ReadOnly Property EsEspiral As Boolean
         Get
             Return Transversal_Circular = eNumeradores.eTransversalCircular.Espiral

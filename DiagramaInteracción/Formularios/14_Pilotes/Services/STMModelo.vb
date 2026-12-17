@@ -32,6 +32,39 @@ Public Class ModeloSTM
 
     ''' <summary>Etiqueta de la columna (dado combinado: un modelo por columna).</summary>
     Public Property Columna As String = ""
+
+    ''' <summary>True = el C/D del nodo superior usa solo el área de la columna.</summary>
+    Public Property NodoSuperiorSinConfinar As Boolean
+
+    ''' <summary>Máxima expansión de A2 para no invadir la de la columna vecina [m] (dado combinado).</summary>
+    Public Property ExpansionMaxima As Double = Double.MaxValue
+
+    ''' <summary>Los dos criterios del nodo superior, calculados siempre.</summary>
+    Public Property Comparacion As New ComparacionNodoSuperior()
+End Class
+
+''' <summary>
+''' Nodo superior (llegada de la columna) con los dos criterios:
+'''   · sin confinar: φ·0.85·βn·f'c·A1, φ = 0.75 (nodo CCC, C.23).
+'''   · confinado:    φ·0.85·f'c·A1·√(A2/A1) ≤ 2, φ = 0.65 (aplastamiento, C.10.14 / C.15.8).
+''' A1 = columna; A2 = base del tronco de pirámide 1V:2H que cabe dentro del dado.
+''' </summary>
+Public Class ComparacionNodoSuperior
+    Public Property Columna As String = ""
+    ''' <summary>Demanda del chequeo: suma de las reacciones máximas de los pilotes [kN].</summary>
+    Public Property Pu As Double
+    ''' <summary>Informativo: mayor P de la columna en una sola combinación de diseño [kN].</summary>
+    Public Property P_Columna As Double
+    Public Property Combo_P As String = ""
+    Public Property A1 As Double
+    Public Property A2 As Double
+    Public Property Factor As Double = 1.0
+    Public Property PhiFn_SinConfinar As Double
+    Public Property PhiFn_Confinado As Double
+    Public Property CD_SinConfinar As Double
+    Public Property CD_Confinado As Double
+    ''' <summary>El que entra al veredicto.</summary>
+    Public Property CriterioUsado As String = ""
 End Class
 
 Public Enum eTipoNodoSTM

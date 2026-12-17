@@ -601,8 +601,22 @@ exportación con "Value can't be NaN or infinity"). Cubierto por
 - **Estados** (`PiloteVeredictoService.Estado`): Cumple / No cumple / Pendiente / Sin asignar. Si algo falla, No cumple manda.
 - **Pila directa:** `Dado.NombreTipoPila` (opción "Pila · X" de la columna Cimentación), sin dado. `PiloteService.DadoDeCalculo` da
   un dado virtual de un pilote; para saber si hay cimentación usar `TieneCimentacion()`, **no** `NombreTipoDado`.
+- **Flexo del pilote:** `PiloteService.CalcularCDDemandas` es la única definición del C/D por combinación (corte horizontal, recta
+  diagonal, decide el menor, como en Pilas); la usan el veredicto y la pestaña "Pilote (flexo-comp)" (`DadoDetalleWindow.DI.vb`). Sin
+  momento (dado rígido) queda la axial φPn,max / Pu, que en el veredicto ya cuenta como "Compresión estructural". Hasta 2026-12-17
+  el pilote solo miraba el corte horizontal. Con `EsPila()` el diagrama usa f'c entero, igual que `Elemento_Pila.fc`.
 - **Momento por pilote** (`MomentoPorPilote`): un solo pilote toma todo (incluido P·e); en grupo, β_M·ΣM/n. La flexo recorre todas
   las combinaciones de diseño.
+- **Proyectos viejos (Pilas y Pilotes):** ARCO **no recalcula solo**; advierte y el usuario ejecuta (decisión del ingeniero).
+  `VersionCalculo` guardada < `PilaService/PiloteService.VERSION_CALCULO` + resultados = `ResultadosDesactualizados()`: aviso al abrir
+  (Pilas), franja (Pilotes) y confirmación al exportar. Subir la constante cuando un cambio de criterio altere resultados.
+- **Refuerzo del dado:** base (`NumBarras_*`) + adicional (`NumBarrasAd_*`) por cara y lado. Todo chequeo, dibujo y reporte lee
+  `TipoDado.AsTotal / GruposBarras / TextoRefuerzo(superior, lado)`; no sumar los campos a mano. Las barras "X" se reparten a lo
+  largo de X (paralelas a Y): el tensor X usa lado "Y".
+- **Nodo superior del dado (columna):** siempre se calculan dos criterios (`ComparacionNodoSuperior`): solo columna (φ 0.75) y
+  confinado √(A2/A1) ≤ 2 con φ 0.65 (C.10.14). Al veredicto entra el de `cPilotes.NodoSuperiorSinConfinar` (por defecto, confinado).
+  La demanda sigue siendo ΣPu máx de los pilotes y el chequeo de puntales no cambió (decisión del ingeniero, 2026-12-17); el área
+  del puntal usa el espesor del dado como ancho: se le advirtió que no es conservador.
 - **Colores:** ARCO no carga el tema en `Application`; un convertidor que busque brochas ahí no las encuentra (el semáforo
   de C/D salía siempre gris hasta 2026-12-17).
 
@@ -865,6 +879,10 @@ no es adaptable (los 10 restantes lo usan). Ojo: `AutoScroll` en el **formulario
 no sirve si hay un `TabControl`/`Panel` con `Dock = Fill` colgando de él — hay que
 activarlo en los contenedores internos, que es lo que hace
 `HabilitarScrollEnContenedores`.
+
+### `ChromeSeguro.vb` — mouse con rueda horizontal
+`WindowChrome` hace `lParam.ToInt32` en WM_NCHITTEST y lanza OverflowException con algunos mouse. `ChromeSeguro.Activar()` (al iniciar)
+protege todas las ventanas WPF. En un `WndProc` propio usar `ChromeSeguro.DeltaRueda(m.WParam)`, nunca `CShort(... And &HFFFF)`.
 
 ### `GridCopiarPegar.vb` — copiar/pegar en cualquier DataGridView
 `Ctrl+C` copia el rango en TSV (lo que Excel entiende), `Ctrl+V` pega desde el

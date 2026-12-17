@@ -242,6 +242,77 @@ Public Class PilotesPilasTests
                       "P bajo y M alto gobierna: " & d.CD_FlexoCompresion)
     End Sub
 
+    ' ── C/D por combinación en el diagrama ───────────────────────
+
+    Private Shared Function Demanda(p As Double, m As Double) As PiloteService.DemandaPMPilote
+        Return New PiloteService.DemandaPMPilote With {.Pu_kN = p, .Mu_kNm = m}
+    End Function
+
+    <TestMethod>
+    Public Sub CDPorCombinacion_HorizontalDiagonalYElMenor()
+        Dim tp = Contenedor().BuscarTipoPilote("PP60")
+        Dim di = PiloteService.DiagramaInteraccionPilote(tp)
+        ' Un punto que está justo sobre la curva da 1.00 en las dos lecturas.
+        Dim k = di.PhiPn.Count \ 2
+        Dim borde = Demanda(di.PhiPn(k), di.PhiMn(k))
+        Dim doble = Demanda(di.PhiPn(k) / 2, di.PhiMn(k) / 2)
+        Dim axial = Demanda(di.PhiP0 / 2, 0)
+        Dim tira = Demanda(di.PhiPmin / 2, 0)
+        Dim fuera = Demanda(di.PhiP0 * 1.25, 50)
+        Dim l = {borde, doble, axial, tira, fuera}.ToList()
+        PiloteService.CalcularCDDemandas(l, tp, di)
+        Assert.AreEqual(1.0, borde.CD_Horizontal, 0.011)
+        Assert.AreEqual(1.0, borde.CD_Diagonal, 0.011)
+        Assert.AreEqual(2.0, doble.CD_Diagonal, 0.011)
+        Assert.AreEqual(0.0, axial.CD_Horizontal, "Sin momento no hay corte horizontal.")
+        Assert.AreEqual(2.0, axial.CD, 0.011)
+        Assert.AreEqual(2.0, tira.CD, 0.011)
+        Assert.AreEqual(0.01, fuera.CD, 0.0001, "Axial fuera del diagrama no cumple.")
+        Assert.AreEqual(0.8, fuera.CD_Diagonal, 0.011)
+        For Each q In l
+            Assert.AreEqual(PiloteService.MinPositivo({q.CD_Horizontal, q.CD_Diagonal}), q.CD, 0.0001)
+        Next
+    End Sub
+
+    ''' <summary>La tabla del diagrama y el veredicto de la pila tienen que dar el mismo C/D.</summary>
+    <TestMethod>
+    Public Sub CDPorCombinacion_CoincideConElVeredicto_PilaYPilote()
+        For Each caso In {({800.0, 300.0}), ({2500.0, 900.0}), ({-200.0, 150.0}), ({100.0, 1200.0}), ({6000.0, 200.0})}
+            For Each esPila In {True, False}
+                Dim c = Contenedor()
+                Dim tp = c.BuscarTipoPilote(If(esPila, "PL120", "PP60"))
+                Dim d = Apoyo(c, pila:="", dado:="D1")
+                c.TiposDado(0).Pilotes.Clear()
+                c.TiposDado(0).Pilotes.Add(New PilotePosicion(0, 0, tp.Nombre))
+                d.Combinaciones.Clear()
+                Combo(d, DIS, caso(0), caso(1), 0, 0, 0)
+                Combo(d, DIS_S, caso(0) / 2, caso(1) * 0.8, caso(1) * 0.3, 0, 0)
+                Evaluar(c)
+                Dim td = PiloteService.DadoDeCalculo(d, c)
+                Dim l = PiloteService.DemandasPilote(d, td, PiloteService.EvaluarDado(d, td, tp, c), c, 0)
+                PiloteService.CalcularCDDemandas(l, tp, PiloteService.DiagramaInteraccionPilote(tp))
+                Dim veredicto = If(esPila, d.CD_Pila_Flexo, d.CD_FlexoCompresion)
+                Assert.AreEqual(2, l.Count)
+                Assert.AreEqual(veredicto, l.Min(Function(q) q.CD), 0.0051, $"P {caso(0)} M {caso(1)} pila {esPila}")
+            Next
+        Next
+    End Sub
+
+    ''' <summary>El diagrama sigue al tipo: más barras, más momento resistente.</summary>
+    <TestMethod>
+    Public Sub Detalle_DiagramaDelPiloteDefinido_YOrdenPorCD()
+        Dim c = Contenedor()
+        Dim d = Apoyo(c, pila:="PL120", dado:="")
+        Evaluar(c)
+        Dim antes = New DadoDetalleVM(d, c)
+        Assert.IsTrue(antes.DI_CDMinimo > 0)
+        Assert.AreEqual(antes.DI_CDMinimo, antes.DemandasDI.First().CD, 0.0001)
+        Assert.AreSame(antes.DemandasDI.First(), antes.DemandaSeleccionada)
+        c.BuscarTipoPilote("PL120").NumBarras_Long += 10
+        Dim despues = New DadoDetalleVM(d, c)
+        Assert.IsTrue(despues.DIPilote.PhiMn.Max() > antes.DIPilote.PhiMn.Max())
+    End Sub
+
     ' ── Módulo de Pilas: signo del axial y tracción ──────────────
 
     <TestMethod>
@@ -359,6 +430,27 @@ Public Class PilotesPilasTests
         Assert.IsTrue(c2.Dados(0).EsApoyoDirecto())
         Assert.AreEqual(2.0, c2.TiposPilote(0).DiametroCampana)
         Assert.IsFalse(c2.TiposPilote(0).RefuerzoPorDefinir)
+    End Sub
+
+    <TestMethod>
+    Public Sub ResultadosDeVersionAnterior_SeAdvierten_HastaRecalcular()
+        Dim c = Contenedor()
+        Assert.IsFalse(c.ResultadosDesactualizados(), "Sin resultados no hay nada que advertir.")
+        Apoyo(c)
+        Evaluar(c)
+        Assert.IsFalse(c.ResultadosDesactualizados())
+        c.VersionCalculo = 0    ' así abre un .esm anterior
+        Assert.IsTrue(c.ResultadosDesactualizados())
+        Evaluar(c)
+        Assert.IsFalse(c.ResultadosDesactualizados())
+
+        Dim p As New cPilas()
+        p.ListaElementos.Add(New Elemento_Pila())
+        Assert.IsFalse(p.ResultadosDesactualizados(), "Pila importada sin calcular.")
+        p.ListaElementos(0).Matriz_DI_PhiPn.Add(1)
+        Assert.IsTrue(p.ResultadosDesactualizados())
+        p.VersionCalculo = PilaService.VERSION_CALCULO
+        Assert.IsFalse(p.ResultadosDesactualizados())
     End Sub
 
     <TestMethod>

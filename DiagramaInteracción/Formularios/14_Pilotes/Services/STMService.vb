@@ -17,6 +17,8 @@
 Public Module STMService
 
     Public Const PHI As Double = 0.75
+    ''' <summary>φ de aplastamiento del concreto (NSR-10 C.9.3.2.4).</summary>
+    Public Const PHI_APLASTAMIENTO As Double = 0.65
 
     ''' <summary>
     ''' Resultado del análisis STM. Incluye el modelo poblado con chequeos y
@@ -57,6 +59,7 @@ Public Module STMService
             m.LadoColX = If(punto IsNot Nothing, punto.LadoX, tipoDado.LadoColumna_X)
             m.LadoColY = If(punto IsNot Nothing, punto.LadoY, tipoDado.LadoColumna_Y)
             m.Columna = If(punto IsNot Nothing, punto.Etiqueta, "")
+            m.NodoSuperiorSinConfinar = contenedor IsNot Nothing AndAlso contenedor.NodoSuperiorSinConfinar
         End If
         If tipoDado Is Nothing OrElse resultado Is Nothing Then Return m
         If tipoDado.Pilotes.Count = 0 OrElse resultado.PorPilote.Count = 0 Then Return m
@@ -290,10 +293,8 @@ Public Module STMService
         ' a lo largo del lado X = perpendiculares al eje X = PARALELAS AL EJE Y.
         ' El tensor X del STM (fuerza paralela al eje X) se resiste con barras
         ' paralelas al eje X → esas son las "NumBarras_Inf_Y" del TipoDado.
-        r.As_X_Provisto_cm2 = tipoDado.NumBarras_Inf_Y *
-                              Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Inf_Y) / 100.0
-        r.As_Y_Provisto_cm2 = tipoDado.NumBarras_Inf_X *
-                              Funciones_00_Varias.AreaRefuerzo(tipoDado.Diametro_Barras_Inf_X) / 100.0
+        r.As_X_Provisto_cm2 = tipoDado.AsTotal(False, "Y")   ' base + adicional
+        r.As_Y_Provisto_cm2 = tipoDado.AsTotal(False, "X")   ' base + adicional
 
         ' C/D del tensor por dirección = As_provisto / As_requerido.
         ' Sentinelas (= 0, "no aplica"):
@@ -323,8 +324,21 @@ Public Module STMService
         Next
         m.NodoSuperior.FuerzaCompresion = sumPu
         m.NodoSuperior.FCU = 0.85 * m.NodoSuperior.BetaN * fc
-        m.NodoSuperior.PhiFn = PHI * m.NodoSuperior.FCU * m.NodoSuperior.AreaNodal * 1000.0
-        m.NodoSuperior.CD = If(sumPu > 0, Math.Round(m.NodoSuperior.PhiFn / sumPu, 2), 0)
+        Dim cmp = m.Comparacion
+        cmp.Columna = m.Columna
+        cmp.Pu = sumPu
+        cmp.A1 = m.NodoSuperior.AreaNodal
+        cmp.A2 = AreaA2(tipoDado, m)
+        cmp.Factor = If(cmp.A1 > 0, Math.Min(2.0, Math.Sqrt(cmp.A2 / cmp.A1)), 1.0)
+        cmp.PhiFn_SinConfinar = PHI * m.NodoSuperior.FCU * cmp.A1 * 1000.0
+        cmp.PhiFn_Confinado = PHI_APLASTAMIENTO * 0.85 * fc * cmp.A1 * cmp.Factor * 1000.0
+        If sumPu > 0 Then
+            cmp.CD_SinConfinar = Math.Round(cmp.PhiFn_SinConfinar / sumPu, 2)
+            cmp.CD_Confinado = Math.Round(cmp.PhiFn_Confinado / sumPu, 2)
+        End If
+        cmp.CriterioUsado = If(m.NodoSuperiorSinConfinar, "Solo columna", "Confinado")
+        m.NodoSuperior.PhiFn = If(m.NodoSuperiorSinConfinar, cmp.PhiFn_SinConfinar, cmp.PhiFn_Confinado)
+        m.NodoSuperior.CD = If(m.NodoSuperiorSinConfinar, cmp.CD_SinConfinar, cmp.CD_Confinado)
 
         Dim cdNodoMin As Double = If(m.NodoSuperior.CD > 0, m.NodoSuperior.CD, Double.MaxValue)
         For i = 0 To m.NodosInferiores.Count - 1
@@ -396,6 +410,8 @@ Public Module STMService
             d.CD_STM_Puntal = 0
             d.CD_STM_Tensor = 0
             d.CD_STM_Nodo = 0
+            d.CD_NodoSup_SinConfinar = 0
+            d.CD_NodoSup_Confinado = 0
             d.CD_STM_Tensor_X = 0
             d.CD_STM_Tensor_Y = 0
             d.As_STM_X_cm2 = 0
@@ -418,6 +434,8 @@ Public Module STMService
             d.CD_STM_Puntal = minPos(Function(x) x.CD_Puntal_Minimo)
             d.CD_STM_Tensor = minPos(Function(x) x.CD_Tensor_Minimo)
             d.CD_STM_Nodo = minPos(Function(x) x.CD_Nodo_Minimo)
+            d.CD_NodoSup_SinConfinar = minPos(Function(x) x.Modelo.Comparacion.CD_SinConfinar)
+            d.CD_NodoSup_Confinado = minPos(Function(x) x.Modelo.Comparacion.CD_Confinado)
             d.As_STM_X_cm2 = modelos.Max(Function(x) x.As_X_cm2)
             d.As_STM_Y_cm2 = modelos.Max(Function(x) x.As_Y_cm2)
             d.CD_STM_Tensor_X = minPos(Function(x) x.CD_Tensor_X)
@@ -437,7 +455,9 @@ Public Module STMService
         If d Is Nothing OrElse td Is Nothing OrElse rGeot Is Nothing Then Return lista
         If Not d.EsCombinado() Then
             Dim p0 = DadoCombinadoService.PuntosDeCarga(d, td)(0)
-            lista.Add(Evaluar(GenerarModelo(td, rGeot, contenedor, d.AnguloColumnaRelativo(), p0), td))
+            Dim m0 = GenerarModelo(td, rGeot, contenedor, d.AnguloColumnaRelativo(), p0)
+            lista.Add(Evaluar(m0, td))
+            AnotarPColumna(m0, p0, contenedor)
             Return lista
         End If
         Dim puntos = DadoCombinadoService.PuntosDeCarga(d, td)
@@ -448,10 +468,102 @@ Public Module STMService
             If idx.Count = 0 Then Continue For
             Dim subR = DadoCombinadoService.SubResultado(rGeot, idx)
             Dim m = GenerarModelo(td, subR, contenedor, puntos(j).AnguloRel, puntos(j))
+            m.ExpansionMaxima = SeparacionLibre(puntos, j) / 2.0
             lista.Add(Evaluar(m, td))
+            AnotarPColumna(m, puntos(j), contenedor)
         Next
         Return lista
     End Function
+
+    ' ─── Nodo superior: confinamiento (NSR-10 C.10.14) ─────────────
+
+    ''' <summary>
+    ''' A2 [m²]: la columna crecida e por cada lado, con e el mayor valor que cumple
+    ''' e ≤ 2·h (pendiente 1V:2H en todo el espesor), no se sale del polígono del dado
+    ''' y no pasa de ExpansionMaxima. Con la columna en el borde, e = 0 y A2 = A1.
+    ''' </summary>
+    Public Function AreaA2(td As TipoDado, m As ModeloSTM) As Double
+        Dim a1 = m.LadoColX * m.LadoColY
+        If td.Poligono Is Nothing OrElse td.Poligono.Count < 3 OrElse a1 <= 0 Then Return a1
+
+        ' Polígono en los ejes de la columna, con origen en su centro.
+        Dim rad = m.AnguloColumnaRel * Math.PI / 180.0
+        Dim cs = Math.Cos(rad), sn = Math.Sin(rad)
+        Dim pol = td.Poligono.Select(
+            Function(v)
+                Dim dx = v.X - m.NodoSuperior.X, dy = v.Y - m.NodoSuperior.Y
+                Return New Punto2D(dx * cs + dy * sn, -dx * sn + dy * cs)
+            End Function).ToList()
+        If Not DadoGeometria.PuntoDentroPoligono(New Punto2D(0, 0), pol) Then Return a1
+
+        Dim cabe = Function(ex As Double) As Boolean
+                       Dim hx = m.LadoColX / 2 + ex - 0.000001, hy = m.LadoColY / 2 + ex - 0.000001
+                       For i = 0 To pol.Count - 1
+                           If SegmentoCortaRectangulo(pol(i), pol((i + 1) Mod pol.Count), hx, hy) Then Return False
+                       Next
+                       Return True
+                   End Function
+        Dim lo = 0.0, hi = Math.Min(2.0 * td.Espesor, Math.Max(0, m.ExpansionMaxima))
+        If Not cabe(0) Then Return a1
+        If cabe(hi) Then
+            lo = hi
+        Else
+            For k = 1 To 40
+                Dim mid = (lo + hi) / 2
+                If cabe(mid) Then lo = mid Else hi = mid
+            Next
+        End If
+        Return (m.LadoColX + 2 * lo) * (m.LadoColY + 2 * lo)
+    End Function
+
+    ''' <summary>¿El segmento a-b entra al rectángulo |x| &lt; hx, |y| &lt; hy? (Liang-Barsky)</summary>
+    Private Function SegmentoCortaRectangulo(a As Punto2D, b As Punto2D, hx As Double, hy As Double) As Boolean
+        Dim t0 = 0.0, t1 = 1.0
+        Dim dx = b.X - a.X, dy = b.Y - a.Y
+        Dim ps = {-dx, dx, -dy, dy}
+        Dim qs = {a.X + hx, hx - a.X, a.Y + hy, hy - a.Y}
+        For i = 0 To 3
+            If Math.Abs(ps(i)) < 1.0E-12 Then
+                If qs(i) <= 0 Then Return False
+            Else
+                Dim t = qs(i) / ps(i)
+                If ps(i) < 0 Then t0 = Math.Max(t0, t) Else t1 = Math.Min(t1, t)
+            End If
+        Next
+        Return t0 < t1
+    End Function
+
+    ''' <summary>Distancia libre a la columna vecina más cercana, en los ejes de la columna j [m].</summary>
+    Private Function SeparacionLibre(puntos As List(Of DadoCombinadoService.PuntoCarga), j As Integer) As Double
+        Dim p = puntos(j)
+        Dim rad = p.AnguloRel * Math.PI / 180.0
+        Dim minima = Double.MaxValue
+        For k = 0 To puntos.Count - 1
+            If k = j Then Continue For
+            Dim q = puntos(k)
+            Dim dx = q.X - p.X, dy = q.Y - p.Y
+            Dim u = Math.Abs(dx * Math.Cos(rad) + dy * Math.Sin(rad))
+            Dim v = Math.Abs(-dx * Math.Sin(rad) + dy * Math.Cos(rad))
+            Dim g = (q.AnguloRel - p.AnguloRel) * Math.PI / 180.0
+            Dim cg = Math.Abs(Math.Cos(g)), sg = Math.Abs(Math.Sin(g))
+            Dim semiU = (q.LadoX * cg + q.LadoY * sg) / 2, semiV = (q.LadoX * sg + q.LadoY * cg) / 2
+            minima = Math.Min(minima, Math.Max(u - p.LadoX / 2 - semiU, v - p.LadoY / 2 - semiV))
+        Next
+        Return Math.Max(0, minima)
+    End Function
+
+    ''' <summary>Mayor compresión de la columna en una sola combinación de diseño (informativo).</summary>
+    Private Sub AnotarPColumna(m As ModeloSTM, p As DadoCombinadoService.PuntoCarga, contenedor As cPilotes)
+        If p.Combinaciones Is Nothing Then Return
+        Dim sel = PiloteService.SeleccionCombos(contenedor, False)
+        For Each cb In p.Combinaciones
+            If sel IsNot Nothing AndAlso Not sel.Contains(cb.LoadCase) Then Continue For
+            If cb.FZ > m.Comparacion.P_Columna Then
+                m.Comparacion.P_Columna = cb.FZ
+                m.Comparacion.Combo_P = cb.LoadCase
+            End If
+        Next
+    End Sub
 
     ''' <summary>El modelo que gobierna (menor C/D entre puntal, tensor y nodo).</summary>
     Public Function Gobernante(lista As List(Of ResultadoSTM)) As ResultadoSTM

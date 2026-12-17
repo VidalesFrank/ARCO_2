@@ -382,6 +382,14 @@ Public Module PiloteReporteExcelService
     ' ══════════════════════════════════════════════════════════════════════
     ' Hoja 4 — Catálogo de dados
     ' ══════════════════════════════════════════════════════════════════════
+    Private Sub EscribirRefuerzo(ws As IXLWorksheet, fila As Integer, col As Integer,
+                                 td As TipoDado, superior As Boolean, lado As String)
+        Dim t = td.TextoRefuerzo(superior, lado)
+        ws.Cell(fila, col).Value = If(t = "", "—", t)
+        ws.Cell(fila, col).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
+        ReporteHelpers.EscribirValor(ws.Cell(fila, col + 1), td.AsTotal(superior, lado), "0.0")
+    End Sub
+
     Private Sub ExportarCatalogoDados(wb As XLWorkbook, c As cPilotes)
         Dim ws = wb.Worksheets.Add("Catálogo Dados")
         Dim enc = {"Nombre", "Descripción", "Nº pilotes",
@@ -389,8 +397,9 @@ Public Module PiloteReporteExcelService
                    "Ancho [m]", "Largo [m]",
                    "fc [MPa]", "fy [MPa]",
                    "Col. X [m]", "Col. Y [m]", "βs",
-                   "N barras X", "Ø X", "N barras Y", "Ø Y",
-                   "Apoyos que lo usan", "Columna en x' [m]", "Columna en y' [m]"}
+                   "Ref. inferior X", "As inf. X [cm²]", "Ref. inferior Y", "As inf. Y [cm²]",
+                   "Apoyos que lo usan", "Columna en x' [m]", "Columna en y' [m]",
+                   "Ref. superior X", "As sup. X [cm²]", "Ref. superior Y", "As sup. Y [cm²]"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.TiposDado.Count = 0 Then
@@ -423,12 +432,11 @@ Public Module PiloteReporteExcelService
             ReporteHelpers.EscribirValor(ws.Cell(fila, 11), td.LadoColumna_X, "0.00")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 12), td.LadoColumna_Y, "0.00")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 13), td.Beta_Puntal, "0.00")
-            ReporteHelpers.EscribirValor(ws.Cell(fila, 14), td.NumBarras_Inf_X, "0")
-            ws.Cell(fila, 15).Value = If(String.IsNullOrEmpty(td.Diametro_Barras_Inf_X), "—", td.Diametro_Barras_Inf_X)
-            ws.Cell(fila, 15).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
-            ReporteHelpers.EscribirValor(ws.Cell(fila, 16), td.NumBarras_Inf_Y, "0")
-            ws.Cell(fila, 17).Value = If(String.IsNullOrEmpty(td.Diametro_Barras_Inf_Y), "—", td.Diametro_Barras_Inf_Y)
-            ws.Cell(fila, 17).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
+            ' Base + adicional. X/Y = lado a lo largo del cual se reparten las barras.
+            EscribirRefuerzo(ws, fila, 14, td, False, "X")
+            EscribirRefuerzo(ws, fila, 16, td, False, "Y")
+            EscribirRefuerzo(ws, fila, 21, td, True, "X")
+            EscribirRefuerzo(ws, fila, 23, td, True, "Y")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 18), usos, "0")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 19), td.ColumnaX, "0.00")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 20), td.ColumnaY, "0.00")
@@ -450,7 +458,8 @@ Public Module PiloteReporteExcelService
                    "C/D Puntal", "C/D Nodo",
                    "As req X [cm²]", "As prov X [cm²]", "Refuerzo X", "C/D Tensor X",
                    "As req Y [cm²]", "As prov Y [cm²]", "Refuerzo Y", "C/D Tensor Y",
-                   "Veredicto", "C/D Flexión dado combinado", "C/D Cortante dado combinado"}
+                   "Veredicto", "C/D Flexión dado combinado", "C/D Cortante dado combinado",
+                   "Nodo sup.: solo columna", "Nodo sup.: confinado", "Criterio usado nodo sup."}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.Dados.Count = 0 Then
@@ -472,8 +481,11 @@ Public Module PiloteReporteExcelService
             Dim espesor As Double = 0
             If td IsNot Nothing Then
                 espesor = td.Espesor
-                If td.NumBarras_Inf_X > 0 Then refX = $"{td.NumBarras_Inf_X} × {td.Diametro_Barras_Inf_X}"
-                If td.NumBarras_Inf_Y > 0 Then refY = $"{td.NumBarras_Inf_Y} × {td.Diametro_Barras_Inf_Y}"
+                ' El tensor X lo resisten las barras paralelas a X = las repartidas en Y,
+                ' igual que en STMService (hasta 2026-12-17 aquí salían cruzadas).
+                Dim tx = td.TextoRefuerzo(False, "Y"), ty = td.TextoRefuerzo(False, "X")
+                If tx <> "" Then refX = tx
+                If ty <> "" Then refY = ty
             End If
 
             ws.Cell(fila, 1).Value = d.EtiquetaApoyos()
@@ -500,8 +512,8 @@ Public Module PiloteReporteExcelService
             ReporteHelpers.EscribirValor(ws.Cell(fila, 7), d.As_STM_X_cm2, "0.0")
             Dim provX As Double = 0, provY As Double = 0
             If td IsNot Nothing Then
-                provX = td.NumBarras_Inf_X * Funciones_00_Varias.AreaRefuerzo(td.Diametro_Barras_Inf_X) / 100.0
-                provY = td.NumBarras_Inf_Y * Funciones_00_Varias.AreaRefuerzo(td.Diametro_Barras_Inf_Y) / 100.0
+                provX = td.AsTotal(False, "Y")
+                provY = td.AsTotal(False, "X")
             End If
             ReporteHelpers.EscribirValor(ws.Cell(fila, 8), provX, "0.0")
             ws.Cell(fila, 9).Value = refX
@@ -521,6 +533,9 @@ Public Module PiloteReporteExcelService
             ReporteHelpers.EscribirEstado(ws.Cell(fila, 15), okSTM)
             ReporteHelpers.EscribirFactor(ws.Cell(fila, 16), d.CD_Flexion_Combinado, ReporteHelpers.SinDato.CeroOMenor)
             ReporteHelpers.EscribirFactor(ws.Cell(fila, 17), d.CD_Cortante_Combinado, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 18), d.CD_NodoSup_SinConfinar, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 19), d.CD_NodoSup_Confinado, ReporteHelpers.SinDato.CeroOMenor)
+            ws.Cell(fila, 20).Value = If(c.NodoSuperiorSinConfinar, "Solo columna", "Confinado √(A2/A1)")
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1
