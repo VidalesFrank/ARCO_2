@@ -63,13 +63,13 @@ Public Class PiloteReporteExcelTests
     End Function
 
     <TestMethod>
-    Public Sub Exportar_GeneraArchivoCon7Hojas()
+    Public Sub Exportar_GeneraArchivoCon8Hojas()
         Dim c = ContenedorConDatos()
         Dim r = PiloteReporteExcelService.Exportar(c, Nothing, _tempFile)
 
         Assert.IsTrue(r.Exito, "La exportación debe tener éxito: " & r.Mensaje)
         Assert.IsTrue(File.Exists(_tempFile), "El archivo debe existir en disco.")
-        Assert.AreEqual(7, r.NumHojas)
+        Assert.AreEqual(8, r.NumHojas)
     End Sub
 
     <TestMethod>
@@ -174,7 +174,7 @@ Public Class PiloteReporteExcelTests
         Dim c As New cPilotes()
         Dim r = PiloteReporteExcelService.Exportar(c, Nothing, _tempFile)
         Assert.IsTrue(r.Exito, "Un modelo vacío igual debe generar un archivo válido.")
-        Assert.AreEqual(7, r.NumHojas)
+        Assert.AreEqual(8, r.NumHojas)
     End Sub
 
     <TestMethod>

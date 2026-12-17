@@ -476,6 +476,7 @@
                                                     <local:eTipoPilote>Perforado</local:eTipoPilote>
                                                     <local:eTipoPilote>Hincado</local:eTipoPilote>
                                                     <local:eTipoPilote>Micropilote</local:eTipoPilote>
+                                                    <local:eTipoPilote>Pila</local:eTipoPilote>
                                                 </x:Array>
                                             </ComboBox.ItemsSource>
                                         </ComboBox>
@@ -497,8 +498,10 @@
                                         <Separator Grid.Row="4" Grid.ColumnSpan="3" Margin="0,4,0,20"/>
 
                                         <TextBlock Grid.Row="5" Grid.Column="0" Text="CAPACIDAD COMPRESIÓN Qc [kN]" FontSize="11"
+                                                   Visibility="{Binding NoEsPila, Converter={StaticResource BoolVis}}"
                                                    Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
                                         <TextBox Grid.Row="6" Grid.Column="0" Text="{Binding Qc_Admisible, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
+                                                 Visibility="{Binding NoEsPila, Converter={StaticResource BoolVis}}"
                                                  FontSize="14" Padding="10,8" Margin="0,0,0,16"/>
 
                                         <TextBlock Grid.Row="5" Grid.Column="2" Text="CAPACIDAD TRACCIÓN Qt [kN]" FontSize="11"
@@ -507,11 +510,40 @@
                                                  FontSize="14" Padding="10,8" Margin="0,0,0,16"/>
 
                                         <StackPanel Grid.Row="7" Grid.ColumnSpan="3">
+                                        <Grid Visibility="{Binding EsPila, Converter={StaticResource BoolVis}}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,14">
+                                                    <TextBlock Text="DIÁMETRO DE CAMPANA [m]" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding DiametroCampana, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.00}}" FontSize="14" Padding="10,8"
+                                                         ToolTip="0 = sin campana: la punta es la del fuste."/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,14">
+                                                    <TextBlock Text="FRICCIÓN LATERAL ADMISIBLE [kN/m²]" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding Esf_Friccion, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.0}}" FontSize="14" Padding="10,8"
+                                                         ToolTip="0 = solo punta."/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,14">
+                                                    <TextBlock Text="ESFUERZO ADMISIBLE EN LA PUNTA, ESTÁTICO [kN/m²]" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding EsfAdm_Estatico, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.0}}" FontSize="14" Padding="10,8"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,14">
+                                                    <TextBlock Text="ESFUERZO ADMISIBLE EN LA PUNTA, DINÁMICO [kN/m²]" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding EsfAdm_Dinamico, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.0}}" FontSize="14" Padding="10,8"/>
+                                                </StackPanel>
+                                            <TextBlock Grid.Row="2" Grid.ColumnSpan="3" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,14"
+                                                       Foreground="{DynamicResource BrushTextoSecundario}"
+                                                       Text="Una pila lleva la revisión completa del módulo de Pilas. Se puede usar en los dados o asignar directamente a un apoyo en la tabla de Apoyos (Pila · nombre)."/>
+                                        </Grid>
                                         <TextBlock Text="CAPACIDAD LATERAL Qlat [kN] — del estudio de suelos; 0 = no se chequea" FontSize="11"
                                                    Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
                                         <TextBox Text="{Binding Qlat_Admisible, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
                                                  FontSize="14" Padding="10,8" Margin="0,0,0,16" HorizontalAlignment="Left" MinWidth="200"
-                                                 ToolTip="Se compara con el cortante horizontal por pilote: (VX, VY del apoyo) / número de pilotes. El cortante estructural (φVc) se chequea siempre."/>
+                                                 ToolTip="Se compara con el cortante horizontal por pilote: (VX, VY del apoyo) / número de pilotes. El cortante estructural se chequea cuando el refuerzo está definido."/>
                                         <Border Padding="12" CornerRadius="6"
                                                 Background="{DynamicResource BrushSuperficieBanner}"
                                                 Visibility="{Binding EsMicropilote, Converter={StaticResource BoolVis}}">
@@ -530,6 +562,60 @@
                                         </StackPanel>
 
                                     </Grid>
+                                </Border>
+                                <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                                    <StackPanel DataContext="{Binding TipoPiloteSeleccionado}">
+                                        <Grid Margin="0,0,0,14">
+                                            <TextBlock Text="Materiales y refuerzo" FontFamily="{DynamicResource FuenteDisplay}" FontSize="16"
+                                                       Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                                            <CheckBox Content="Refuerzo definido" IsChecked="{Binding RefuerzoDefinido}" HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource BrushTextoPrincipal}"
+                                                      ToolTip="Se marca sola al editar un dato. Sin marcar, no se hacen los chequeos estructurales del pilote."/>
+                                        </Grid>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,14">
+                                                    <TextBlock Text="CONCRETO f'c [MPa]" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding Fc, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.#}}" FontSize="14" Padding="10,8"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,14">
+                                                    <TextBlock Text="ACERO fy [MPa]" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding Fy, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}" FontSize="14" Padding="10,8"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,14">
+                                                    <TextBlock Text="NÚMERO DE BARRAS LONGITUDINALES" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding NumBarras_Long, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}" FontSize="14" Padding="10,8"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,14">
+                                                    <TextBlock Text="BARRA LONGITUDINAL" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <ComboBox ItemsSource="{Binding BarrasDisponibles, Mode=OneTime}" SelectedItem="{Binding Diametro_Barra_Long}" FontSize="14" Padding="10,8"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,0,14">
+                                                    <TextBlock Text="RECUBRIMIENTO AL CENTRO DE LA BARRA [m]" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding Recubrimiento, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.000}}" FontSize="14" Padding="10,8"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,0,0,14">
+                                                    <TextBlock Text="BARRA TRANSVERSAL" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <ComboBox ItemsSource="{Binding BarrasDisponibles, Mode=OneTime}" SelectedItem="{Binding Barra_Transversal}" FontSize="14" Padding="10,8"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Row="3" Grid.Column="0" Margin="0,0,0,14">
+                                                    <TextBlock Text="SEPARACIÓN DEL REFUERZO TRANSVERSAL [m]" FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}" Margin="0,0,0,4"/>
+                                                    <TextBox Text="{Binding Separacion_Transversal, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.00}}" FontSize="14" Padding="10,8"
+                                                         ToolTip="0 = el cortante lo toma solo el concreto."/>
+                                                </StackPanel>
+                                                <CheckBox Grid.Row="3" Grid.Column="2" Content="Espiral (φ 0.75) en vez de estribos cerrados (φ 0.65)" IsChecked="{Binding EsEspiral}"
+                                                          VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                                            </Grid>
+                                        <Border Padding="12" CornerRadius="6" Background="{DynamicResource BrushSuperficieBanner}">
+                                            <TextBlock Text="{Binding ResumenRefuerzo, Mode=OneWay}" TextWrapping="Wrap" FontSize="12"
+                                                       Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                                        </Border>
+                                    </StackPanel>
                                 </Border>
                             </StackPanel>
                         </Grid>
@@ -1231,14 +1317,14 @@
                             <TextBlock Text="⚠" FontSize="16" VerticalAlignment="Center"
                                        Foreground="{DynamicResource BrushAdvertencia}"/>
                             <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Elige las combinaciones de diseño antes de ver resultados"
+                                <TextBlock Text="Clasifica las combinaciones en servicio y diseño"
                                            FontFamily="{DynamicResource FuenteDisplay}" FontSize="13"
                                            Foreground="{DynamicResource BrushTextoPrincipal}"/>
-                                <TextBlock Text="Las C/D aparecerán en gris hasta que selecciones qué combinaciones participan."
+                                <TextBlock Text="Servicio se compara con la capacidad del suelo y diseño con la resistencia. Mientras tanto se usan las mismas para todo."
                                            FontSize="11"
                                            Foreground="{DynamicResource BrushTextoSecundario}"/>
                             </StackPanel>
-                            <Button Content="Seleccionar combinaciones…"
+                            <Button Content="Clasificar combinaciones…"
                                     Command="{Binding CmdSeleccionarCombinaciones}"
                                     Style="{StaticResource BtnPrimario}" Margin="16,0,0,0"
                                     VerticalAlignment="Center"/>
@@ -1489,13 +1575,12 @@
                                                         Width="70" IsReadOnly="True"/>
 
                                     <!-- Tipo de dado (editable, combo contra TiposDado) -->
-                                    <DataGridTemplateColumn Header="Tipo de dado" Width="180">
+                                    <DataGridTemplateColumn Header="Cimentación" Width="180">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
-                                                <ComboBox SelectedValue="{Binding NombreTipoDado, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                          ItemsSource="{Binding DataContext.TiposDado, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                          DisplayMemberPath="Nombre"
-                                                          SelectedValuePath="Nombre"
+                                                <ComboBox SelectedItem="{Binding Cimentacion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          ItemsSource="{Binding DataContext.OpcionesCimentacion, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          ToolTip="Tipo de dado, o una pila que recibe la columna directamente."
                                                           FontSize="12" Margin="4,2"/>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
@@ -1563,6 +1648,14 @@
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
 
+                                    <DataGridTextColumn Header="Estado" Binding="{Binding Estado, Mode=OneWay}" Width="85" IsReadOnly="True">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="ToolTip" Value="{Binding MotivoEstado, Mode=OneWay}"/>
+                                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
                                     <DataGridTemplateColumn Header="C/D mín." Width="80" IsReadOnly="True">
                                         <DataGridTemplateColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader">
@@ -1674,6 +1767,7 @@
                                         </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="Combinación"
                                                             Binding="{Binding LoadCase}" Width="2*"/>
+                                        <DataGridTextColumn Header="Familia" Binding="{Binding Familia}" Width="2*"/>
                                         <DataGridTextColumn Header="FZ [kN]"
                                                             Binding="{Binding FZ, StringFormat={}{0:0.0}}" Width="*"
                                                             FontFamily="Consolas"/>
@@ -1718,7 +1812,7 @@
                                 <Button Style="{StaticResource BtnSecundario}"
                                         Command="{Binding CmdSeleccionarCombinaciones}"
                                         Visibility="{Binding NumCombinacionesTotal, Converter={StaticResource BoolVis}}"
-                                        ToolTip="Elegir qué combinaciones de ETABS entran al diseño de los apoyos. Al aplicar se recalculan todos."
+                                        ToolTip="Clasificar las combinaciones en servicio, diseño y tracción. Al guardar se recalculan todos los apoyos."
                                         Margin="0,0,8,0">
                                     <TextBlock>
                                         <Run Text="⚙ "/><Run Text="{Binding TextoCombinaciones, Mode=OneWay}"/><Run Text="…"/>
@@ -1731,11 +1825,17 @@
                                 <Button Style="{StaticResource BtnPrimario}"
                                         Content="📊 Exportar a Excel"
                                         Command="{Binding CmdExportarExcel}"
-                                        ToolTip="Genera un libro Excel con 5 hojas: Resumen, Apoyos, Catálogo Pilotes, Catálogo Dados y Combinaciones."/>
+                                        ToolTip="Genera el libro Excel con resumen, apoyos, catálogos, pilas, dados y combinaciones."/>
                             </StackPanel>
                         </Grid>
 
                         <!-- KPIs -->
+                        <Border Margin="0,0,0,16" Padding="14,8" CornerRadius="6" Background="#FFF7E3" 
+                            BorderBrush="{DynamicResource BrushAdvertencia}" BorderThickness="1"
+                            Visibility="{Binding HayPendientes, Converter={StaticResource BoolVis}}">
+                        <TextBlock Text="{Binding TextoPendientes, Mode=OneWay}" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                    </Border>
                         <UniformGrid Columns="4" HorizontalAlignment="Stretch" Margin="0,0,0,16">
                             <Border Style="{StaticResource CardKPI}" Margin="0,0,16,0">
                                 <StackPanel>
@@ -1770,12 +1870,12 @@
                             </Border>
                             <Border Style="{StaticResource CardKPI}">
                                 <StackPanel>
-                                    <TextBlock Text="SIN TIPO" FontSize="11"
+                                    <TextBlock Text="PENDIENTES" FontSize="11"
                                                Foreground="{DynamicResource BrushTextoSecundario}"/>
-                                    <TextBlock Text="{Binding NumSinTipo}" FontSize="36"
+                                    <TextBlock Text="{Binding NumPendientes, Mode=OneWay}" FontSize="36"
                                                FontFamily="{DynamicResource FuenteDisplay}"
                                                Foreground="{DynamicResource BrushAdvertencia}"/>
-                                    <TextBlock Text="sin dado asignado" FontSize="11"
+                                    <TextBlock Text="{Binding NumSinTipo, Mode=OneWay, StringFormat={}{0} sin asignar}" FontSize="11"
                                                Foreground="{DynamicResource BrushTextoSecundario}"/>
                                 </StackPanel>
                             </Border>
@@ -1859,7 +1959,7 @@
                                         <StackPanel Orientation="Horizontal" Margin="12,0,0,0">
                                             <Ellipse Width="12" Height="12" Fill="{DynamicResource BrushNoAplica}"
                                                      VerticalAlignment="Center"/>
-                                            <TextBlock Text="Sin tipo" Margin="5,0,0,0" VerticalAlignment="Center"
+                                            <TextBlock Text="Pendiente o sin asignar" Margin="5,0,0,0" VerticalAlignment="Center"
                                                        FontSize="11" Foreground="{DynamicResource BrushTextoSecundario}"/>
                                         </StackPanel>
                                         <Rectangle Width="1" Height="20" Fill="{DynamicResource BrushBorde}" Margin="16,0"/>
@@ -1970,7 +2070,7 @@
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Joint/Pier" Binding="{Binding JointLabel}" Width="100"/>
                                         <DataGridTextColumn Header="Origen" Binding="{Binding SourceType}" Width="70"/>
-                                        <DataGridTextColumn Header="Dado" Binding="{Binding NombreTipoDado}" Width="80"/>
+                                        <DataGridTextColumn Header="Cimentación" Binding="{Binding Cimentacion, Mode=OneWay}" Width="100"/>
                                         <DataGridTemplateColumn Header="C/D mín." Width="90">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>

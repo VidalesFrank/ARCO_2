@@ -33,14 +33,32 @@ Public Class Form_01_00_PagInfoPilas
 
         Proyecto = Form_01_PagPilas.Proyecto
 
+        ' Antes de borrar nada: una pila hueca sin espesor válido no se puede calcular.
+        Dim malas = Tabla_Elementos.Rows.Cast(Of DataGridViewRow)().Where(
+            Function(f)
+                If f.IsNewRow OrElse CStr(f.Cells(5).Value) <> "Si" Then Return False
+                Dim d, t As Single
+                Single.TryParse(CStr(f.Cells(2).Value), d)
+                Single.TryParse(CStr(f.Cells(6).Value), t)
+                Return Not PilaService.EspesorAnilloValido(d, "Si", t)
+            End Function).Select(Function(f) CStr(f.Cells(1).Value)).ToList()
+        If malas.Count > 0 Then
+            MessageBox.Show("Estas pilas están marcadas como huecas pero el espesor del anillo no es válido " &
+                            "(debe ser mayor que 0 y menor que la mitad del diámetro): " & String.Join(", ", malas),
+                            "Espesor del anillo", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
         Form_01_PagPilas.ComboElementos.Items.Clear()
 
-        Dim FT As Double = 1
         Try
 
-        If Proyecto.Elementos.Pilas.Opcion_Elemento = "Punto" Then
-            FT = 1
-        End If
+        Dim valorCaja = Function(t As String) If(String.IsNullOrWhiteSpace(t), 0.0F, CSng(t))
+        Proyecto.Elementos.Pilas.Esf_Adm_Est = valorCaja(Form_01_PagPilas.EadmEst.Text)
+        Proyecto.Elementos.Pilas.Esf_Adm_Din = valorCaja(Form_01_PagPilas.EadmDin.Text)
+        Proyecto.Elementos.Pilas.Esf_Frccion = valorCaja(Form_01_PagPilas.Esf_Friccion.Text)
+        Dim familias = Proyecto.Elementos.Pilas.Familias()
+        Dim par = ParametrosCalculoPila.De(Proyecto.Elementos.Pilas)
 
         For i = 0 To Proyecto.Elementos.Pilas.ListaElementos.Count - 1
 
@@ -61,100 +79,7 @@ Public Class Form_01_00_PagInfoPilas
             Elemento.N_Barra_Trans = Form_01_PagPilas.RefuerzoTransv.Text
             Elemento.Separacion_Trans = Convert.ToSingle(Form_01_PagPilas.Separacion.Text)
 
-            If Elemento.Opcion_Hueca = "Si" Then
-                Elemento.Ag_F = Math.PI * (Elemento.Df ^ 2 - (Elemento.Df - 2 * Elemento.Esp_Anillo) ^ 2) / 4
-            Else
-                Elemento.Ag_F = Math.PI * (Elemento.Df ^ 2) / 4
-            End If
-
-            Elemento.Ag_C = Math.PI * Elemento.Dc ^ 2 / 4
-            Elemento.Cuantia = Math.Round(Elemento.Acero_Long * Elemento.Cant_Barras_Long / (Elemento.Ag_F * 1000000), 4)
-
-            '------------------------ DEMANDAS EN ELEMENTOS ------------------------
-            Dim FzMax As Single = 0
-            FzMax = ObtenerFZMaximoPorElemento(Proyecto.Elementos.Pilas.Reactions, Proyecto.Elementos.Pilas.Lista_Combinaciones_Gravitacionales_Servicio, Label_Element)
-            Elemento.Ps_Estatica = FzMax
-            FzMax = ObtenerFZMaximoPorElemento(Proyecto.Elementos.Pilas.Reactions, Proyecto.Elementos.Pilas.Lista_Combinaciones_Sismicas_Servicio, Label_Element)
-            Elemento.Ps_Dinamica = FzMax
-            FzMax = ObtenerFZMaximoPorElemento(Proyecto.Elementos.Pilas.Reactions, Proyecto.Elementos.Pilas.Lista_Combinaciones_Gravitacionales_Design, Label_Element)
-            Elemento.Pu_Estatica = FzMax
-            FzMax = ObtenerFZMaximoPorElemento(Proyecto.Elementos.Pilas.Reactions, Proyecto.Elementos.Pilas.Lista_Combinaciones_Sismicas_Design, Label_Element)
-            Elemento.Pu_Dinamica = FzMax
-            FzMax = ObtenerFZMaximoPorElemento(Proyecto.Elementos.Pilas.Reactions, Proyecto.Elementos.Pilas.Lista_Combinaciones_Traccion, Label_Element, buscarMin:=True)
-            Elemento.P_Traccion = FzMax
-
-            Elemento.Matriz_PU = New List(Of Single)
-            Elemento.Matriz_MU = New List(Of Single)
-            Elemento.Matriz_V2 = New List(Of Single)
-            Elemento.Matriz_V3 = New List(Of Single)
-            Elemento.Matriz_Combinaciones = New List(Of String)
-
-            Dim CombinacionesDesign As New List(Of String)
-            CombinacionesDesign.AddRange(Proyecto.Elementos.Pilas.Lista_Combinaciones_Gravitacionales_Design)
-            CombinacionesDesign.AddRange(Proyecto.Elementos.Pilas.Lista_Combinaciones_Sismicas_Design)
-
-            Dim ReaccionesElemento = Proyecto.Elementos.Pilas.Reactions.Where(Function(r) r.JointLabel = Elemento.Name_Label AndAlso
-                         CombinacionesDesign.Contains(r.LoadCase)).ToList()
-
-            For Each r In ReaccionesElemento
-                ' FZ → PU
-                Elemento.Matriz_PU.Add(r.FZ)
-
-                ' MU → mayor entre |MX| y |MY|
-                Dim MU_Abs As Single = Math.Max(Math.Abs(r.MX), Math.Abs(r.MY))
-                Elemento.Matriz_MU.Add(MU_Abs)
-
-                ' FX → V2  (valor absoluto para chequeo de cortante)
-                Elemento.Matriz_V2.Add(Math.Abs(r.FX))
-
-                ' FY → V3
-                Elemento.Matriz_V3.Add(Math.Abs(r.FY))
-
-                Elemento.Matriz_Combinaciones.Add(r.LoadCase)
-            Next
-
-            '------------------------ VERIFICACIÓN DE ESFUERZOS EN EL CONCRETO ------------------------
-            ' Chequeos 1 a 4: límite de esfuerzo de COMPRESIÓN en el concreto, contra
-            ' Max(FZ). Chequeo 5: TRACCIÓN, que la toma íntegra el acero, contra Min(FZ)
-            ' — y solo aplica si ese mínimo es negativo. El convenio de signos y el caso
-            ' "no aplica" (C/D = 0) los resuelve PilaService, donde están documentados.
-            Elemento.Check1_PsE = ChequeoCompresion(0.25, Elemento.fc, Elemento.Ag_F, Elemento.Ps_Estatica)
-            Elemento.Check2_PsD = ChequeoCompresion(0.33, Elemento.fc, Elemento.Ag_F, Elemento.Ps_Dinamica)
-            Elemento.Check3_PuE = ChequeoCompresion(0.35, Elemento.fc, Elemento.Ag_F, Elemento.Pu_Estatica)
-            Elemento.Check4_PuD = ChequeoCompresion(0.35, Elemento.fc, Elemento.Ag_F, Elemento.Pu_Dinamica)
-            Elemento.Check5_PuT = ChequeoTraccion(Elemento.P_Traccion, Proyecto.Elementos.Pilas.Fy,
-                                                  Elemento.Acero_Long, Elemento.Cant_Barras_Long)
-
-            '------------------------ VERIFICACIÓN DE ESFUERZOS TRANSMITIDOS AL SUELO ------------------------
-            Proyecto.Elementos.Pilas.Esf_Adm_Est = If(String.IsNullOrWhiteSpace(Form_01_PagPilas.EadmEst.Text), 0.0F, CSng(Form_01_PagPilas.EadmEst.Text))
-            Proyecto.Elementos.Pilas.Esf_Adm_Din = If(String.IsNullOrWhiteSpace(Form_01_PagPilas.EadmDin.Text), 0.0F, CSng(Form_01_PagPilas.EadmDin.Text))
-            Proyecto.Elementos.Pilas.Esf_Frccion = If(String.IsNullOrWhiteSpace(Form_01_PagPilas.Esf_Friccion.Text), 0.0F, CSng(Form_01_PagPilas.Esf_Friccion.Text))
-
-            Elemento.EsfE_Trans = Elemento.Ps_Estatica / Elemento.Ag_C
-            Elemento.EsfD_Trans = Elemento.Ps_Dinamica / Elemento.Ag_C
-
-            ' Capacidad total = punta + fricción lateral
-            ' Q_punta  = σ_adm × Ag_C  [kN/m² × m² = kN]
-            ' Q_fric   = τ_fric × π × Df × L_Pila  [kN/m² × m × m = kN]
-            Dim Qpunta_E As Double = Proyecto.Elementos.Pilas.Esf_Adm_Est * Elemento.Ag_C
-            Dim Qpunta_D As Double = Proyecto.Elementos.Pilas.Esf_Adm_Din * Elemento.Ag_C
-            Dim Qfric As Double = Proyecto.Elementos.Pilas.Esf_Frccion * Math.PI * Elemento.Df * Elemento.L_Pila
-            Elemento.Relacion_EsfE = If(Elemento.Ps_Estatica > 0, (Qpunta_E + Qfric) / Elemento.Ps_Estatica, 0)
-            Elemento.Relacion_EsfD = If(Elemento.Ps_Dinamica > 0, (Qpunta_D + Qfric) / Elemento.Ps_Dinamica, 0)
-
-            '------------------------ ANÁLISIS DE ESFUERZOS CORTANTES ----------------------------- 
-            Dim RevisionV = ShearCheck(Elemento.Df, Elemento.fc, Proyecto.Elementos.Pilas.Fy, Elemento.Separacion_Trans, Elemento.N_Barra_Trans,
-                                       Elemento.Matriz_V2, Elemento.Matriz_V3, Elemento.Matriz_PU, Elemento.Opcion_Hueca, Elemento.Esp_Anillo)
-            Elemento.Vn = RevisionV(1, 7)
-            Elemento.Vu = RevisionV(1, 5)
-            Elemento.Check_V2 = RevisionV(1, 2)
-            Elemento.Check_V3 = RevisionV(1, 3)
-            Elemento.FactorShear = RevisionV(1, 4)
-
-            '------------------- DIAGRAMA DE INTERACCIÓN Y FLEXO-COMPRESIÓN -------------------
-            ' Espiral / estribos cerrados: Opciones → Condiciones del proyecto.
-            PilaService.CalcularDIyFlexo(Elemento, Proyecto.Elementos.Pilas, FT)
-SiguienteElemento:
+            PilaService.CalcularPila(Elemento, Proyecto.Elementos.Pilas.Reactions, familias, par)
             Form_01_PagPilas.Tabla_ResumenVisual.Rows.Add()
             Form_01_PagPilas.TablaRevi.Rows.Add()
         Next

@@ -34,8 +34,20 @@ Public Class CDColorConverter
         If app IsNot Nothing AndAlso app.Resources.Contains(key) Then
             Return app.Resources(key)
         End If
+        ' ARCO no carga el tema en Application (cada ventana trae el suyo): sin
+        ' estos colores propios el semáforo salía siempre gris (hasta 2026-12-17).
+        Select Case key
+            Case "BrushNoCumple" : Return _noCumple
+            Case "BrushAdvertencia" : Return _advertencia
+            Case "BrushCumple" : Return _cumple
+        End Select
         Return New SolidColorBrush(Colors.Gray)
     End Function
+
+    ' Los mismos de Theme.Claro.xaml.
+    Private Shared ReadOnly _cumple As New SolidColorBrush(Color.FromRgb(42, 157, 95))
+    Private Shared ReadOnly _noCumple As New SolidColorBrush(Color.FromRgb(197, 62, 62))
+    Private Shared ReadOnly _advertencia As New SolidColorBrush(Color.FromRgb(215, 175, 95))
 
     Public Function ConvertBack(value As Object, targetType As Type, parameter As Object, culture As CultureInfo) As Object _
         Implements IValueConverter.ConvertBack

@@ -448,7 +448,7 @@ Public Module DadoCombinadoService
                 .JointLabel = o.JointLabel, .SourceType = o.SourceType, .SourceName = o.SourceName,
                 .X_Global = o.X_Global, .Y_Global = o.Y_Global, .Z_Base = o.Z_Base,
                 .AnguloColumna = o.AnguloColumna,
-                .NombreTipoDadoPrevio = o.NombreTipoDado,
+                .NombreTipoDadoPrevio = o.NombreTipoDado, .NombreTipoPilaPrevio = o.NombreTipoPila,
                 .Combinaciones = o.Combinaciones})
             If o.ApoyosAgrupados IsNot Nothing Then principal.ApoyosAgrupados.AddRange(o.ApoyosAgrupados)
             contenedor.Dados.Remove(o)
@@ -473,7 +473,7 @@ Public Module DadoCombinadoService
                 .JointLabel = ag.JointLabel, .SourceType = ag.SourceType, .SourceName = ag.SourceName,
                 .X_Global = ag.X_Global, .Y_Global = ag.Y_Global, .Z_Base = ag.Z_Base,
                 .AnguloColumna = ag.AnguloColumna, .AnguloPlanta = dado.AnguloPlanta,
-                .NombreTipoDado = If(ag.NombreTipoDadoPrevio, ""),
+                .NombreTipoDado = If(ag.NombreTipoDadoPrevio, ""), .NombreTipoPila = If(ag.NombreTipoPilaPrevio, ""),
                 .Combinaciones = ag.Combinaciones}
             pos += 1
             contenedor.Dados.Insert(Math.Min(pos, contenedor.Dados.Count), d)

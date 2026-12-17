@@ -21,6 +21,41 @@ Public Class PiloteOverviewVM
     Public ReadOnly Property TiposDado As New ObservableCollection(Of TipoDadoVM)
     Public ReadOnly Property Dados As New ObservableCollection(Of DadoVM)
 
+    ''' <summary>Opciones de la columna "Cimentación": tipos de dado y pilas directas.</summary>
+    Public ReadOnly Property OpcionesCimentacion As New ObservableCollection(Of String)
+
+    Friend Sub RefrescarOpcionesCimentacion()
+        Dim nuevas = Modelo.TiposDado.Select(Function(t) t.Nombre).Concat(
+            Modelo.TiposPilote.Where(Function(t) t.EsPila()).Select(Function(t) DadoVM.PREFIJO_PILA & t.Nombre)).ToList()
+        ' Un tipo que dejó de ser pila pero sigue asignado: se conserva visible.
+        nuevas.AddRange(Modelo.Dados.Where(Function(d) d.EsApoyoDirecto()).
+                        Select(Function(d) DadoVM.PREFIJO_PILA & d.NombreTipoPila).Distinct().Except(nuevas).ToList())
+        If nuevas.SequenceEqual(OpcionesCimentacion) Then Return
+        OpcionesCimentacion.Clear()
+        For Each o In nuevas
+            OpcionesCimentacion.Add(o)
+        Next
+        For Each d In Dados
+            d.NotificarResultados()
+        Next
+    End Sub
+
+    ''' <summary>Los dados y apoyos guardan el nombre del tipo: se actualiza al renombrarlo.</summary>
+    Friend Sub RenombrarTipoPilote(previo As String, nuevo As String)
+        If String.IsNullOrEmpty(previo) OrElse String.Equals(previo, nuevo) Then Return
+        ' Si queda otro tipo con el nombre anterior, la referencia es de ese.
+        If Modelo.BuscarTipoPilote(previo) IsNot Nothing AndAlso
+           Not String.Equals(previo, nuevo, StringComparison.OrdinalIgnoreCase) Then Return
+        For Each pp In Modelo.TiposDado.SelectMany(Function(t) t.Pilotes)
+            If String.Equals(pp.NombreTipoPilote, previo, StringComparison.OrdinalIgnoreCase) Then pp.NombreTipoPilote = nuevo
+        Next
+        For Each d In Modelo.Dados
+            If String.Equals(d.NombreTipoPila, previo, StringComparison.OrdinalIgnoreCase) Then d.NombreTipoPila = nuevo
+        Next
+        RefrescarOpcionesCimentacion()
+        RecalcularYRefrescar()
+    End Sub
+
     Private _tipoPiloteSeleccionado As TipoPiloteVM
     Private _tipoDadoSeleccionado As TipoDadoVM
     Private _dadoSeleccionado As DadoVM
@@ -193,8 +228,7 @@ Public Class PiloteOverviewVM
         CmdRecalcular = New RelayCommand(Sub()
                                              PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo) : DadoChequeosService.EvaluarTodos(Modelo)
                                              RefrescarDadosVM()
-                                             OnPropertyChanged(NameOf(NumApoyosCumplen))
-                                             OnPropertyChanged(NameOf(PorcentajeCumplimiento))
+                                             NotificarIndicadores()
                                          End Sub)
 
         CmdImportarETABS = New RelayCommand(AddressOf ImportarETABS)
@@ -222,6 +256,7 @@ Public Class PiloteOverviewVM
         End Get
         Set(value As String)
             If SetProperty(_vistaActiva, value) Then
+                RefrescarOpcionesCimentacion()
                 OnPropertyChanged(NameOf(EsInicio))
                 OnPropertyChanged(NameOf(EsPilotes))
                 OnPropertyChanged(NameOf(EsDados))
@@ -321,7 +356,7 @@ Public Class PiloteOverviewVM
             Dim mostradas = If(_mostrarCombosFueraDeSeleccion, nTot, nDiseno)
             Return $"Combinaciones del apoyo {_dadoSeleccionado.JointLabel} " &
                    $"({_dadoSeleccionado.SourceType})  ·  mostrando {mostradas} de {nTot}  ·  " &
-                   $"{nDiseno} en diseño"
+                   $"{nDiseno} seleccionadas"
         End Get
     End Property
 
@@ -401,10 +436,34 @@ Public Class PiloteOverviewVM
     End Property
 
 
-    ''' <summary>Apoyos sin TipoDado asignado (no calculados).</summary>
+    ''' <summary>Apoyos a los que les falta información para revisarlos completos.</summary>
+    Public ReadOnly Property NumPendientes As Integer
+        Get
+            Return Modelo.Dados.Where(Function(d) PiloteVeredictoService.Pendiente(d)).Count()
+        End Get
+    End Property
+
+    ''' <summary>Qué falta en el proyecto ("" = nada): franja de aviso de Apoyos y Resultados.</summary>
+    Public ReadOnly Property TextoPendientes As String
+        Get
+            Dim n = Modelo.Dados.Where(Function(d) Not String.IsNullOrEmpty(d.MotivoPendiente)).Count()
+            If n = 0 Then Return ""
+            Dim motivos = Modelo.Dados.Where(Function(d) Not String.IsNullOrEmpty(d.MotivoPendiente)).
+                SelectMany(Function(d) d.MotivoPendiente.Split({" · "}, StringSplitOptions.RemoveEmptyEntries)).Distinct()
+            Return $"{n} apoyo(s) sin revisión completa. Falta: {String.Join("; ", motivos)}."
+        End Get
+    End Property
+
+    Public ReadOnly Property HayPendientes As Boolean
+        Get
+            Return TextoPendientes <> ""
+        End Get
+    End Property
+
+    ''' <summary>Apoyos sin dado ni pila asignados (no calculados).</summary>
     Public ReadOnly Property NumSinTipo As Integer
         Get
-            Return Modelo.Dados.Where(Function(d) String.IsNullOrEmpty(d.NombreTipoDado)).Count()
+            Return Modelo.Dados.Where(Function(d) Not d.TieneCimentacion()).Count()
         End Get
     End Property
 
@@ -510,6 +569,22 @@ Public Class PiloteOverviewVM
         Return $"{l.Count} apoyos"
     End Function
 
+    ''' <summary>
+    ''' Asigna un tipo de dado o una pila directa ("Pila · X") a varios apoyos
+    ''' con un solo recálculo.
+    ''' </summary>
+    Public Sub AsignarCimentacion(dados As IEnumerable(Of Dado), opcion As String)
+        If dados Is Nothing OrElse String.IsNullOrEmpty(opcion) Then Return
+        Dim lista = dados.ToList()
+        If lista.Count = 0 Then Return
+        RegistrarDeshacer("cimentación de " & Rotulo(lista))
+        For Each d In lista
+            DadoVM.Asignar(d, opcion)
+            VMDe(d)?.NotificarAngulos()
+        Next
+        RecalcularYRefrescar()
+    End Sub
+
     ' ── Rotación de dados ─────────────────────────────────────────
 
     ''' <summary>
@@ -521,8 +596,15 @@ Public Class PiloteOverviewVM
         For Each dvm In Dados
             dvm.NotificarResultados()
         Next
+        NotificarIndicadores()
+    End Sub
+
+    Private Sub NotificarIndicadores()
         OnPropertyChanged(NameOf(NumApoyosCumplen))
         OnPropertyChanged(NameOf(NumNoCumplen))
+        OnPropertyChanged(NameOf(NumPendientes))
+        OnPropertyChanged(NameOf(TextoPendientes))
+        OnPropertyChanged(NameOf(HayPendientes))
         OnPropertyChanged(NameOf(NumSinTipo))
         OnPropertyChanged(NameOf(PorcentajeCumplimiento))
         OnPropertyChanged(NameOf(Top10Criticos))
@@ -707,14 +789,15 @@ Public Class PiloteOverviewVM
     Public ReadOnly Property TextoCombinaciones As String
         Get
             If NumCombinacionesTotal = 0 Then Return "Sin combinaciones"
-            Return $"{NumCombinacionesSeleccionadas} de {NumCombinacionesTotal} combinaciones"
+            If Not Modelo.TieneFamilias() Then Return "Clasificar combinaciones"
+            Return $"Servicio {Modelo.Familias.Servicio().Count} · Diseño {Modelo.Familias.Diseno().Count} · Tracción {Modelo.Familias.Traccion.Count}"
         End Get
     End Property
 
-    ''' <summary>True si todavía no se eligieron combos pero sí hay importadas.</summary>
+    ''' <summary>True si hay combinaciones importadas y no están clasificadas en servicio y diseño.</summary>
     Public ReadOnly Property RequiereSeleccionDeCombos As Boolean
         Get
-            Return NumCombinacionesTotal > 0 AndAlso NumCombinacionesSeleccionadas = 0
+            Return NumCombinacionesTotal > 0 AndAlso Not Modelo.TieneFamilias()
         End Get
     End Property
 
@@ -731,30 +814,27 @@ Public Class PiloteOverviewVM
             Return
         End If
 
-        Dim dlg As New SeleccionarCombinacionesDialog(Modelo.Lista_Combinaciones,
-                                                      Modelo.ListA_Combinaciones_Design)
-        dlg.Owner = System.Windows.Application.Current?.Windows.OfType(Of System.Windows.Window) _
-                     .FirstOrDefault(Function(w) w.IsActive)
-        If dlg.ShowDialog() <> True Then Return
-
-        Modelo.ListA_Combinaciones_Design.Clear()
-        For Each nombre In dlg.SeleccionResultado
-            Modelo.ListA_Combinaciones_Design.Add(nombre)
-        Next
-
+        If Not PedirFamilias() Then Return
         PiloteService.EvaluarTodos(Modelo) : STMService.EvaluarTodos(Modelo) : DadoChequeosService.EvaluarTodos(Modelo)
         RefrescarDadosVM()
-        OnPropertyChanged(NameOf(NumCombinacionesSeleccionadas))
-        OnPropertyChanged(NameOf(TextoCombinaciones))
-        OnPropertyChanged(NameOf(RequiereSeleccionDeCombos))
-        OnPropertyChanged(NameOf(NumApoyosCumplen))
-        OnPropertyChanged(NameOf(NumNoCumplen))
-        OnPropertyChanged(NameOf(NumSinTipo))
-        OnPropertyChanged(NameOf(PorcentajeCumplimiento))
-        OnPropertyChanged(NameOf(Top10Criticos))
+        NotificarIndicadores()
         OnPropertyChanged(NameOf(CombinacionesDelSeleccionado))
         OnPropertyChanged(NameOf(TextoHeaderDetalle))
     End Sub
+
+    ''' <summary>Diálogo de familias, el mismo de Pilas. True si se confirmó.</summary>
+    Private Function PedirFamilias() As Boolean
+        Dim pilas = Proyecto?.Elementos?.Pilas?.Familias()
+        Dim duena = System.Windows.Application.Current?.Windows.OfType(Of System.Windows.Window) _
+                     .FirstOrDefault(Function(w) w.IsActive)
+        Dim r = FamiliasCombinacionesDialog.Pedir(duena, Modelo.Lista_Combinaciones, Modelo.Familias, pilas, "Pilas")
+        If r Is Nothing Then Return False
+        Modelo.AplicarFamilias(r)
+        OnPropertyChanged(NameOf(NumCombinacionesSeleccionadas))
+        OnPropertyChanged(NameOf(TextoCombinaciones))
+        OnPropertyChanged(NameOf(RequiereSeleccionDeCombos))
+        Return True
+    End Function
 
     ''' <summary>
     ''' Abre un OpenFileDialog, delega la lectura a PiloteImportService y
@@ -789,24 +869,10 @@ Public Class PiloteOverviewVM
         ' cargado). No pisa ángulos puestos a mano; el dado queda en 0°.
         PiloteImportService.LeerOrientacionColumnas(Proyecto, Modelo, soloVacios:=True)
 
-        If NumCombinacionesTotal > 0 AndAlso NumCombinacionesSeleccionadas = 0 Then
-            ' Pre-selecciona todo como punto de partida y abre el dialog para
-            ' que el usuario confirme / recorte. Si el usuario cancela, dejamos
-            ' la lista vacía y la UI muestra el callout "selecciona combinaciones".
-            Dim dlg As New SeleccionarCombinacionesDialog(Modelo.Lista_Combinaciones,
-                                                          Modelo.Lista_Combinaciones)
-            dlg.Owner = System.Windows.Application.Current?.Windows.OfType(Of System.Windows.Window) _
-                         .FirstOrDefault(Function(w) w.IsActive)
-            If dlg.ShowDialog() = True Then
-                Modelo.ListA_Combinaciones_Design.Clear()
-                For Each nombre In dlg.SeleccionResultado
-                    Modelo.ListA_Combinaciones_Design.Add(nombre)
-                Next
-            End If
-            OnPropertyChanged(NameOf(NumCombinacionesSeleccionadas))
-            OnPropertyChanged(NameOf(TextoCombinaciones))
-            OnPropertyChanged(NameOf(RequiereSeleccionDeCombos))
-        End If
+        ' Se proponen por nombre y el ingeniero las valida. Si cancela, queda el
+        ' aviso "clasificar combinaciones".
+        If NumCombinacionesTotal > 0 AndAlso Not Modelo.TieneFamilias() Then PedirFamilias()
+        OnPropertyChanged(NameOf(RequiereSeleccionDeCombos))
 
         ' Si por cualquier motivo no quedó ningún TipoDado (proyecto viejo sin
         ' seed de defaults, catálogo borrado, etc.), creamos uno rectangular
@@ -838,7 +904,7 @@ Public Class PiloteOverviewVM
             Dim tdDefault As TipoDado = If(TipoDadoSeleccionado?.Modelo, TiposDado.First().Modelo)
             For Each d In Modelo.Dados
                 If d.AsignacionManual Then Continue For
-                If String.IsNullOrEmpty(d.NombreTipoDado) Then
+                If Not d.TieneCimentacion() Then
                     d.NombreTipoDado = tdDefault.Nombre
                     nAutoAsignados += 1
                 End If
@@ -1016,10 +1082,11 @@ Public Class PiloteOverviewVM
         Dim td = TipoDadoSeleccionado
         If td Is Nothing Then td = TiposDado.First()
 
+        RegistrarDeshacer("asignación del dado " & td.Nombre)
         Dim n = 0
         For Each d In Modelo.Dados
             If d.AsignacionManual Then Continue For
-            If String.IsNullOrEmpty(d.NombreTipoDado) Then
+            If Not d.TieneCimentacion() Then
                 d.NombreTipoDado = td.Nombre
                 n += 1
             End If
@@ -1040,6 +1107,7 @@ Public Class PiloteOverviewVM
     End Sub
 
     Private Sub RefrescarDadosVM()
+        RefrescarOpcionesCimentacion()
         Dados.Clear()
         For Each d In Modelo.Dados
             Dados.Add(New DadoVM(d, Me))
@@ -1054,10 +1122,11 @@ Public Class PiloteOverviewVM
             .Diametro = 0.6,
             .Longitud = 12.0,
             .Qc_Admisible = 1500,
-            .Qt_Admisible = 0
+            .Qt_Admisible = 0,
+            .RefuerzoPorDefinir = True
         }
         Modelo.TiposPilote.Add(t)
-        Dim vm As New TipoPiloteVM(t)
+        Dim vm As New TipoPiloteVM(t, Me)
         TiposPilote.Add(vm)
         TipoPiloteSeleccionado = vm
         OnPropertyChanged(NameOf(NumTiposPilote))
@@ -1069,6 +1138,8 @@ Public Class PiloteOverviewVM
         TiposPilote.Remove(TipoPiloteSeleccionado)
         TipoPiloteSeleccionado = TiposPilote.FirstOrDefault()
         OnPropertyChanged(NameOf(NumTiposPilote))
+        RefrescarOpcionesCimentacion()
+        RecalcularYRefrescar()
     End Sub
 
     Private Sub NuevoTipoDado()
@@ -1088,6 +1159,7 @@ Public Class PiloteOverviewVM
         TiposDado.Add(vm)
         TipoDadoSeleccionado = vm
         OnPropertyChanged(NameOf(NumTiposDado))
+        RefrescarOpcionesCimentacion()
     End Sub
 
     Private Sub BorrarTipoDado()
@@ -1096,6 +1168,8 @@ Public Class PiloteOverviewVM
         TiposDado.Remove(TipoDadoSeleccionado)
         TipoDadoSeleccionado = TiposDado.FirstOrDefault()
         OnPropertyChanged(NameOf(NumTiposDado))
+        RefrescarOpcionesCimentacion()
+        RecalcularYRefrescar()
     End Sub
 
     Private Sub AplicarGeneradorRectangular()
@@ -1159,7 +1233,7 @@ Public Class PiloteOverviewVM
     Private Sub RecargarDesdeModelo()
         TiposPilote.Clear()
         For Each t In Modelo.TiposPilote
-            TiposPilote.Add(New TipoPiloteVM(t))
+            TiposPilote.Add(New TipoPiloteVM(t, Me))
         Next
         TiposDado.Clear()
         For Each t In Modelo.TiposDado
@@ -1188,18 +1262,18 @@ Public Class PiloteOverviewVM
             .Nombre = "PP60",
             .Tipo = eTipoPilote.Perforado,
             .Diametro = 0.6, .Longitud = 15,
-            .Qc_Admisible = 1500, .Qt_Admisible = 0
+            .Qc_Admisible = 1500, .Qt_Admisible = 0, .RefuerzoPorDefinir = True
         }
         Dim mp As New TipoPilote With {
             .Nombre = "MP200",
             .Tipo = eTipoPilote.Micropilote,
             .Diametro = 0.2, .Longitud = 20,
-            .Qc_Admisible = 400, .Qt_Admisible = 300
+            .Qc_Admisible = 400, .Qt_Admisible = 300, .RefuerzoPorDefinir = True
         }
         Modelo.TiposPilote.Add(pp)
         Modelo.TiposPilote.Add(mp)
-        TiposPilote.Add(New TipoPiloteVM(pp))
-        TiposPilote.Add(New TipoPiloteVM(mp))
+        TiposPilote.Add(New TipoPiloteVM(pp, Me))
+        TiposPilote.Add(New TipoPiloteVM(mp, Me))
 
         Dim d As New TipoDado With {
             .Nombre = "D1",
@@ -1216,6 +1290,7 @@ Public Class PiloteOverviewVM
         TipoDadoSeleccionado = TiposDado.First()
         OnPropertyChanged(NameOf(NumTiposPilote))
         OnPropertyChanged(NameOf(NumTiposDado))
+        RefrescarOpcionesCimentacion()
     End Sub
 
     Private Function NombreUnico(prefijo As String, existentes As IEnumerable(Of String)) As String

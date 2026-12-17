@@ -34,7 +34,8 @@ Public Class DadoDetalleVM
     Public Sub New(modelo As Dado, contenedor As cPilotes)
         Me.Modelo = modelo
         Me.Contenedor = contenedor
-        Me.TipoDado = contenedor?.BuscarTipoDado(modelo.NombreTipoDado)
+        ' Pila directa: un dado virtual de un solo pilote, sin concreto.
+        Me.TipoDado = PiloteService.DadoDeCalculo(modelo, contenedor)
 
         Dim tpDefault As TipoPilote = Nothing
         If TipoDado IsNot Nothing AndAlso TipoDado.Pilotes.Count > 0 Then
@@ -44,9 +45,12 @@ Public Class DadoDetalleVM
 
         If TipoDado Is Nothing OrElse tpDefault Is Nothing Then
             Resultado = New PiloteService.ResultadoDado()
-            STM = New STMService.ResultadoSTM()
         Else
             Resultado = PiloteService.EvaluarDado(modelo, TipoDado, tpDefault, contenedor)
+        End If
+        If modelo.EsApoyoDirecto() OrElse TipoDado Is Nothing OrElse tpDefault Is Nothing Then
+            STM = New STMService.ResultadoSTM()
+        Else
             ' Dado combinado: se muestra el modelo de la columna que gobierna.
             STM = STMService.Gobernante(STMService.EvaluarPorColumna(modelo, TipoDado, Resultado, contenedor))
             If modelo.EsCombinado() Then
@@ -223,6 +227,7 @@ Public Class DadoDetalleVM
 
     Public ReadOnly Property SubtituloDado As String
         Get
+            If Modelo.EsApoyoDirecto() Then Return $"apoyo directo sobre la pila {Modelo.NombreTipoPila}"
             Return If(String.IsNullOrEmpty(Modelo.NombreTipoDado), "(sin dado asignado)",
                       $"dado {Modelo.NombreTipoDado}")
         End Get
@@ -342,6 +347,7 @@ Public Class DadoDetalleVM
     ''' <summary>Resumen textual de la rigidez para la alerta de la UI.</summary>
     Public ReadOnly Property RigidezResumen As String
         Get
+            If NumPilotes = 1 Then Return "Un solo pilote: toma todo el momento del apoyo como flexión."
             If Modelo.Lambda_Rigidez <= 0 Then Return "λ no evaluado"
             If EsRigido Then
                 Return $"λ = {Modelo.Lambda_Rigidez:0.00} ≥ 0.50 → dado RÍGIDO · el momento del apoyo se " &
@@ -374,8 +380,42 @@ Public Class DadoDetalleVM
                         Contenedor?.BuscarTipoPilote(TipoDado.Pilotes(0).NombreTipoPilote), Nothing)
             Dim qlat = If(tp IsNot Nothing AndAlso tp.Qlat_Admisible > 0, $"Qlat = {tp.Qlat_Admisible:0} kN", "Qlat no definido (no se chequea)")
             Return $"V por pilote = {Resultado.Vu_Pilote_Max:0.0} kN ({Resultado.Combo_Gob_Lateral}) · reparto igual entre " &
-                   $"{Resultado.PorPilote.Count} pilotes (cabezal rígido) · {qlat}. φVc: sección circular, bw = D, d = 0.8D, " &
-                   "con la axial del pilote; solo concreto."
+                   $"{Resultado.PorPilote.Count} pilotes (cabezal rígido) · {qlat}. φVn = φVc + φVs: sección circular, bw = D, d = 0.8D, " &
+                   "con la axial del pilote y el refuerzo transversal del catálogo."
+        End Get
+    End Property
+
+    ' ── Pilas (revisión completa del módulo de Pilas) ───────────
+
+    Public ReadOnly Property TienePilas As Boolean
+        Get
+            Return Modelo.Pilas IsNot Nothing AndAlso Modelo.Pilas.Count > 0
+        End Get
+    End Property
+
+    ''' <summary>Hay un dado de concreto que revisar (falso en la pila directa).</summary>
+    Public ReadOnly Property TieneDado As Boolean
+        Get
+            Return Not Modelo.EsApoyoDirecto()
+        End Get
+    End Property
+
+    ''' <summary>Una fila por pila y chequeo, con demanda, combinaciones y C/D.</summary>
+    Public ReadOnly Property FilasPilas As List(Of FilaChequeoPila)
+        Get
+            Return FilaChequeoPila.De(Modelo)
+        End Get
+    End Property
+
+    Public ReadOnly Property TextoPendiente As String
+        Get
+            Return If(String.IsNullOrEmpty(Modelo.MotivoPendiente), "", "Falta para la revisión completa: " & Modelo.MotivoPendiente)
+        End Get
+    End Property
+
+    Public ReadOnly Property HayPendiente As Boolean
+        Get
+            Return TextoPendiente <> ""
         End Get
     End Property
 
@@ -617,7 +657,7 @@ Public Class DadoDetalleVM
         Get
             If _diPilote Is Nothing Then
                 Dim tp = TipoPiloteDI
-                If tp IsNot Nothing Then _diPilote = PiloteService.DiagramaInteraccionPilote(tp)
+                If tp IsNot Nothing AndAlso Not tp.RefuerzoPorDefinir Then _diPilote = PiloteService.DiagramaInteraccionPilote(tp)
             End If
             Return _diPilote
         End Get
@@ -642,7 +682,10 @@ Public Class DadoDetalleVM
             Dim rp As PiloteService.ResumenPilote = Nothing
             If num - 1 < ResumenPorPilote.Count Then rp = ResumenPorPilote(num - 1)
             Dim pMax = If(rp IsNot Nothing, $"Pu máx = {rp.Pu_Max:0} kN", "")
-            Return $"Pilote P{num} · {tp.Nombre} · Ø{tp.Diametro * 1000:0} mm · " &
+            If tp.RefuerzoPorDefinir Then
+                Return $"Pilote P{num} · {tp.Nombre} · refuerzo por definir. Complétalo en Pilotes → Materiales y refuerzo."
+            End If
+            Return $"Pilote P{num} · {tp.Nombre} · Ø{tp.Diametro * 1000:0} mm · f'c {tp.Fc:0.#} MPa · " &
                    $"{tp.NumBarras_Long}×{tp.Diametro_Barra_Long} · {pMax}"
         End Get
     End Property
@@ -650,6 +693,9 @@ Public Class DadoDetalleVM
     ''' <summary>Mensaje sobre si el dado trabaja por P o también flexiona.</summary>
     Public ReadOnly Property DIDiagnostico As String
         Get
+            If NumPilotes = 1 Then
+                Return "Un solo pilote: toma la axial y todo el momento del apoyo en cada combinación."
+            End If
             If Modelo.Beta_M <= 0 Then
                 Return "Dado rígido (λ ≥ 0.50): los puntos caen sobre el eje P. El pilote " &
                        "trabaja por compresión/tracción únicamente."
@@ -660,6 +706,49 @@ Public Class DadoDetalleVM
         End Get
     End Property
 
+End Class
+
+''' <summary>
+''' Un chequeo de una pila para el detalle y el Excel. Demanda y capacidad en la
+''' unidad que dice el texto; CD = 0 es "no aplica".
+''' </summary>
+Public Class FilaChequeoPila
+    Public Property Pila As String = ""
+    Public Property Chequeo As String = ""
+    Public Property Combinaciones As String = ""
+    Public Property Demanda As Double
+    Public Property Unidad As String = "kN"
+    Public Property CD As Double
+    Public ReadOnly Property Estado As String
+        Get
+            If CD <= 0 Then Return "—"
+            Return If(CD >= PiloteService.UMBRAL_CD, "Cumple", "No cumple")
+        End Get
+    End Property
+
+    Public Shared Function De(d As Dado) As List(Of FilaChequeoPila)
+        Dim l As New List(Of FilaChequeoPila)
+        If d Is Nothing OrElse d.Pilas Is Nothing Then Return l
+        For Each p In d.Pilas
+            Dim nombre = $"{p.Name_Label} · {p.Name_Elemento}"
+            Dim f = Sub(chequeo As String, combos As String, demanda As Double, unidad As String, cd As Double)
+                        l.Add(New FilaChequeoPila With {.Pila = nombre, .Chequeo = chequeo, .Combinaciones = combos,
+                              .Demanda = demanda, .Unidad = unidad, .CD = Math.Round(cd, 2)})
+                    End Sub
+            f("Concreto 0.25·f'c·Ag", "Gravitacional de servicio", p.Ps_Estatica, "kN", p.Check1_PsE)
+            f("Concreto 0.33·f'c·Ag", "Sísmica de servicio", p.Ps_Dinamica, "kN", p.Check2_PsD)
+            f("Concreto 0.35·f'c·Ag", "Gravitacional de diseño", p.Pu_Estatica, "kN", p.Check3_PuE)
+            f("Concreto 0.35·f'c·Ag", "Sísmica de diseño", p.Pu_Dinamica, "kN", p.Check4_PuD)
+            f("Tracción φ·fy·As", "Tracción", Math.Min(0, p.P_Traccion), "kN", p.Check5_PuT)
+            f("Suelo estático (punta + fricción)", "Gravitacional de servicio", p.Ps_Estatica, "kN", p.Relacion_EsfE)
+            f("Suelo dinámico (punta + fricción)", "Sísmica de servicio", p.Ps_Dinamica, "kN", p.Relacion_EsfD)
+            f("Cortante φVn / Vu", "Diseño", p.Vu, "kN", p.FactorShear)
+            Dim mMax = If(p.Matriz_MU IsNot Nothing AndAlso p.Matriz_MU.Count > 0, CDbl(p.Matriz_MU.Max()), 0.0)
+            f("Flexo-compresión: recta diagonal", If(p.Combinacion_Factor_Diagonal, "Diseño"), mMax, "kN·m", p.F_Diagonal_Efectivo)
+            f("Flexo-compresión: corte horizontal", If(p.combinacion_Factor_CortesH, "Diseño"), mMax, "kN·m", p.F_CortesH_Efectivo)
+        Next
+        Return l
+    End Function
 End Class
 
 ''' <summary>Fila del combo "Pilote para el DI" del detalle (plano, de solo lectura).</summary>

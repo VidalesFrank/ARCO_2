@@ -55,6 +55,7 @@ Public Module PiloteReporteExcelService
             Using wb As New XLWorkbook()
                 ExportarResumen(wb, contenedor, proyecto)
                 ExportarApoyos(wb, contenedor)
+                ExportarPilas(wb, contenedor)
                 ExportarSTM(wb, contenedor)
                 ExportarPunzPilotes(wb, contenedor)
                 ExportarCatalogoPilotes(wb, contenedor)
@@ -114,7 +115,8 @@ Public Module PiloteReporteExcelService
         ws.Row(filaKPI).Height = 22
 
         Dim total = c.Dados.Count
-        Dim sinTipo = c.Dados.Where(Function(d) String.IsNullOrEmpty(d.NombreTipoDado)).Count()
+        Dim sinTipo = c.Dados.Where(Function(d) Not d.TieneCimentacion()).Count()
+        Dim pendientes = c.Dados.Where(Function(d) PiloteVeredictoService.Pendiente(d)).Count()
         Dim umbral = PiloteService.UMBRAL_CD
         Dim cumplen = c.Dados.Where(Function(d) EsCumplimientoOk(d, umbral)).Count()
         Dim noCumplen = c.Dados.Where(Function(d) NoCumpleAlguno(d, umbral)).Count()
@@ -126,13 +128,18 @@ Public Module PiloteReporteExcelService
         EscribirKPI(ws, filaKPI + 1, "Total apoyos", total)
         EscribirKPI(ws, filaKPI + 2, "Apoyos que cumplen", cumplen)
         EscribirKPI(ws, filaKPI + 3, "Apoyos que no cumplen (C/D < 0.90)", noCumplen)
-        EscribirKPI(ws, filaKPI + 4, "Apoyos sin tipo de dado asignado", sinTipo)
+        EscribirKPI(ws, filaKPI + 4, "Apoyos sin cimentación asignada", sinTipo)
         EscribirKPI(ws, filaKPI + 5, "Tipos de pilote en catálogo", nTiposPilote)
         EscribirKPI(ws, filaKPI + 6, "Tipos de dado en catálogo", nTiposDado)
-        EscribirKPI(ws, filaKPI + 7, "Combinaciones de diseño seleccionadas", nCombosSel)
+        EscribirKPI(ws, filaKPI + 7, "Combinaciones seleccionadas", nCombosSel)
+        EscribirKPI(ws, filaKPI + 8, "Apoyos pendientes (falta información)", pendientes)
+        If Not c.TieneFamilias() AndAlso nCombosSel > 0 Then
+            ws.Cell(filaKPI + 9, 1).Value = "Combinaciones sin clasificar en servicio y diseño: todos los chequeos usan las mismas."
+            ws.Cell(filaKPI + 9, 1).Style.Font.Italic = True
+        End If
 
         ' Top-20 críticos por C/D mínimo (ignora los que no se calcularon)
-        Dim filaTop As Integer = filaKPI + 9
+        Dim filaTop As Integer = filaKPI + 11
         ws.Cell(filaTop, 1).Value = "TOP 20 APOYOS MÁS CRÍTICOS"
         ws.Range(filaTop, 1, filaTop, 10).Merge()
         ws.Cell(filaTop, 1).Style.Font.Bold = True
@@ -141,7 +148,7 @@ Public Module PiloteReporteExcelService
         ws.Cell(filaTop, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center
         ws.Row(filaTop).Height = 22
 
-        Dim enc = {"Joint/Pier", "Origen", "Tipo dado", "Pu max [kN]",
+        Dim enc = {"Joint/Pier", "Origen", "Cimentación", "Pu max [kN]",
                    "C/D geot. comp.", "C/D geot. trac.",
                    "C/D estr. comp.", "C/D estr. trac.",
                    "C/D mínimo (todos)", "Gobierna"}
@@ -162,7 +169,7 @@ Public Module PiloteReporteExcelService
             For Each d In criticos
                 ws.Cell(fila, 1).Value = d.EtiquetaApoyos()
                 ws.Cell(fila, 2).Value = If(String.IsNullOrEmpty(d.SourceType), "—", d.SourceType)
-                ws.Cell(fila, 3).Value = If(String.IsNullOrEmpty(d.NombreTipoDado), "—", d.NombreTipoDado)
+                ws.Cell(fila, 3).Value = If(d.TieneCimentacion(), d.EtiquetaCimentacion(), "—")
                 ReporteHelpers.EscribirValor(ws.Cell(fila, 4), d.Pu_Pilote_Max, "0")
                 ReporteHelpers.EscribirFactor(ws.Cell(fila, 5), d.CD_Compresion, ReporteHelpers.SinDato.CeroOMenor)
                 ReporteHelpers.EscribirFactor(ws.Cell(fila, 6), d.CD_Traccion, ReporteHelpers.SinDato.CeroOMenor)
@@ -193,7 +200,7 @@ Public Module PiloteReporteExcelService
     Private Sub ExportarApoyos(wb As XLWorkbook, c As cPilotes)
         Dim ws = wb.Worksheets.Add("Apoyos")
         Dim enc = {"Joint/Pier", "Origen", "X global [m]", "Y global [m]",
-                   "Z base [m]", "Ángulo planta [°]", "Tipo dado",
+                   "Z base [m]", "Ángulo planta [°]", "Cimentación",
                    "Pu max comp [kN]", "Pu min trac [kN]",
                    "C/D geot. comp.", "C/D geot. trac.",
                    "C/D estr. comp.", "C/D estr. trac.",
@@ -204,7 +211,9 @@ Public Module PiloteReporteExcelService
                    "C/D flexión X", "C/D flexión Y",
                    "C/D cortante X", "C/D cortante Y",
                    "C/D punz. pilote", "Pilote crítico punz.",
-                   "C/D mínimo (todos)", "No cumplen"}
+                   "C/D mínimo (todos)", "No cumplen",
+                   "Ps max servicio [kN]", "Combo gob. servicio", "C/D flexo-compresión", "Combo gob. flexo",
+                   "Pila: esfuerzos", "Pila: suelo", "Pila: cortante", "Pila: flexo", "Falta"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.Dados.Count = 0 Then
@@ -225,7 +234,7 @@ Public Module PiloteReporteExcelService
             ReporteHelpers.EscribirValor(ws.Cell(fila, 4), d.Y_Global, "0.000")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 5), d.Z_Base, "0.000")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 6), d.AnguloPlanta, "0.0")
-            ws.Cell(fila, 7).Value = If(String.IsNullOrEmpty(d.NombreTipoDado), "—", d.NombreTipoDado)
+            ws.Cell(fila, 7).Value = If(d.TieneCimentacion(), d.EtiquetaCimentacion(), "—")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 8), d.Pu_Pilote_Max, "0")
             ' Pu min negativo = tracción. resaltarNegativo=True pinta en ámbar
             ' para que el ingeniero lo vea de un vistazo.
@@ -238,8 +247,13 @@ Public Module PiloteReporteExcelService
             ws.Cell(fila, 15).Value = If(String.IsNullOrEmpty(d.Combo_Gob_Traccion), "—", d.Combo_Gob_Traccion)
 
             ' Veredicto consolidado: OK si todos los C/D activos ≥ umbral; Revisar en caso contrario.
-            Dim cumple = EsCumplimientoOk(d, umbral) AndAlso Not String.IsNullOrEmpty(d.NombreTipoDado)
-            ReporteHelpers.EscribirEstado(ws.Cell(fila, 16), cumple)
+            ' Pendiente = falta información y nada falla.
+            If PiloteVeredictoService.Pendiente(d) OrElse Not d.TieneCimentacion() Then
+                ReporteHelpers.EscribirEstado(ws.Cell(fila, 16), PiloteVeredictoService.Estado(d),
+                                              ReporteHelpers.XlAlertaFondo, ReporteHelpers.XlAlertaTexto)
+            Else
+                ReporteHelpers.EscribirEstado(ws.Cell(fila, 16), EsCumplimientoOk(d, umbral))
+            End If
             ReporteHelpers.EscribirValor(ws.Cell(fila, 17), d.AnguloColumna, "0.0")
             ' Posición del dado: modo y dónde queda su centroide de pilotes.
             ws.Cell(fila, 18).Value = If(d.ModoInsercion = eInsercionDado.CentradoEnApoyos, "Centrado en apoyos",
@@ -261,6 +275,15 @@ Public Module PiloteReporteExcelService
             ws.Cell(fila, 29).Value = If(d.Pilote_Critico_Punz > 0, $"P{d.Pilote_Critico_Punz}", "—")
             ReporteHelpers.EscribirFactor(ws.Cell(fila, 30), PeorCD(d), ReporteHelpers.SinDato.CeroOMenor)
             ws.Cell(fila, 31).Value = PiloteVeredictoService.TextoNoCumplen(d)
+            ReporteHelpers.EscribirValor(ws.Cell(fila, 32), d.Ps_Pilote_Max, "0")
+            ws.Cell(fila, 33).Value = If(String.IsNullOrEmpty(d.Combo_Gob_Servicio), "—", d.Combo_Gob_Servicio)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 34), d.CD_FlexoCompresion, ReporteHelpers.SinDato.CeroOMenor)
+            ws.Cell(fila, 35).Value = If(String.IsNullOrEmpty(d.Combo_Gob_Flexo), "—", d.Combo_Gob_Flexo)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 36), d.CD_Pila_Esfuerzos, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 37), d.CD_Pila_Suelo, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 38), d.CD_Pila_Cortante, ReporteHelpers.SinDato.CeroOMenor)
+            ReporteHelpers.EscribirFactor(ws.Cell(fila, 39), d.CD_Pila_Flexo, ReporteHelpers.SinDato.CeroOMenor)
+            ws.Cell(fila, 40).Value = If(d.MotivoPendiente, "")
 
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=2)
             fila += 1
@@ -280,7 +303,9 @@ Public Module PiloteReporteExcelService
                    "fc [MPa]", "fy [MPa]",
                    "Nº barras", "Ø barra", "Recubrim. [m]",
                    "Ag [mm²]", "Ast [mm²]", "Cuantía [%]",
-                   "φPn [kN]", "φTn [kN]", "Advertencias NSR-10", "Qlat adm [kN]"}
+                   "φPn [kN]", "φTn [kN]", "Advertencias NSR-10", "Qlat adm [kN]",
+                   "Transversal", "Separación [m]", "Tipo transversal", "φVs [kN]",
+                   "Ø campana [m]", "σ punta est. [kN/m²]", "σ punta din. [kN/m²]", "Fricción [kN/m²]"}
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         If c.TiposPilote.Count = 0 Then
@@ -314,8 +339,27 @@ Public Module PiloteReporteExcelService
             ReporteHelpers.EscribirValor(ws.Cell(fila, 12), rEstr.Ag_mm2, "0")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 13), rEstr.Ast_mm2, "0")
             ReporteHelpers.EscribirValor(ws.Cell(fila, 14), rEstr.CuantiaPct, "0.00")
-            ReporteHelpers.EscribirValor(ws.Cell(fila, 15), rEstr.PhiPn_kN, "0")
-            ReporteHelpers.EscribirValor(ws.Cell(fila, 16), rEstr.PhiTn_kN, "0")
+            If tp.RefuerzoPorDefinir Then
+                ' Los datos que hay son supuestos: no se publica una resistencia.
+                For col = 13 To 16
+                    ws.Cell(fila, col).Value = "—"
+                Next
+                rEstr.Advertencias.Clear()
+                rEstr.Advertencias.Add("Refuerzo por definir")
+            Else
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 15), rEstr.PhiPn_kN, "0")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 16), rEstr.PhiTn_kN, "0")
+                ws.Cell(fila, 19).Value = If(tp.Separacion_Transversal > 0, tp.Barra_Transversal, "—")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 20), tp.Separacion_Transversal, "0.00")
+                ws.Cell(fila, 21).Value = If(tp.EsEspiral, "Espiral", "Estribos")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 22), PiloteService.PhiVsPilote(tp), "0")
+            End If
+            If tp.EsPila() Then
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 23), tp.DiametroCampana, "0.00")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 24), tp.EsfAdm_Estatico, "0.0")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 25), tp.EsfAdm_Dinamico, "0.0")
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 26), tp.Esf_Friccion, "0.0")
+            End If
 
             Dim adv = If(rEstr.Advertencias.Count = 0, "OK", String.Join(" · ", rEstr.Advertencias))
             ws.Cell(fila, 17).Value = adv
@@ -420,7 +464,8 @@ Public Module PiloteReporteExcelService
 
         Dim umbral = PiloteService.UMBRAL_CD
         Dim fila = 2
-        For Each d In c.Dados.OrderBy(Function(x) x.JointLabel)
+        ' La pila directa no tiene dado que revisar.
+        For Each d In c.Dados.Where(Function(x) Not x.EsApoyoDirecto()).OrderBy(Function(x) x.JointLabel)
             Dim td = c.BuscarTipoDado(d.NombreTipoDado)
             Dim relLH As Double = 0
             Dim refX = "—", refY = "—"
@@ -483,6 +528,44 @@ Public Module PiloteReporteExcelService
 
         ReporteHelpers.AgregarBordesTabla(ws, 1, fila - 1, enc.Length)
         ReporteHelpers.AjustarColumnas(ws, enc.Length, anchoMinimo:=10)
+    End Sub
+
+    ''' <summary>
+    ''' Hoja — Pilas: los chequeos del módulo de Pilas, una fila por pila y chequeo
+    ''' (pila directa y cada pila de un dado).
+    ''' </summary>
+    Private Sub ExportarPilas(wb As XLWorkbook, c As cPilotes)
+        Dim ws = wb.Worksheets.Add("Pilas")
+        Dim enc = {"Joint/Pier", "Cimentación", "Pila", "Chequeo", "Combinaciones", "Demanda", "Unidad", "C/D", "Estado"}
+        ReporteHelpers.EscribirEncabezados(ws, 1, enc)
+        Dim fila = 2
+        For Each d In c.Dados.OrderBy(Function(x) x.JointLabel)
+            For Each f In FilaChequeoPila.De(d)
+                ws.Cell(fila, 1).Value = d.EtiquetaApoyos()
+                ws.Cell(fila, 2).Value = d.EtiquetaCimentacion()
+                ws.Cell(fila, 3).Value = f.Pila
+                ws.Cell(fila, 4).Value = f.Chequeo
+                ws.Cell(fila, 5).Value = f.Combinaciones
+                ReporteHelpers.EscribirValor(ws.Cell(fila, 6), f.Demanda, "0.0")
+                ws.Cell(fila, 7).Value = f.Unidad
+                ReporteHelpers.EscribirFactor(ws.Cell(fila, 8), f.CD, ReporteHelpers.SinDato.CeroOMenor)
+                If f.CD > 0 Then
+                    ReporteHelpers.EscribirEstado(ws.Cell(fila, 9), f.CD >= PiloteService.UMBRAL_CD)
+                Else
+                    ws.Cell(fila, 9).Value = "No aplica"
+                End If
+                ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=5)
+                fila += 1
+            Next
+        Next
+        If fila = 2 Then
+            ws.Cell(2, 1).Value = "Sin pilas revisadas en este proyecto."
+            ws.Range(2, 1, 2, enc.Length).Merge()
+            ws.Cell(2, 1).Style.Font.Italic = True
+        Else
+            ReporteHelpers.AgregarBordesTabla(ws, 1, fila - 1, enc.Length)
+        End If
+        ReporteHelpers.AjustarColumnas(ws, enc.Length, anchoMinimo:=12)
     End Sub
 
     ''' <summary>
@@ -578,7 +661,11 @@ Public Module PiloteReporteExcelService
     ' ══════════════════════════════════════════════════════════════════════
     Private Sub ExportarCombinaciones(wb As XLWorkbook, c As cPilotes)
         Dim ws = wb.Worksheets.Add("Combinaciones")
-        Dim enc = {"Nombre combinación", "¿En diseño?"}
+        Dim titulos As New List(Of String) From {"Nombre combinación", "¿En diseño?"}
+        For Each fam In FamiliasCombinaciones.Todas
+            titulos.Add(FamiliasCombinaciones.Titulo(fam))
+        Next
+        Dim enc = titulos.ToArray()
         ReporteHelpers.EscribirEncabezados(ws, 1, enc)
 
         Dim seleccion As HashSet(Of String) = Nothing
@@ -604,6 +691,13 @@ Public Module PiloteReporteExcelService
                                           If(enDiseno, "Sí", "No"),
                                           If(enDiseno, ReporteHelpers.XlOKFondo, ReporteHelpers.XlFilaPar),
                                           If(enDiseno, ReporteHelpers.XlOKTexto, XLColor.Black))
+            If c.TieneFamilias() Then
+                Dim col = 3
+                For Each fam In FamiliasCombinaciones.Todas
+                    If c.Familias.De(fam).Contains(nom, StringComparer.OrdinalIgnoreCase) Then ws.Cell(fila, col).Value = "Sí"
+                    col += 1
+                Next
+            End If
             ReporteHelpers.EstilarFilaDatos(ws, fila, enc.Length, fila Mod 2 = 1, columnasIzquierda:=1)
             fila += 1
         Next

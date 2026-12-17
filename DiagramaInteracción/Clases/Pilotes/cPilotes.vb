@@ -27,6 +27,25 @@ Public Class cPilotes
     Public Property Lista_Combinaciones_Dinamicas As New List(Of String)
 
     ''' <summary>
+    ''' Clasificación en servicio / diseño, gravitacional / sísmica y tracción
+    ''' (desde 2026-12-17, la misma de Pilas). Vacía = proyecto sin clasificar:
+    ''' se usa ListA_Combinaciones_Design para todo, como antes.
+    ''' </summary>
+    <OptionalField> Public Familias As New FamiliasCombinaciones()
+
+    Public Function TieneFamilias() As Boolean
+        Return Familias IsNot Nothing AndAlso Not Familias.EstaVacia()
+    End Function
+
+    ''' <summary>Guarda la clasificación y deja ListA_Combinaciones_Design = unión (contadores y vistas).</summary>
+    Public Sub AplicarFamilias(f As FamiliasCombinaciones)
+        If f Is Nothing Then Return
+        Familias = f.Clonar()
+        ListA_Combinaciones_Design.Clear()
+        ListA_Combinaciones_Design.AddRange(Familias.Union())
+    End Sub
+
+    ''' <summary>
     ''' Si True, suma al Pu el peso propio del dado y del suelo encima al
     ''' chequear compresión. Mismo patrón de cZapatas.UsarPesoEstabilizante.
     ''' </summary>
@@ -47,6 +66,7 @@ Public Class cPilotes
         If ListA_Combinaciones_Design Is Nothing Then ListA_Combinaciones_Design = New List(Of String)
         If Lista_Combinaciones_Estaticas Is Nothing Then Lista_Combinaciones_Estaticas = New List(Of String)
         If Lista_Combinaciones_Dinamicas Is Nothing Then Lista_Combinaciones_Dinamicas = New List(Of String)
+        If Familias Is Nothing Then Familias = New FamiliasCombinaciones()
         If DensidadSuelo <= 0 Then DensidadSuelo = 18.0
         If ProfundidadDesplante < 0 Then ProfundidadDesplante = 2.0
     End Sub

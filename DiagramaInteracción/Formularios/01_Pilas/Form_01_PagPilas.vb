@@ -95,8 +95,8 @@ Public Class Form_01_PagPilas
             TablaRevi.Columns(15).HeaderText = "φVn [kN]"
             TablaRevi.Columns(16).HeaderText = "Vu [kN]"
             TablaRevi.Columns(17).HeaderText = "φVn/Vu"
-            TablaRevi.Columns(18).HeaderText = "Chequeo V2"
-            TablaRevi.Columns(19).HeaderText = "Chequeo V3"
+            TablaRevi.Columns(18).HeaderText = "Cortante (resultante)"
+            TablaRevi.Columns(19).Visible = False   ' un solo veredicto: la resultante de V2 y V3
             TablaRevi.Columns(20).HeaderText = "ρ Col [%]"
             TablaRevi.Columns(21).HeaderText = "Capacidad/Demanda (Cortes)"
             TablaRevi.Columns(22).HeaderText = "Capacidad/Demanda (Recta)"
@@ -426,14 +426,6 @@ Public Class Form_01_PagPilas
         End Try
     End Sub
     Private Sub ComboElementos_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ComboElementos.SelectedIndexChanged
-        Dim FT As Double = 1
-        If Proyecto.Elementos.Pilas.Opcion_Elemento = "Pier" Then
-            FT = -1
-        End If
-        If Proyecto.Elementos.Pilas.Opcion_Elemento = "Punto" Then
-            FT = 1
-        End If
-
         Try
             TablaDI.Rows.Clear()
 
@@ -475,7 +467,7 @@ Public Class Form_01_PagPilas
             Next
 
             For fi = 0 To Proyecto.Elementos.Pilas.ListaElementos.Find(Function(p) p.Name_Elemento = ComboElementos.Text).Matriz_MU.Count - 1
-                Demandas.Points.AddXY(Proyecto.Elementos.Pilas.ListaElementos.Find(Function(p) p.Name_Elemento = ComboElementos.Text).Matriz_MU(fi), FT * Proyecto.Elementos.Pilas.ListaElementos.Find(Function(p) p.Name_Elemento = ComboElementos.Text).Matriz_PU(fi))
+                Demandas.Points.AddXY(Proyecto.Elementos.Pilas.ListaElementos.Find(Function(p) p.Name_Elemento = ComboElementos.Text).Matriz_MU(fi), Proyecto.Elementos.Pilas.ListaElementos.Find(Function(p) p.Name_Elemento = ComboElementos.Text).Matriz_PU(fi))
             Next
 
             ResumenDI.Rows(0).Cells(0).Value = Proyecto.Elementos.Pilas.ListaElementos.Find(Function(p) p.Name_Elemento = ComboElementos.Text).Matriz_DI_PhiPn.Max
@@ -664,8 +656,8 @@ Public Class Form_01_PagPilas
         TablaRevi.Columns(15).HeaderText = "φVn [kN]"
         TablaRevi.Columns(16).HeaderText = "Vu [kN]"
         TablaRevi.Columns(17).HeaderText = "φVn/Vu"
-        TablaRevi.Columns(18).HeaderText = "Chequeo V2"
-        TablaRevi.Columns(19).HeaderText = "Chequeo V3"
+        TablaRevi.Columns(18).HeaderText = "Cortante (resultante)"
+        TablaRevi.Columns(19).Visible = False   ' un solo veredicto: la resultante de V2 y V3
         TablaRevi.Columns(20).HeaderText = "ρ Col [%]"
         TablaRevi.Columns(21).HeaderText = "Capacidad/Demanda (Cortes)"
         TablaRevi.Columns(22).HeaderText = "Capacidad/Demanda (Recta)"
@@ -947,62 +939,15 @@ Public Class Form_01_PagPilas
     End Sub
 
     Private Sub MostrarSelectorCombinacionesPilas()
-        Dim combos = Proyecto.Elementos.Pilas.Lista_Combinaciones
-
-        Dim fGS As New Form_Opciones_Combinaciones()
-        For Each c As String In combos
-            If Not Proyecto.Elementos.Pilas.Lista_Combinaciones_Gravitacionales_Servicio.Contains(c) Then fGS.Lista_Combinaciones.Items.Add(c)
-        Next
-        For Each c As String In Proyecto.Elementos.Pilas.Lista_Combinaciones_Gravitacionales_Servicio
-            fGS.Lista_Cargas_Design.Items.Add(c)
-        Next
-        fGS.OpcionLlamado = "Pilas" : fGS.Evaluacion = "Grav_Servicio"
-        fGS.GroupBox2.Text = "Combinaciones Gravitacionales de Servicio"
-        fGS.ShowDialog()
-
-        Dim fGD As New Form_Opciones_Combinaciones()
-        For Each c As String In combos
-            If Not Proyecto.Elementos.Pilas.Lista_Combinaciones_Gravitacionales_Design.Contains(c) Then fGD.Lista_Combinaciones.Items.Add(c)
-        Next
-        For Each c As String In Proyecto.Elementos.Pilas.Lista_Combinaciones_Gravitacionales_Design
-            fGD.Lista_Cargas_Design.Items.Add(c)
-        Next
-        fGD.OpcionLlamado = "Pilas" : fGD.Evaluacion = "Grav_Design"
-        fGD.GroupBox2.Text = "Combinaciones Gravitacionales de Diseño"
-        fGD.ShowDialog()
-
-        Dim fSS As New Form_Opciones_Combinaciones()
-        For Each c As String In combos
-            If Not Proyecto.Elementos.Pilas.Lista_Combinaciones_Sismicas_Servicio.Contains(c) Then fSS.Lista_Combinaciones.Items.Add(c)
-        Next
-        For Each c As String In Proyecto.Elementos.Pilas.Lista_Combinaciones_Sismicas_Servicio
-            fSS.Lista_Cargas_Design.Items.Add(c)
-        Next
-        fSS.OpcionLlamado = "Pilas" : fSS.Evaluacion = "Sismicas_Servicio"
-        fSS.GroupBox2.Text = "Combinaciones Sísmicas de Servicio"
-        fSS.ShowDialog()
-
-        Dim fSD As New Form_Opciones_Combinaciones()
-        For Each c As String In combos
-            If Not Proyecto.Elementos.Pilas.Lista_Combinaciones_Sismicas_Design.Contains(c) Then fSD.Lista_Combinaciones.Items.Add(c)
-        Next
-        For Each c As String In Proyecto.Elementos.Pilas.Lista_Combinaciones_Sismicas_Design
-            fSD.Lista_Cargas_Design.Items.Add(c)
-        Next
-        fSD.OpcionLlamado = "Pilas" : fSD.Evaluacion = "Sismicas_Design"
-        fSD.GroupBox2.Text = "Combinaciones Sísmicas de Diseño"
-        fSD.ShowDialog()
-
-        Dim fTR As New Form_Opciones_Combinaciones()
-        For Each c As String In combos
-            If Not Proyecto.Elementos.Pilas.Lista_Combinaciones_Traccion.Contains(c) Then fTR.Lista_Combinaciones.Items.Add(c)
-        Next
-        For Each c As String In Proyecto.Elementos.Pilas.Lista_Combinaciones_Traccion
-            fTR.Lista_Cargas_Design.Items.Add(c)
-        Next
-        fTR.OpcionLlamado = "Pilas" : fTR.Evaluacion = "Comb_Traccion"
-        fTR.GroupBox2.Text = "Combinaciones de Tracción"
-        fTR.ShowDialog()
+        ' Las cinco familias en una sola tabla, la misma de Pilotes (antes eran
+        ' cinco ventanas seguidas).
+        Dim pilas = Proyecto.Elementos.Pilas
+        Dim pilotes = Proyecto.Elementos.Pilotes
+        Dim otra = If(pilotes IsNot Nothing AndAlso pilotes.TieneFamilias(), pilotes.Familias, Nothing)
+        Dim r = FamiliasCombinacionesDialog.Pedir(Me, pilas.Lista_Combinaciones, pilas.Familias(), otra, "Pilotes")
+        If r Is Nothing Then Return
+        pilas.AplicarFamilias(r)
+        _hayCambiosPilas = True
     End Sub
 
     Private Sub ImportarDemandasToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles ImportarDemandasToolStripMenuItem.Click

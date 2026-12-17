@@ -76,12 +76,11 @@ Public Module DadoChequeosService
     End Class
 
     ''' <summary>
-    ''' Flexo-compresión biaxial de cada pilote si el dado es flexible (β_M > 0).
-    ''' Momento del apoyo = el de la combinación que gobierna la compresión; en
-    ''' el dado combinado, la suma de los momentos de TODAS sus columnas en esa
-    ''' combinación (antes solo el apoyo principal). Se reparte uniforme:
-    ''' M_pilote = β_M · M / n. Micropilotes: C/D = 0.01 (no se diseñan a
-    ''' flexión) para que la UI lo marque.
+    ''' Flexo-compresión biaxial de cada pilote si el dado es flexible (β_M > 0) o
+    ''' tiene un solo pilote. Recorre todas las combinaciones de diseño, cada una
+    ''' con su axial y su momento (PiloteService.MomentoPorPilote); Combo y M son
+    ''' los de la que gobierna. Micropilotes con momento: C/D = 0.01 (no se
+    ''' diseñan a flexión) para que la UI lo marque.
     ''' Función pura: no escribe en el dado ni en el tipo (la usa también el detalle).
     ''' </summary>
     Public Function EvaluarFlexoPilotes(d As Dado, td As TipoDado,
@@ -90,35 +89,32 @@ Public Module DadoChequeosService
         Dim res As New ResultadoFlexoDado()
         If d Is Nothing OrElse td Is Nothing OrElse td.Pilotes Is Nothing OrElse td.Pilotes.Count = 0 Then Return res
         res.CD_Pilote = New Double(td.Pilotes.Count - 1) {}
-        If d.Beta_M <= 0 OrElse rGeot Is Nothing Then Return res
+        If rGeot Is Nothing OrElse (d.Beta_M <= 0 AndAlso td.Pilotes.Count > 1) Then Return res
 
-        Dim combo = If(d.Combo_Gob_Compresion, "")
-        res.Combo = combo
-        Dim mxT = 0.0, myT = 0.0
-        For Each pc In DadoCombinadoService.PuntosDeCarga(d, td)
-            Dim cb = pc.BuscarCombinacion(combo)
-            If cb Is Nothing Then Continue For
-            Dim mL = PiloteService.RotarMomentoAGlobalALocal(cb.MX, cb.MY, d.AnguloPlanta)
-            mxT += mL.Item1 : myT += mL.Item2
-        Next
-        Dim n = td.Pilotes.Count
-        res.M_X_Pilote = d.Beta_M * mxT / n
-        res.M_Y_Pilote = d.Beta_M * myT / n
-
-        Dim cdMin = Double.MaxValue
-        For i = 0 To n - 1
-            Dim pp = td.Pilotes(i)
-            Dim rp = If(i < rGeot.PorPilote.Count, rGeot.PorPilote(i), Nothing)
-            If rp Is Nothing OrElse rp.Pu_Max <= 0 Then Continue For
-            Dim tpPil = contenedor?.BuscarTipoPilote(pp.NombreTipoPilote)
-            If tpPil Is Nothing Then Continue For
-            If tpPil.Tipo = eTipoPilote.Micropilote Then
-                res.CD_Pilote(i) = 0.01
-            Else
-                res.CD_Pilote(i) = PiloteService.EvaluarFlexoCompresionBiaxial(
-                    tpPil, rp.Pu_Max, res.M_X_Pilote, res.M_Y_Pilote).CD
-            End If
-            If res.CD_Pilote(i) > 0 AndAlso res.CD_Pilote(i) < cdMin Then cdMin = res.CD_Pilote(i)
+        ' Todas las combinaciones de diseño, no solo la de mayor compresión: la que
+        ' gobierna suele tener poca axial y mucho momento.
+        Dim cdMin = Double.MaxValue, mMax = -1.0
+        For i = 0 To td.Pilotes.Count - 1
+            Dim demandas = PiloteService.DemandasPilote(d, td, rGeot, contenedor, i)
+            For Each q In demandas
+                If cdMin = Double.MaxValue AndAlso q.Mu_kNm > mMax + 0.000001 Then
+                    mMax = q.Mu_kNm
+                    res.M_X_Pilote = q.Mx_kNm : res.M_Y_Pilote = q.My_kNm : res.Combo = q.Combo
+                End If
+            Next
+            Dim tpPil = contenedor?.BuscarTipoPilote(td.Pilotes(i).NombreTipoPilote)
+            ' La pila se revisa con PilaService (PiloteService.EvaluarPilas).
+            If tpPil Is Nothing OrElse tpPil.RefuerzoPorDefinir OrElse tpPil.EsPila() Then Continue For
+            Dim di = If(tpPil.Tipo = eTipoPilote.Micropilote, Nothing, PiloteService.DiagramaInteraccionPilote(tpPil))
+            For Each q In demandas
+                If q.Mu_kNm <= 0.01 Then Continue For
+                Dim cd = If(di Is Nothing, 0.01, PiloteService.FlexoConDiagrama(di, q.Pu_kN, q.Mx_kNm, q.My_kNm).CD)
+                If res.CD_Pilote(i) = 0 OrElse cd < res.CD_Pilote(i) Then res.CD_Pilote(i) = cd
+                If cd < cdMin Then
+                    cdMin = cd
+                    res.M_X_Pilote = q.Mx_kNm : res.M_Y_Pilote = q.My_kNm : res.Combo = q.Combo
+                End If
+            Next
         Next
         res.CD_Minimo = If(cdMin < Double.MaxValue, cdMin, 0)
         Return res
@@ -759,27 +755,40 @@ Public Module DadoChequeosService
             d.Lambda_Rigidez = 0
             d.EsRigido = True
             d.Beta_M = 0
+            d.CD_FlexoCompresion = 0
+            d.M_Residual_X_Pilote = 0
+            d.M_Residual_Y_Pilote = 0
+            d.Combo_Gob_Flexo = ""
+            PiloteService.AsignarPilas(d, New List(Of Elemento_Pila))
 
-            Dim td = contenedor.BuscarTipoDado(d.NombreTipoDado)
+            Dim td = PiloteService.DadoDeCalculo(d, contenedor)
             If td Is Nothing OrElse td.Pilotes Is Nothing OrElse td.Pilotes.Count = 0 Then Continue For
 
             ' Rigidez y momento residual.
             Dim lambda = CalcularLambdaRigidez(td)
             d.Lambda_Rigidez = If(lambda < Double.MaxValue, lambda, 0)
             d.EsRigido = (lambda >= UMBRAL_LAMBDA)
-            d.Beta_M = CalcularBetaM(lambda)
-
-            ' Momento residual y flexo-compresión: resultados de ESTE dado
-            ' (no del tipo, que lo comparten varios dados).
-            d.CD_FlexoCompresion = 0
-            d.M_Residual_X_Pilote = 0
-            d.M_Residual_Y_Pilote = 0
+            ' Un solo pilote toma todo el momento: no hay otro con quien hacer par.
+            d.Beta_M = If(td.Pilotes.Count = 1, 1.0, CalcularBetaM(lambda))
 
             ' Punzonamiento por columna.
             Dim nombreTp = td.Pilotes.First().NombreTipoPilote
             Dim tp = contenedor.BuscarTipoPilote(nombreTp)
             If tp Is Nothing Then Continue For
             Dim rGeot = PiloteService.EvaluarDado(d, td, tp, contenedor)
+
+            ' Flexo-compresión: resultados de ESTE dado (no del tipo, que lo
+            ' comparten varios dados).
+            Dim rFlexo = EvaluarFlexoPilotes(d, td, rGeot, contenedor)
+            d.M_Residual_X_Pilote = rFlexo.M_X_Pilote
+            d.M_Residual_Y_Pilote = rFlexo.M_Y_Pilote
+            d.CD_FlexoCompresion = rFlexo.CD_Minimo
+            d.Combo_Gob_Flexo = rFlexo.Combo
+            PiloteService.AsignarPilas(d, PiloteService.EvaluarPilas(d, td, contenedor))
+
+            ' Apoyo directo sobre una pila: no hay dado que revisar.
+            If d.EsApoyoDirecto() Then Continue For
+
             ' Punzonamiento: una columna, o cada columna del dado combinado con
             ' sus pilotes tributarios (peor C/D).
             d.CD_Punzonamiento = DadoCombinadoService.CDPunzonamiento(d, td, rGeot)
@@ -805,11 +814,6 @@ Public Module DadoChequeosService
             Dim rPp = EvaluarPunzonamientoPorPilote(d, td, rGeot, contenedor)
             d.CD_Punz_Pilote = rPp.CD_Minimo
             d.Pilote_Critico_Punz = rPp.Pilote_Critico
-
-            Dim rFlexo = EvaluarFlexoPilotes(d, td, rGeot, contenedor)
-            d.M_Residual_X_Pilote = rFlexo.M_X_Pilote
-            d.M_Residual_Y_Pilote = rFlexo.M_Y_Pilote
-            d.CD_FlexoCompresion = rFlexo.CD_Minimo
 
             ' Desarrollo tensor.
             Dim rLDX = EvaluarLongitudDesarrollo(td, "X")

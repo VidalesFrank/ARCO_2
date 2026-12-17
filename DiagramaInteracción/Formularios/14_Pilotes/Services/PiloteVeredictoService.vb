@@ -38,6 +38,10 @@ Public Module PiloteVeredictoService
         p("Lateral geotécnico", d.CD_Lateral)
         p("Cortante en el pilote", d.CD_Cortante_Pilote)
         p("Flexo-compresión del pilote", d.CD_FlexoCompresion)
+        p("Pila: esfuerzos", d.CD_Pila_Esfuerzos)
+        p("Pila: suelo", d.CD_Pila_Suelo)
+        p("Pila: cortante", d.CD_Pila_Cortante)
+        p("Pila: flexo-compresión", d.CD_Pila_Flexo)
         k("STM puntal", d.CD_STM_Puntal)
         k("STM nodo", d.CD_STM_Nodo)
         k("STM tensor X", d.CD_STM_Tensor_X)
@@ -80,14 +84,30 @@ Public Module PiloteVeredictoService
     End Function
 
     ''' <summary>
-    ''' Cumple: tiene tipo de dado, se calculó algo y todo C/D que aplica
-    ''' alcanza el umbral. Un apoyo sin tipo o sin cálculo NO cuenta como
+    ''' Cumple: tiene dado o pila, no le falta información, se calculó algo y
+    ''' todo C/D que aplica alcanza el umbral. Sin tipo o sin cálculo NO cuenta como
     ''' cumplido (antes el % de cumplimiento del VM sí los contaba).
     ''' </summary>
     Public Function Cumple(d As Dado) As Boolean
-        If d Is Nothing OrElse String.IsNullOrEmpty(d.NombreTipoDado) Then Return False
+        If d Is Nothing OrElse Not d.TieneCimentacion() OrElse Not String.IsNullOrEmpty(d.MotivoPendiente) Then Return False
         Dim a = Activos(d)
         Return a.Count > 0 AndAlso a.All(Function(c) c.CD >= PiloteService.UMBRAL_CD)
+    End Function
+
+    ''' <summary>
+    ''' Falta información para revisarlo completo (refuerzo por definir, suelo de la
+    ''' pila, combinaciones sin clasificar) y lo ya revisado no falla.
+    ''' </summary>
+    Public Function Pendiente(d As Dado) As Boolean
+        Return d IsNot Nothing AndAlso d.TieneCimentacion() AndAlso
+               Not String.IsNullOrEmpty(d.MotivoPendiente) AndAlso Not NoCumple(d)
+    End Function
+
+    ''' <summary>"Cumple", "No cumple", "Pendiente" o "Sin asignar": el texto de tablas y reporte.</summary>
+    Public Function Estado(d As Dado) As String
+        If d Is Nothing OrElse Not d.TieneCimentacion() Then Return "Sin asignar"
+        If NoCumple(d) Then Return "No cumple"
+        Return If(Cumple(d), "Cumple", "Pendiente")
     End Function
 
     ''' <summary>Los chequeos que no cumplen, "Punzonamiento 0.72 · STM nodo 0.85".</summary>

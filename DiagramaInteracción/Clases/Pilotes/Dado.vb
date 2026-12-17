@@ -43,6 +43,28 @@ Public Class Dado
     Public Property NombreTipoDado As String = ""
 
     ''' <summary>
+    ''' Apoyo directo sobre UNA pila, sin dado: nombre del TipoPilote (Tipo = Pila).
+    ''' Excluyente con NombreTipoDado. Los chequeos del dado no aplican y la pila
+    ''' toma la axial, el cortante y todo el momento del apoyo.
+    ''' </summary>
+    <OptionalField> Public NombreTipoPila As String = ""
+
+    Public Function EsApoyoDirecto() As Boolean
+        Return Not String.IsNullOrEmpty(NombreTipoPila)
+    End Function
+
+    ''' <summary>Tiene asignado un dado o una pila directa.</summary>
+    Public Function TieneCimentacion() As Boolean
+        Return EsApoyoDirecto() OrElse Not String.IsNullOrEmpty(NombreTipoDado)
+    End Function
+
+    ''' <summary>"D1", "Pila P120" o "" para tablas y reportes.</summary>
+    Public Function EtiquetaCimentacion() As String
+        If EsApoyoDirecto() Then Return "Pila " & NombreTipoPila
+        Return If(NombreTipoDado, "")
+    End Function
+
+    ''' <summary>
     ''' Cuando True, blindaje contra la clasificación automática: ningún
     ''' recálculo automático pisará la asignación. Mismo mecanismo que
     ''' cApoyo.TipoApoyoManual en el módulo de zapatas.
@@ -153,6 +175,25 @@ Public Class Dado
     ''' <summary>φVc / V por pilote (estructural, solo concreto). 0 = no aplica.</summary>
     <OptionalField> Public CD_Cortante_Pilote As Double
 
+    ' ── Servicio y pilas (desde 2026-12-17) ──────────────────────
+    ''' <summary>Axial máxima y mínima por pilote con las combinaciones de SERVICIO [kN] (contra Qc / Qt).</summary>
+    <OptionalField> Public Ps_Pilote_Max As Double
+    <OptionalField> Public Ps_Pilote_Min As Double
+    <OptionalField> Public Combo_Gob_Servicio As String = ""
+    <OptionalField> Public Combo_Gob_Flexo As String = ""
+
+    ''' <summary>Lo que falta para revisar el apoyo completo ("" = nada). Ver PiloteService.TextoPendiente.</summary>
+    <OptionalField> Public MotivoPendiente As String = ""
+
+    ''' <summary>Peores C/D de las pilas del apoyo (PilaService). 0 = no aplica.</summary>
+    <OptionalField> Public CD_Pila_Esfuerzos As Double
+    <OptionalField> Public CD_Pila_Suelo As Double
+    <OptionalField> Public CD_Pila_Cortante As Double
+    <OptionalField> Public CD_Pila_Flexo As Double
+
+    ''' <summary>Revisión completa de cada pila del apoyo (una si es apoyo directo).</summary>
+    <OptionalField> Public Pilas As New List(Of Elemento_Pila)
+
     ' ── Dado combinado (varios apoyos sobre un mismo dado) ──────────
     ''' <summary>
     ''' Otros apoyos de ETABS que descansan sobre ESTE dado. El apoyo propio
@@ -211,6 +252,11 @@ Public Class Dado
     <OnDeserialized>
     Private Sub OnDeserialized(ctx As StreamingContext)
         If ApoyosAgrupados Is Nothing Then ApoyosAgrupados = New List(Of ApoyoAgrupado)
+        If NombreTipoPila Is Nothing Then NombreTipoPila = ""
+        If MotivoPendiente Is Nothing Then MotivoPendiente = ""
+        If Combo_Gob_Servicio Is Nothing Then Combo_Gob_Servicio = ""
+        If Combo_Gob_Flexo Is Nothing Then Combo_Gob_Flexo = ""
+        If Pilas Is Nothing Then Pilas = New List(Of Elemento_Pila)
         If Combo_Gob_Lateral Is Nothing Then Combo_Gob_Lateral = ""
         If JointLabel Is Nothing Then JointLabel = ""
         If NombreTipoDado Is Nothing Then NombreTipoDado = ""
@@ -268,6 +314,7 @@ Public Class ApoyoAgrupado
 
     ''' <summary>Tipo de dado que tenía antes de agruparse (se restaura al desagrupar).</summary>
     Public NombreTipoDadoPrevio As String = ""
+    <OptionalField> Public NombreTipoPilaPrevio As String = ""
 
     ''' <summary>Combinaciones de ETABS del apoyo (FZ > 0 = compresión).</summary>
     Public Combinaciones As New List(Of CombinacionDado)

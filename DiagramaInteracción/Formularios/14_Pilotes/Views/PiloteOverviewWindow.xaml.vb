@@ -1069,6 +1069,16 @@ Partial Public Class PiloteOverviewWindow
             Next
         Next
 
+        ' Que el dado o la campana de los apoyos del borde también quepa.
+        Dim vuelo = 0.0
+        For Each dc In dados
+            Dim poli = PiloteService.DadoDeCalculo(dc, _vm.Modelo)?.Poligono
+            If poli IsNot Nothing AndAlso poli.Count > 0 Then
+                vuelo = Math.Max(vuelo, poli.Max(Function(p) Math.Sqrt(p.X * p.X + p.Y * p.Y)))
+            End If
+        Next
+        minX -= vuelo : maxX += vuelo : minY -= vuelo : maxY += vuelo
+
         Dim spanX = Math.Max(1.0, maxX - minX)
         Dim spanY = Math.Max(1.0, maxY - minY)
 
@@ -1209,9 +1219,26 @@ Partial Public Class PiloteOverviewWindow
                     CanvasPlanta.Children.Add(punto)
                 End If
             Else
-                ' Fallback: sin tipo asignado, marcador compacto (gris)
+                ' Pila directa: el fuste a escala y la campana punteada.
+                ' Sin asignar: marcador compacto (gris).
                 Dim shape As Shape
-                If esPier Then
+                Dim tpDir = If(d.EsApoyoDirecto(), _vm.Modelo.BuscarTipoPilote(d.NombreTipoPila), Nothing)
+                If tpDir IsNot Nothing Then
+                    Dim rp = Math.Max(6, tpDir.Diametro * 0.5 * escala)
+                    If tpDir.DiametroCampana > tpDir.Diametro Then
+                        Dim rc = Math.Max(rp + 3, tpDir.DiametroCampana * 0.5 * escala)
+                        Dim campana As New Ellipse With {
+                            .Width = rc * 2, .Height = rc * 2, .Stroke = BuscarBrush("BrushDadoBorde"), .StrokeThickness = 1,
+                            .StrokeDashArray = New DoubleCollection({4, 3}), .IsHitTestVisible = False}
+                        Canvas.SetLeft(campana, cx - rc)
+                        Canvas.SetTop(campana, cy - rc)
+                        CanvasPlanta.Children.Add(campana)
+                    End If
+                    shape = New Ellipse With {.Width = rp * 2, .Height = rp * 2, .Fill = brush,
+                                              .Stroke = Brushes.White, .StrokeThickness = 2}
+                    Canvas.SetLeft(shape, cx - rp)
+                    Canvas.SetTop(shape, cy - rp)
+                ElseIf esPier Then
                     shape = New Rectangle With {
                         .Width = radioPxFallback * 1.7, .Height = radioPxFallback * 1.7,
                         .Fill = brush, .Stroke = Brushes.White, .StrokeThickness = 2
@@ -1575,7 +1602,7 @@ Partial Public Class PiloteOverviewWindow
     ''' el gris significa "sin tipo" también.
     ''' </summary>
     Private Function ColorDePorEstado(d As Dado) As Brush
-        If String.IsNullOrEmpty(d.NombreTipoDado) Then Return BuscarBrush("BrushNoAplica")
+        If Not d.TieneCimentacion() Then Return BuscarBrush("BrushNoAplica")
 
         Dim modo As String = If(_vm IsNot Nothing, _vm.ModoColorPlanta, "CDMin")
 
@@ -1596,10 +1623,12 @@ Partial Public Class PiloteOverviewWindow
             Case "PuMax"
                 Return ColorPorPuMax(d.Pu_Pilote_Max)
             Case "TipoDado"
-                Return ColorPorTipoDado(d.NombreTipoDado)
+                Return ColorPorTipoDado(d)
             Case Else
                 ' Modo CDMin: peor C/D entre TODOS los chequeos, pilotes y dado
-                ' (PiloteVeredictoService; ignora los = 0).
+                ' (PiloteVeredictoService; ignora los = 0). Pendiente (falta
+                ' información y nada falla) va en gris: verde diría "cumple".
+                If PiloteVeredictoService.Pendiente(d) Then Return BuscarBrush("BrushNoAplica")
                 Return ColorPorCD(PiloteVeredictoService.PeorCD(d))
         End Select
     End Function
@@ -1675,12 +1704,15 @@ Partial Public Class PiloteOverviewWindow
         Color.FromRgb(170, 85, 85)
     }
 
-    Private Function ColorPorTipoDado(nombre As String) As Brush
-        If String.IsNullOrEmpty(nombre) Then Return BuscarBrush("BrushNoAplica")
+    Private Function ColorPorTipoDado(d As Dado) As Brush
         If _vm Is Nothing OrElse _vm.Modelo Is Nothing Then Return BuscarBrush("BrushNoAplica")
         ' Índice estable: posición del TipoDado en el catálogo del contenedor.
         Dim idx = _vm.Modelo.TiposDado.FindIndex(
-            Function(t) t.Nombre.Equals(nombre, StringComparison.OrdinalIgnoreCase))
+            Function(t) t.Nombre.Equals(d.NombreTipoDado, StringComparison.OrdinalIgnoreCase))
+        If d.EsApoyoDirecto() Then
+            idx = _vm.Modelo.TiposDado.Count + _vm.Modelo.TiposPilote.FindIndex(
+                Function(t) t.Nombre.Equals(d.NombreTipoPila, StringComparison.OrdinalIgnoreCase))
+        End If
         If idx < 0 Then Return BuscarBrush("BrushNoAplica")
         Return New SolidColorBrush(_paletaCategorias(idx Mod _paletaCategorias.Length))
     End Function
@@ -1692,16 +1724,19 @@ Partial Public Class PiloteOverviewWindow
         If d Is Nothing Then Return
 
         Dim tipo = If(String.IsNullOrEmpty(d.SourceType), "—", d.SourceType)
-        Dim dado = If(String.IsNullOrEmpty(d.NombreTipoDado), "sin tipo", d.NombreTipoDado)
+        Dim dado = If(d.TieneCimentacion(), d.EtiquetaCimentacion(), "sin asignar")
         Dim fmt = Function(v As Double) If(v > 0, v.ToString("0.00"), "—")
 
         Dim giro = If(d.AnguloPlanta <> 0 OrElse d.AnguloColumna <> 0,
                       $"   θ dado {d.AnguloPlanta:0.#}° · θ col {d.AnguloColumna:0.#}°", "")
-        Dim linea1 = $"{d.EtiquetaApoyos()} ({tipo})   dado: {dado}{giro}"
+        Dim linea1 = $"{d.EtiquetaApoyos()} ({tipo})   {dado}{giro}   {PiloteVeredictoService.Estado(d)}" &
+                     If(String.IsNullOrEmpty(d.MotivoPendiente), "", $" · falta: {d.MotivoPendiente}")
         Dim linea2 = $"Geot: comp {fmt(d.CD_Compresion)} · tracc {fmt(d.CD_Traccion)}      " &
                      $"Estr: comp {fmt(d.CD_Compresion_Estructural)} · tracc {fmt(d.CD_Traccion_Estructural)}" &
                      Environment.NewLine &
-                     $"Lateral: V/pilote {d.Vu_Pilote_Max:0.0} kN · geot {fmt(d.CD_Lateral)} · φVc {fmt(d.CD_Cortante_Pilote)}      " &
+                     $"Lateral: V/pilote {d.Vu_Pilote_Max:0.0} kN · geot {fmt(d.CD_Lateral)} · φVn {fmt(d.CD_Cortante_Pilote)} · flexo {fmt(d.CD_FlexoCompresion)}      " &
+                     If(d.Pilas IsNot Nothing AndAlso d.Pilas.Count > 0,
+                        $"Pila: esf {fmt(d.CD_Pila_Esfuerzos)} · suelo {fmt(d.CD_Pila_Suelo)} · V {fmt(d.CD_Pila_Cortante)} · flexo {fmt(d.CD_Pila_Flexo)}      ", "") &
                      $"Mín. de todos {fmt(PiloteVeredictoService.PeorCD(d))} ({PiloteVeredictoService.Gobernante(d)})"
 
         ' Tercera línea opcional: distribución P_i para la combinación que
@@ -1802,7 +1837,7 @@ Partial Public Class PiloteOverviewWindow
         If principal Is Nothing OrElse otros Is Nothing OrElse otros.Count = 0 Then Return False
         Dim txt = $"Se agrupan en el dado de {principal.JointLabel}:" & vbCrLf &
                   String.Join(", ", otros.Select(Function(x) x.JointLabel)) & vbCrLf & vbCrLf &
-                  $"El dado conserva el tipo ('{If(String.IsNullOrEmpty(principal.NombreTipoDado), "sin tipo", principal.NombreTipoDado)}'), " &
+                  $"El dado conserva el tipo ('{If(principal.Modelo.TieneCimentacion(), principal.Modelo.EtiquetaCimentacion(), "sin asignar")}'), " &
                   $"el giro y el punto de inserción de {principal.JointLabel}. La posición de los demás sale de sus coordenadas." & vbCrLf &
                   "Revisa que el polígono y los pilotes del tipo de dado cubran todas las columnas."
         If MessageBox.Show(txt, "Dado combinado", MessageBoxButton.OKCancel, MessageBoxImage.Question) <> MessageBoxResult.OK Then Return False
@@ -2112,6 +2147,17 @@ Partial Public Class PiloteOverviewWindow
             agregar($"Ver detalle de {uno.EtiquetaApoyos()}", Sub() AbrirDetalleApoyo(uno), True)
             cm.Items.Add(New Separator())
         End If
+        ' Cimentación: tipo de dado o pila directa, para toda la selección.
+        Dim mCim As New MenuItem With {.Header = "Asignar cimentación" & sufijo}
+        For Each opcion In _vm.OpcionesCimentacion
+            Dim op = opcion
+            Dim mi As New MenuItem With {.Header = New TextBlock With {.Text = op}}
+            AddHandler mi.Click, Sub(s2, e2) _vm.AsignarCimentacion(sel, op)
+            mCim.Items.Add(mi)
+        Next
+        mCim.IsEnabled = mCim.Items.Count > 0
+        cm.Items.Add(mCim)
+        cm.Items.Add(New Separator())
         agregar("Girar +90°" & sufijo, Sub() _vm.GirarDados(sel, 90), True)
         agregar("Girar −90°" & sufijo, Sub() _vm.GirarDados(sel, -90), True)
         agregar("Girar +15°" & sufijo, Sub() _vm.GirarDados(sel, 15), True)

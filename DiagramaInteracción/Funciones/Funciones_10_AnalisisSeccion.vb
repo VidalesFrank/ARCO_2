@@ -479,7 +479,8 @@ Public Module Funciones_10_AnalisisSeccion
                                    fc As Single, fy As Single,
                                    Es As Single,
                                    Optional thetaRad As Single = 0.0F,
-                                   Optional espiral As Boolean = True) As DatosDI10
+                                   Optional espiral As Boolean = True,
+                                   Optional Dint As Single = 0.0F) As DatosDI10
         Dim res As New DatosDI10
         res.ThetaGrados = CSng(thetaRad * 180.0 / Math.PI)
         If barras Is Nothing OrElse barras.Count = 0 OrElse D <= 0 Then Return res
@@ -487,7 +488,9 @@ Public Module Funciones_10_AnalisisSeccion
         Dim sinT = CSng(Math.Sin(thetaRad)) : Dim cosT = CSng(Math.Cos(thetaRad))
         Dim R = D / 2.0F
         Dim beta1 = CSng(Math.Max(0.65, Math.Min(0.85, 0.85 - 0.05 * (fc - 28.0) / 7.0)))
-        Dim Ag = CSng(Math.PI * R ^ 2)
+        ' Dint > 0: sección anular, se descuenta el segmento del hueco.
+        Dim Ri = If(Dint > 0 AndAlso Dint < D, Dint / 2.0F, 0.0F)
+        Dim Ag = CSng(Math.PI * (R ^ 2 - Ri ^ 2))
         Dim Ast_m2 = barras.Sum(Function(rr) rr.Asb) / 1_000_000.0F
         res.Ag_cm2 = Ag * 10000.0F
         res.Ast_cm2 = Ast_m2 * 10000.0F
@@ -516,6 +519,13 @@ Public Module Funciones_10_AnalisisSeccion
                            Dim y0 = R - a
                            Dim Ac As Single, Yc As Single
                            SegCircular(R, y0, Ac, Yc)
+                           If Ri > 0 Then
+                               Dim Ah As Single, Yh As Single
+                               SegCircular(Ri, y0, Ah, Yh)
+                               Dim An = Ac - Ah
+                               Yc = If(An > 1.0E-9F, (Ac * Yc - Ah * Yh) / An, 0.0F)
+                               Ac = An
+                           End If
                            Dim Cc = 0.85F * fc * Ac * 1000.0F
                            Dim Fst As Single = 0, Mst As Single = 0
                            For Each bar As RefuerzoSimple In barras

@@ -24,6 +24,9 @@ Partial Public Class DadoDetalleWindow
         ' La matriz es un DataTable con columnas dinámicas. Binding manual.
         GridMatriz.ItemsSource = _vm.MatrizCombinaciones.DefaultView
 
+        ' En la pila directa lo que importa es su revisión completa.
+        If dado.EsApoyoDirecto() AndAlso _vm.TienePilas Then Pestanas.SelectedItem = TabPilas
+
         ' Grid de flexo-compresión por pilote (solo si el dado es flexible).
         If GridFlexoComp IsNot Nothing Then
             GridFlexoComp.ItemsSource = ConstruirFilasFlexoComp()
@@ -64,7 +67,7 @@ Partial Public Class DadoDetalleWindow
 
         If di Is Nothing OrElse di.PhiMn.Count = 0 OrElse di.PhiPn.Count = 0 Then
             Dim lbl As New TextBlock With {
-                .Text = "Diagrama no disponible (TipoPilote sin fc/fy/barras).",
+                .Text = "Sin diagrama: falta definir el refuerzo en Pilotes → Materiales y refuerzo.",
                 .Foreground = BuscarBrush("BrushTextoSecundario"),
                 .FontSize = 13
             }
@@ -139,24 +142,11 @@ Partial Public Class DadoDetalleWindow
             .Fill = New SolidColorBrush(Color.FromArgb(28, 64, 108, 170))
         })
 
-        ' Puntos de demanda. Verde si |M| ≤ φMn(Pu) interpolado; rojo en caso contrario.
+        ' Puntos de demanda. Verde si φMn(Pu) / |M| alcanza el umbral del programa.
         If demandas IsNot Nothing Then
             For Each d In demandas
-                ' Interpolación φMn(Pu)
-                Dim phiMnPu As Double = 0
-                Dim p = d.Pu_kN
-                If di.PhiPn.Count >= 2 Then
-                    For k = 0 To di.PhiPn.Count - 2
-                        Dim p1 = di.PhiPn(k), p2 = di.PhiPn(k + 1)
-                        If (p1 - p) * (p2 - p) <= 0 Then
-                            Dim dp = p2 - p1
-                            Dim t = If(Math.Abs(dp) < 1.0E-6, 0.0, (p - p1) / dp)
-                            phiMnPu = di.PhiMn(k) + t * (di.PhiMn(k + 1) - di.PhiMn(k))
-                            Exit For
-                        End If
-                    Next
-                End If
-                Dim dentro = (phiMnPu > 0 AndAlso d.Mu_kNm <= phiMnPu * 1.001)
+                Dim phiMnPu = PiloteService.PhiMnEnP(di, d.Pu_kN)
+                Dim dentro = (phiMnPu >= 0 AndAlso d.Mu_kNm <= phiMnPu / PiloteService.UMBRAL_CD + 0.01)
                 Dim col = If(dentro, brushPuntoOK, brushPuntoNo)
                 Dim el As New Ellipse With {
                     .Width = 9, .Height = 9,
@@ -477,6 +467,10 @@ Partial Public Class DadoDetalleWindow
     End Sub
 
     Private Function ColorPorCD(rp As PiloteService.ResumenPilote) As Brush
+        If _vm.Modelo.EsApoyoDirecto() Then
+            If PiloteVeredictoService.Pendiente(_vm.Modelo) Then Return BuscarBrush("BrushNoAplica")
+            Return ColorPorCDPunz(PiloteVeredictoService.PeorCD(_vm.Modelo))
+        End If
         Dim umbral = 0.9
         If String.IsNullOrEmpty(rp.Combo_Max) AndAlso rp.CD_Compresion <= 0 AndAlso rp.CD_Traccion <= 0 Then
             Return BuscarBrush("BrushNoAplica")

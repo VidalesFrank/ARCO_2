@@ -197,8 +197,7 @@ Public Class Form_Reporte_Pilas
         Col(dgv, "Vn", "φVn [kN]", 90)
         Col(dgv, "Vu", "Vu [kN]", 90)
         Col(dgv, "FV", "φVn/Vu", 80)
-        Col(dgv, "CV2", "Chequeo V2", 95)
-        Col(dgv, "CV3", "Chequeo V3", 95)
+        Col(dgv, "CV2", "Cortante", 95)
         Col(dgv, "FCortes", "F Cortes H", 90)
         Col(dgv, "FDiag", "F Recta", 80)
 
@@ -217,7 +216,6 @@ Public Class Form_Reporte_Pilas
 
             AsignarFactor(row.Cells("FV"), p.FactorShear)
             row.Cells("CV2").Value = p.Check_V2
-            row.Cells("CV3").Value = p.Check_V3
             AsignarFactor(row.Cells("FCortes"), p.F_CortesH_Efectivo)
             AsignarFactor(row.Cells("FDiag"), p.F_Diagonal_Efectivo)
         Next
@@ -353,7 +351,7 @@ Public Class Form_Reporte_Pilas
 
     Private Sub ExportarHojaInteraccion(wb As XLWorkbook, pilas As List(Of Elemento_Pila))
         Dim ws = wb.Worksheets.Add("Cortante e Interacción")
-        Dim hdrs = {"Elemento", "Df [m]", "Barra", "# Barras", "ρ [%]", "φVn [kN]", "Vu [kN]", "φVn/Vu", "Ch V2", "Ch V3", "F Cortes H", "F Recta"}
+        Dim hdrs = {"Elemento", "Df [m]", "Barra", "# Barras", "ρ [%]", "φVn [kN]", "Vu [kN]", "φVn/Vu", "Cortante", "F Cortes H", "F Recta"}
         For j = 0 To hdrs.Length - 1
             Dim c = ws.Cell(1, j + 1)
             c.Value = hdrs(j)
@@ -374,9 +372,8 @@ Public Class Form_Reporte_Pilas
             ws.Cell(row, 7).Value = Math.Round(CDbl(p.Vu), 2)
             FactorXL(ws.Cell(row, 8), p.FactorShear, Me)
             ws.Cell(row, 9).Value = p.Check_V2
-            ws.Cell(row, 10).Value = p.Check_V3
-            FactorXL(ws.Cell(row, 11), p.F_CortesH_Efectivo, Me)
-            FactorXL(ws.Cell(row, 12), p.F_Diagonal_Efectivo, Me)
+            FactorXL(ws.Cell(row, 10), p.F_CortesH_Efectivo, Me)
+            FactorXL(ws.Cell(row, 11), p.F_Diagonal_Efectivo, Me)
         Next
         ws.Columns().AdjustToContents()
     End Sub

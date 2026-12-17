@@ -80,7 +80,14 @@
         </Border>
 
         <!-- ═════════════════ BODY ═════════════════ -->
-        <TabControl Grid.Row="1" Margin="20" Background="Transparent" BorderThickness="0">
+        <DockPanel Grid.Row="1" Margin="20">
+        <Border DockPanel.Dock="Top" Padding="14,8" CornerRadius="6" Margin="0,0,0,10"
+                Background="#FFF7E3" BorderBrush="{DynamicResource BrushAdvertencia}" BorderThickness="1"
+                Visibility="{Binding HayPendiente, Converter={StaticResource BoolVis}}">
+            <TextBlock Text="{Binding TextoPendiente, Mode=OneWay}" TextWrapping="Wrap" FontSize="12"
+                       Foreground="{DynamicResource BrushTextoPrincipal}"/>
+        </Border>
+        <TabControl x:Name="Pestanas" Background="Transparent" BorderThickness="0">
         <TabItem Header="Geotécnico">
         <Grid Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
@@ -164,7 +171,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Text="Planta del dado"
+                    <TextBlock Grid.Row="0" Text="Planta de la cimentación"
                                FontFamily="{DynamicResource FuenteDisplay}" FontSize="15"
                                Foreground="{DynamicResource BrushTextoPrincipal}"
                                Margin="0,0,0,12"/>
@@ -202,7 +209,7 @@
                                 <Run Text="{Binding NumPilotes, Mode=OneWay}"/>
                                 <Run Text="pilotes · "/>
                                 <Run Text="{Binding NumCombinaciones, Mode=OneWay}"/>
-                                <Run Text="combinaciones evaluadas"/>
+                                <Run Text="combinaciones del apoyo"/>
                             </TextBlock>
                         </Grid>
                         <DataGrid ItemsSource="{Binding ResumenPorPilote}"
@@ -291,7 +298,7 @@
         </TabItem>
 
         <!-- ═════════════════ PESTAÑA STM (NSR-10 C.23) ═════════════════ -->
-        <TabItem Header="STM (NSR-10 C.23)">
+        <TabItem Header="STM (NSR-10 C.23)" Visibility="{Binding TieneDado, Converter={StaticResource BoolVis}}">
             <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="460"/>
@@ -551,7 +558,7 @@
         </TabItem>
 
         <!-- ═════════════════ PESTAÑA CHEQUEOS ADICIONALES ═════════════════ -->
-        <TabItem Header="Chequeos adicionales">
+        <TabItem Header="Chequeos adicionales" Visibility="{Binding TieneDado, Converter={StaticResource BoolVis}}">
             <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -898,7 +905,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
-                            <TextBlock Text="DIAGRAMA DE INTERACCIÓN DEL PILOTE (SIEMPRE VISIBLE — DIAGNÓSTICO)" FontSize="11"
+                            <TextBlock Text="DIAGRAMA DE INTERACCIÓN DEL PILOTE" FontSize="11"
                                        Foreground="{DynamicResource BrushTextoSecundario}"/>
                             <TextBlock Text="{Binding DIEncabezado}" FontSize="13"
                                        Margin="0,4,0,2"
@@ -928,7 +935,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Text="φMn ─ φPn (nominal) · puntos = demanda por combinación"
+                        <TextBlock Grid.Row="0" Text="φMn ─ φPn · puntos = demanda por combinación"
                                    FontFamily="{DynamicResource FuenteDisplay}" FontSize="14"
                                    Foreground="{DynamicResource BrushTextoPrincipal}" Margin="0,0,0,10"/>
                         <Border Grid.Row="1" Background="{DynamicResource BrushCanvasFondo}"
@@ -970,7 +977,49 @@
         </TabItem>
 
         <!-- ═════════════════ PESTAÑA 3D ═════════════════ -->
-        <TabItem Header="Vista 3D">
+        <!-- ═════════════════ PESTAÑA PILAS ═════════════════ -->
+        <TabItem x:Name="TabPilas" Header="Pilas" Visibility="{Binding TienePilas, Converter={StaticResource BoolVis}}">
+            <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,12,0,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,12">
+                        <TextBlock Text="Revisión completa de la pila" FontFamily="{DynamicResource FuenteDisplay}" FontSize="15"
+                                   Foreground="{DynamicResource BrushTextoPrincipal}"/>
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource BrushTextoSecundario}"
+                                   Text="Los mismos chequeos del módulo de Pilas. En flexo-compresión la demanda es el mayor momento resultante √(MX² + MY²) de las combinaciones de diseño. Un guion significa que el chequeo no aplica."/>
+                    </StackPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding FilasPilas, Mode=OneWay}" AutoGenerateColumns="False"
+                              HeadersVisibility="Column" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource BrushBordeTenue}"
+                              Background="Transparent" BorderThickness="0" RowHeight="30" FontSize="12">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Pila" Binding="{Binding Pila}" Width="150"/>
+                            <DataGridTextColumn Header="Chequeo" Binding="{Binding Chequeo}" Width="260"/>
+                            <DataGridTextColumn Header="Combinaciones" Binding="{Binding Combinaciones}" Width="*"/>
+                            <DataGridTextColumn Header="Demanda" Binding="{Binding Demanda, StringFormat={}{0:0.0}}" Width="90"/>
+                            <DataGridTextColumn Header="" Binding="{Binding Unidad}" Width="55"/>
+                            <DataGridTemplateColumn Header="C/D" Width="90">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Padding="8,2" CornerRadius="4" HorizontalAlignment="Center" Margin="0,3"
+                                                Background="{Binding CD, Mode=OneWay, Converter={StaticResource CDColor}}">
+                                            <TextBlock Text="{Binding CD, Mode=OneWay, Converter={StaticResource CDTexto}}" Foreground="White" FontSize="12"/>
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Estado" Binding="{Binding Estado, Mode=OneWay}" Width="100"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+        </TabItem>
+
+        <TabItem Header="Vista 3D" Visibility="{Binding TieneDado, Converter={StaticResource BoolVis}}">
             <Grid Margin="0,12,0,0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -1021,5 +1070,6 @@
             </Grid>
         </TabItem>
         </TabControl>
+        </DockPanel>
     </Grid>
 </Window>

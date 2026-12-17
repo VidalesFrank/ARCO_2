@@ -580,6 +580,32 @@ combinaciones de tracción salía `Infinity` (verde, y ClosedXML abortaba la
 exportación con "Value can't be NaN or infinity"). Cubierto por
 `ARCO.Tests/PilaServiceTests.vb`.
 
+### Cálculo único y combinaciones por familias (desde 2026-12-17)
+- `PilaService.CalcularPila(e, reacciones, familias, ParametrosCalculoPila)` = todo lo que hace "Calcular". Lo usan el módulo
+  de Pilas y el de Pilotes; no repetir chequeos en otro lado (`PilotesPilasTests` exige el mismo resultado en los dos).
+- **Mu = √(MX² + MY²)** (antes máx de los dos). El axial del cortante va con su signo (compresión > 0; antes la
+  compresión reducía Vc); tracción con C.11-8. **Vu = √(V2² + V3²)** (antes máx); un solo veredicto, `Check_V3` repite `Check_V2`.
+- `FamiliasCombinaciones` (servicio / diseño × gravitacional / sísmica + tracción), propuestas por los coeficientes del
+  nombre en `CombinacionesFamiliasService` y validadas en `FamiliasCombinacionesDialog.Pedir`, que comparten los dos módulos.
+- **Pila hueca:** `DiametroInterior` es la única definición del hueco. Cortante con Ag del anillo y bw = 2t; el DI descuenta el hueco
+  (`DI_Circular10(..., Dint)`, 0 = maciza, idéntico a antes). Espesor ≤ 0 o ≥ D/2: Calcular avisa y no sigue.
+
+---
+
+## Módulo de Pilotes (14, WPF/MVVM)
+
+- **Servicio contra el suelo (Qc, Qt, Qlat), diseño contra la resistencia.** Única selección: `PiloteService.SeleccionCombos`. Sin
+  familias clasificadas se usa `ListA_Combinaciones_Design` para todo, como antes de 2026-12-17.
+- **Refuerzo** en `TipoPilote` (f'c, fy, barras, recubrimiento al centro, transversal, espiral). `RefuerzoPorDefinir` = True en tipos
+  nuevos y en `.esm` viejos: no hay chequeo estructural del pilote y el apoyo queda **Pendiente** (`Dado.MotivoPendiente`).
+- **Estados** (`PiloteVeredictoService.Estado`): Cumple / No cumple / Pendiente / Sin asignar. Si algo falla, No cumple manda.
+- **Pila directa:** `Dado.NombreTipoPila` (opción "Pila · X" de la columna Cimentación), sin dado. `PiloteService.DadoDeCalculo` da
+  un dado virtual de un pilote; para saber si hay cimentación usar `TieneCimentacion()`, **no** `NombreTipoDado`.
+- **Momento por pilote** (`MomentoPorPilote`): un solo pilote toma todo (incluido P·e); en grupo, β_M·ΣM/n. La flexo recorre todas
+  las combinaciones de diseño.
+- **Colores:** ARCO no carga el tema en `Application`; un convertidor que busque brochas ahí no las encuentra (el semáforo
+  de C/D salía siempre gris hasta 2026-12-17).
+
 ---
 
 ## Módulo de Zapatas

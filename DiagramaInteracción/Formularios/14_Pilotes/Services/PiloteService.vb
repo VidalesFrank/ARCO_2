@@ -35,7 +35,13 @@ Public Module PiloteService
         ''' Pu_Min &lt; 0. Igual regla que PilaService.MinChequeoEsfuerzos.
         ''' </summary>
         Public Property CD_Traccion As Double
+        ''' <summary>Combinaciones de DISEÑO (∪ tracción): dado y resistencia del pilote.</summary>
         Public Property PorCombinacion As New List(Of ResultadoCombinacion)
+        ''' <summary>Combinaciones de SERVICIO: capacidad del suelo (Qc, Qt, Qlat). Sin clasificar = las mismas de PorCombinacion.</summary>
+        Public Property PorCombinacionServicio As New List(Of ResultadoCombinacion)
+        Public Property Ps_Max As Double
+        Public Property Ps_Min As Double
+        Public Property Combo_Gob_Servicio As String = ""
         ''' <summary>Excentricidad columna − centroide de pilotes, ejes locales del dado [m].</summary>
         Public Property Excentricidad_X As Double
         Public Property Excentricidad_Y As Double
@@ -74,6 +80,9 @@ Public Module PiloteService
         Public Property Combo_Max As String = ""
         Public Property Pu_Min As Double
         Public Property Combo_Min As String = ""
+        ''' <summary>Máx/mín con las combinaciones de servicio: lo que se compara con Qc y Qt.</summary>
+        Public Property Ps_Max As Double
+        Public Property Ps_Min As Double
         ''' <summary>C/D individual del pilote en compresión (0 = no aplica).</summary>
         Public Property CD_Compresion As Double
         ''' <summary>C/D individual del pilote en tracción (0 = no aplica).</summary>
@@ -210,6 +219,16 @@ Public Module PiloteService
         If tipoDado Is Nothing OrElse combo Is Nothing OrElse tipoDado.Pilotes.Count = 0 Then
             Return New Double() {}
         End If
+        Dim c = CargasTotales(dado, tipoDado, combo, pesoExtra)
+        Return CalcularFuerzaPilotes(tipoDado.Pilotes, c(0), c(1), c(2))
+    End Function
+
+    ''' <summary>
+    ''' (P, M_x, M_y) de TODAS las columnas del dado en el centroide de pilotes,
+    ''' ejes locales, incluido P·e.
+    ''' </summary>
+    Public Function CargasTotales(dado As Dado, tipoDado As TipoDado, combo As CombinacionDado,
+                                  pesoExtra As Double) As Double()
         Dim c = CargasEnCentroideGrupo(dado, tipoDado, combo.FZ, combo.MX, combo.MY, pesoExtra)
 
         ' Dado combinado: se suman los demás apoyos, cada uno en su posición
@@ -227,7 +246,84 @@ Public Module PiloteService
                 c(2) += mL.Item2 + cb.FZ * (pos.X - cg.X)
             Next
         End If
-        Return CalcularFuerzaPilotes(tipoDado.Pilotes, c(0), c(1), c(2))
+        Return c
+    End Function
+
+    ''' <summary>
+    ''' Momento (M_x, M_y) [kN·m] que toma CADA pilote en una combinación, ejes
+    ''' locales del dado: única definición (flexo, diagrama y pilas).
+    '''   un solo pilote  → todo el momento, incluido P·e (no hay par de axiales)
+    '''   grupo           → β_M · ΣM / n   (β_M = 0 si el dado es rígido)
+    ''' </summary>
+    Public Function MomentoPorPilote(dado As Dado, td As TipoDado, loadCase As String,
+                                     contenedor As cPilotes) As Double()
+        Dim n = td.Pilotes.Count
+        If n = 1 Then
+            Dim cb = If(dado.Combinaciones.FirstOrDefault(
+                Function(x) String.Equals(x.LoadCase, loadCase, StringComparison.OrdinalIgnoreCase)),
+                New CombinacionDado With {.LoadCase = loadCase})
+            Dim c = CargasTotales(dado, td, cb, PesoEstabilizante(td, contenedor))
+            Return {c(1), c(2)}
+        End If
+        If n = 0 OrElse dado.Beta_M <= 0 Then Return {0.0, 0.0}
+        Dim mxT = 0.0, myT = 0.0
+        For Each pc In DadoCombinadoService.PuntosDeCarga(dado, td)
+            Dim cb = pc.BuscarCombinacion(loadCase)
+            If cb Is Nothing Then Continue For
+            Dim mL = RotarMomentoAGlobalALocal(cb.MX, cb.MY, dado.AnguloPlanta)
+            mxT += mL.Item1 : myT += mL.Item2
+        Next
+        Return {dado.Beta_M * mxT / n, dado.Beta_M * myT / n}
+    End Function
+
+    ''' <summary>
+    ''' Tipo de dado con que se calcula el apoyo: el asignado o, en el apoyo
+    ''' directo sobre una pila, uno virtual de un solo pilote bajo la columna y
+    ''' sin concreto (los chequeos del dado se omiten). Nothing = sin asignar.
+    ''' </summary>
+    Public Function DadoDeCalculo(d As Dado, contenedor As cPilotes) As TipoDado
+        If d Is Nothing OrElse contenedor Is Nothing Then Return Nothing
+        If Not d.EsApoyoDirecto() Then Return contenedor.BuscarTipoDado(d.NombreTipoDado)
+        Dim tp = contenedor.BuscarTipoPilote(d.NombreTipoPila)
+        If tp Is Nothing Then Return Nothing
+        Dim td As New TipoDado With {.Nombre = "Pila " & tp.Nombre, .Espesor = 0}
+        ' Contorno de la campana (o del fuste), solo para dibujarla: espesor 0, sin peso.
+        Dim rc = Math.Max(tp.DiametroCampana, tp.Diametro) / 2
+        td.Poligono = Enumerable.Range(0, 36).Select(
+            Function(i) New Punto2D(rc * Math.Cos(i * Math.PI / 18), rc * Math.Sin(i * Math.PI / 18))).ToList()
+        td.Pilotes = New List(Of PilotePosicion) From {New PilotePosicion(0, 0, tp.Nombre)}
+        Return td
+    End Function
+
+    ''' <summary>
+    ''' Combinaciones para la resistencia (servicio = False: diseño ∪ tracción) o
+    ''' para el suelo (servicio = True). Sin clasificar por familias: la lista
+    ''' única de antes para las dos; y sin lista, Nothing = todas.
+    ''' </summary>
+    Public Function SeleccionCombos(contenedor As cPilotes, servicio As Boolean) As HashSet(Of String)
+        If contenedor Is Nothing Then Return Nothing
+        If contenedor.TieneFamilias() Then
+            Dim f = contenedor.Familias
+            Dim l As IEnumerable(Of String) = If(servicio, f.Servicio(), f.Diseno().Concat(f.Traccion).ToList())
+            Return New HashSet(Of String)(l, StringComparer.OrdinalIgnoreCase)
+        End If
+        If contenedor.ListA_Combinaciones_Design Is Nothing OrElse
+           contenedor.ListA_Combinaciones_Design.Count = 0 Then Return Nothing
+        Return New HashSet(Of String)(contenedor.ListA_Combinaciones_Design, StringComparer.OrdinalIgnoreCase)
+    End Function
+
+    Private Function Recorrer(dado As Dado, td As TipoDado, seleccion As HashSet(Of String),
+                              pesoExtra As Double) As List(Of ResultadoCombinacion)
+        Dim l As New List(Of ResultadoCombinacion)
+        For Each combo In DadoCombinadoService.CombinacionesDelDado(dado)
+            If seleccion IsNot Nothing AndAlso Not seleccion.Contains(combo.LoadCase) Then Continue For
+            Dim fuerzas = FuerzasPilotesCombinacion(dado, td, combo, pesoExtra)
+            l.Add(New ResultadoCombinacion With {
+                .LoadCase = combo.LoadCase, .Fuerzas = fuerzas,
+                .Pu_Max = fuerzas.Max(), .Pu_Min = fuerzas.Min(),
+                .V_Total = DadoCombinadoService.CortanteHorizontal(dado, combo.LoadCase)})
+        Next
+        Return l
     End Function
 
     ''' <summary>
@@ -254,134 +350,91 @@ Public Module PiloteService
         r.Excentricidad_X = ins.X - cg.X
         r.Excentricidad_Y = ins.Y - cg.Y
 
-        ' Filtro por combinaciones de diseño seleccionadas por el usuario.
-        ' Patrón ARCO (igual que Zapatas/Columnas/Muros): el análisis solo
-        ' considera las combos explícitamente marcadas. Si la lista está vacía
-        ' se usan todas (fallback para casos de prueba). Se recomienda al
-        ' usuario llenar la lista porque mezclar servicio y último distorsiona
-        ' el Pu_max contra Q_admisible.
-        Dim seleccion As HashSet(Of String) = Nothing
-        If contenedor IsNot Nothing AndAlso
-           contenedor.ListA_Combinaciones_Design IsNot Nothing AndAlso
-           contenedor.ListA_Combinaciones_Design.Count > 0 Then
-            seleccion = New HashSet(Of String)(contenedor.ListA_Combinaciones_Design,
-                                               StringComparer.OrdinalIgnoreCase)
+        ' Dos juegos (desde 2026-12-17): DISEÑO para la resistencia del pilote y el
+        ' dado, SERVICIO para la capacidad admisible del suelo. Antes había una sola
+        ' lista y Qc se comparaba con cargas mayoradas.
+        r.PorCombinacion = Recorrer(dado, tipoDado, SeleccionCombos(contenedor, False), pesoExtra)
+        r.PorCombinacionServicio = If(contenedor IsNot Nothing AndAlso contenedor.TieneFamilias(),
+            Recorrer(dado, tipoDado, SeleccionCombos(contenedor, True), pesoExtra), r.PorCombinacion)
+
+        If r.PorCombinacion.Count > 0 Then
+            Dim mx = r.PorCombinacion(0), mn = r.PorCombinacion(0)
+            For Each rc In r.PorCombinacion
+                If rc.Pu_Max > mx.Pu_Max Then mx = rc
+                If rc.Pu_Min < mn.Pu_Min Then mn = rc
+            Next
+            r.Pu_Max_Compresion = mx.Pu_Max : r.Combo_Gob_Compresion = mx.LoadCase
+            r.Pu_Min_Traccion = mn.Pu_Min : r.Combo_Gob_Traccion = mn.LoadCase
+        End If
+        If r.PorCombinacionServicio.Count > 0 Then
+            Dim mx = r.PorCombinacionServicio(0)
+            For Each rc In r.PorCombinacionServicio
+                If rc.Pu_Max > mx.Pu_Max Then mx = rc
+            Next
+            r.Ps_Max = mx.Pu_Max : r.Combo_Gob_Servicio = mx.LoadCase
+            r.Ps_Min = r.PorCombinacionServicio.Min(Function(rc) rc.Pu_Min)
         End If
 
-        Dim comboCompMax As Double = Double.MinValue
-        Dim comboTraccMin As Double = Double.MaxValue
-        Dim nombreCompGob As String = ""
-        Dim nombreTracGob As String = ""
-
-        For Each combo In DadoCombinadoService.CombinacionesDelDado(dado)
-            If seleccion IsNot Nothing AndAlso Not seleccion.Contains(combo.LoadCase) Then
-                Continue For
-            End If
-            Dim fuerzas = FuerzasPilotesCombinacion(dado, tipoDado, combo, pesoExtra)
-            Dim pMax = fuerzas.Max()
-            Dim pMin = fuerzas.Min()
-
-            r.PorCombinacion.Add(New ResultadoCombinacion With {
-                .LoadCase = combo.LoadCase,
-                .Fuerzas = fuerzas,
-                .Pu_Max = pMax,
-                .Pu_Min = pMin,
-                .V_Total = DadoCombinadoService.CortanteHorizontal(dado, combo.LoadCase)
-            })
-
-            If pMax > comboCompMax Then
-                comboCompMax = pMax
-                nombreCompGob = combo.LoadCase
-            End If
-            If pMin < comboTraccMin Then
-                comboTraccMin = pMin
-                nombreTracGob = combo.LoadCase
-            End If
-        Next
-
-        r.Pu_Max_Compresion = comboCompMax
-        r.Pu_Min_Traccion = comboTraccMin
-        r.Combo_Gob_Compresion = nombreCompGob
-        r.Combo_Gob_Traccion = nombreTracGob
-
-        ' Agregado per-pilote: cruza todas las combinaciones y saca máx/mín que
-        ' ve cada pilote individual, con el combo que lo gobernó.
+        ' Agregado por pilote: máx/mín que ve cada uno, con su combinación.
         Dim n = tipoDado.Pilotes.Count
         For i = 0 To n - 1
+            Dim k = i
             Dim rp As New ResumenPilote With {
                 .Indice = i,
                 .Numero = i + 1,
                 .X_Local = tipoDado.Pilotes(i).X_Local,
                 .Y_Local = tipoDado.Pilotes(i).Y_Local,
-                .NombreTipoPilote = tipoDado.Pilotes(i).NombreTipoPilote,
-                .Pu_Max = Double.MinValue,
-                .Pu_Min = Double.MaxValue
-            }
-            For Each rc In r.PorCombinacion
-                If rc.Fuerzas Is Nothing OrElse i >= rc.Fuerzas.Length Then Continue For
-                Dim p = rc.Fuerzas(i)
-                If p > rp.Pu_Max Then
-                    rp.Pu_Max = p : rp.Combo_Max = rc.LoadCase
-                End If
-                If p < rp.Pu_Min Then
-                    rp.Pu_Min = p : rp.Combo_Min = rc.LoadCase
-                End If
-            Next
-
-            ' C/D por pilote: usa el TipoPilote del pilote (no el default del dado)
-            Dim tpI = If(contenedor IsNot Nothing,
-                         contenedor.BuscarTipoPilote(tipoDado.Pilotes(i).NombreTipoPilote),
-                         tipoPiloteDefault)
-            If tpI Is Nothing Then tpI = tipoPiloteDefault
-            If tpI IsNot Nothing Then
-                If tpI.Qc_Admisible > 0 AndAlso rp.Pu_Max > 0 Then
-                    rp.CD_Compresion = Math.Round(tpI.Qc_Admisible / rp.Pu_Max, 2)
-                End If
-                If rp.Pu_Min < 0 Then
-                    Dim pT = Math.Abs(rp.Pu_Min)
-                    If tpI.Qt_Admisible > 0 Then
-                        rp.CD_Traccion = Math.Round(tpI.Qt_Admisible / pT, 2)
-                    Else
-                        rp.CD_Traccion = 0.01
-                    End If
-                Else
-                    rp.CD_Traccion = 0
-                End If
+                .NombreTipoPilote = tipoDado.Pilotes(i).NombreTipoPilote}
+            If r.PorCombinacion.Count > 0 Then
+                Dim mx = r.PorCombinacion(0), mn = r.PorCombinacion(0)
+                For Each rc In r.PorCombinacion
+                    If rc.Fuerzas(k) > mx.Fuerzas(k) Then mx = rc
+                    If rc.Fuerzas(k) < mn.Fuerzas(k) Then mn = rc
+                Next
+                rp.Pu_Max = mx.Fuerzas(k) : rp.Combo_Max = mx.LoadCase
+                rp.Pu_Min = mn.Fuerzas(k) : rp.Combo_Min = mn.LoadCase
+            End If
+            If r.PorCombinacionServicio.Count > 0 Then
+                rp.Ps_Max = r.PorCombinacionServicio.Max(Function(rc) rc.Fuerzas(k))
+                rp.Ps_Min = r.PorCombinacionServicio.Min(Function(rc) rc.Fuerzas(k))
             End If
 
+            ' Capacidad del suelo, con el tipo de ESTE pilote. En una pila la
+            ' compresión sale de punta + fricción (EvaluarPilas), no de Qc.
+            Dim tpI = If(contenedor?.BuscarTipoPilote(tipoDado.Pilotes(i).NombreTipoPilote), tipoPiloteDefault)
+            If tpI.Qc_Admisible > 0 AndAlso rp.Ps_Max > 0 AndAlso Not tpI.EsPila() Then
+                rp.CD_Compresion = Math.Round(tpI.Qc_Admisible / rp.Ps_Max, 2)
+            End If
+            If rp.Ps_Min < 0 Then
+                If tpI.Qt_Admisible > 0 Then
+                    rp.CD_Traccion = Math.Round(tpI.Qt_Admisible / Math.Abs(rp.Ps_Min), 2)
+                Else
+                    rp.CD_Traccion = 0.01   ' tracción sin capacidad declarada: no cumple
+                End If
+            End If
             r.PorPilote.Add(rp)
         Next
 
         EvaluarLateral(r, tipoDado, tipoPiloteDefault, contenedor)
 
-        ' C/D compresión ─────────────────────────────────────────
-        If tipoPiloteDefault.Qc_Admisible > 0 AndAlso comboCompMax > 0 Then
-            r.CD_Compresion = Math.Round(tipoPiloteDefault.Qc_Admisible / comboCompMax, 2)
-        End If
-
-        ' C/D tracción: sentinela 0 si no hay tracción (C/D=0 → "—" en UI).
-        ' Mismo criterio que PilaService.MinChequeoEsfuerzos: si Pu_min >= 0,
-        ' no hay demanda de tracción, el chequeo no aplica.
-        If comboTraccMin < 0 Then
-            Dim pT = Math.Abs(comboTraccMin)
-            If tipoPiloteDefault.Qt_Admisible > 0 Then
-                r.CD_Traccion = Math.Round(tipoPiloteDefault.Qt_Admisible / pT, 2)
-            Else
-                ' Pilote sin capacidad a tracción + demanda a tracción = falla.
-                r.CD_Traccion = 0.01   ' marcador de "no cumple por norma"
-            End If
-        Else
-            r.CD_Traccion = 0           ' sentinela "no aplica"
-        End If
-
+        ' Peor pilote, cada uno con su tipo (0 = no aplica). Antes se comparaba la
+        ' carga mayor con el Qc del primer tipo del dado aunque hubiera mezcla.
+        r.CD_Compresion = MinPositivo(r.PorPilote.Select(Function(x) x.CD_Compresion))
+        r.CD_Traccion = MinPositivo(r.PorPilote.Select(Function(x) x.CD_Traccion))
         Return r
+    End Function
+
+    ''' <summary>Menor valor &gt; 0; 0 si no hay ninguno (sentinela "no aplica").</summary>
+    Public Function MinPositivo(valores As IEnumerable(Of Double)) As Double
+        Dim l = valores.Where(Function(v) v > 0).ToList()
+        Return If(l.Count = 0, 0, l.Min())
     End Function
 
     ''' <summary>
     ''' Carga lateral en los pilotes. Cabezal rígido → la fuerza horizontal se
     ''' reparte por igual: V = V_total / n. Por pilote y combinación:
     '''   geotécnico   Qlat_Admisible / V        (si el tipo trae Qlat > 0)
-    '''   estructural  φVc / V, con la axial del pilote en esa combinación
+    '''   estructural  φVn / V, con la axial del pilote en esa combinación
     ''' Gobierna el menor de cada uno. Momento en la cabeza por la carga lateral
     ''' (pilote empotrado en el dado): no se evalúa aquí.
     ''' </summary>
@@ -389,30 +442,55 @@ Public Module PiloteService
                                contenedor As cPilotes)
         Dim n = td.Pilotes.Count
         If n = 0 Then Return
-        Dim cdGeo = Double.MaxValue, cdEst = Double.MaxValue
+        Dim tipos = td.Pilotes.Select(Function(p) If(contenedor?.BuscarTipoPilote(p.NombreTipoPilote), tpDefault)).ToList()
+        Dim cdGeo As New List(Of Double), cdEst As New List(Of Double)
+
+        ' Suelo: combinaciones de servicio.
+        For Each rc In r.PorCombinacionServicio
+            Dim v = rc.V_Total / n
+            If v < 0.01 Then Continue For
+            For Each tp In tipos
+                If tp.Qlat_Admisible > 0 Then cdGeo.Add(tp.Qlat_Admisible / v)
+            Next
+        Next
+        ' Resistencia: combinaciones de diseño. La pila se revisa en EvaluarPilas.
         For Each rc In r.PorCombinacion
             Dim v = rc.V_Total / n
             If v > r.Vu_Pilote_Max Then r.Vu_Pilote_Max = v : r.Combo_Gob_Lateral = rc.LoadCase
             If v < 0.01 Then Continue For
             For i = 0 To n - 1
-                Dim tp = If(contenedor?.BuscarTipoPilote(td.Pilotes(i).NombreTipoPilote), tpDefault)
-                If tp Is Nothing Then Continue For
-                If tp.Qlat_Admisible > 0 Then cdGeo = Math.Min(cdGeo, tp.Qlat_Admisible / v)
-                Dim nu = If(rc.Fuerzas IsNot Nothing AndAlso i < rc.Fuerzas.Length, rc.Fuerzas(i), 0.0)
-                Dim phiVc = PhiVcPilote(tp, nu)
-                If phiVc > 0 Then cdEst = Math.Min(cdEst, phiVc / v)
+                If tipos(i).EsPila() OrElse tipos(i).RefuerzoPorDefinir Then Continue For
+                Dim phiVn = PhiVnPilote(tipos(i), rc.Fuerzas(i))
+                If phiVn > 0 Then cdEst.Add(phiVn / v)
             Next
         Next
-        r.CD_Lateral = If(cdGeo < Double.MaxValue, Math.Round(cdGeo, 2), 0)
-        r.CD_Cortante_Pilote = If(cdEst < Double.MaxValue, Math.Round(cdEst, 2), 0)
+        r.CD_Lateral = Math.Round(MinPositivo(cdGeo), 2)
+        r.CD_Cortante_Pilote = Math.Round(MinPositivo(cdEst), 2)
     End Sub
+
+    ''' <summary>
+    ''' φVs del estribo circular o la espiral [kN]: 0.75·2·Ab·fy·0.8D/s, la misma
+    ''' expresión de Pilas (C.11.4.7.2). 0 si el tipo no define separación.
+    ''' </summary>
+    Public Function PhiVsPilote(tp As TipoPilote) As Double
+        If tp Is Nothing OrElse tp.Separacion_Transversal <= 0 OrElse tp.Fy <= 0 OrElse
+           String.IsNullOrEmpty(tp.Barra_Transversal) Then Return 0
+        Return 0.75 * 2 * Funciones_00_Varias.AreaRefuerzo(tp.Barra_Transversal) * tp.Fy *
+               (0.8 * tp.Diametro) / tp.Separacion_Transversal / 1000.0
+    End Function
+
+    ''' <summary>φVn = φVc + φVs [kN]. Micropilotes: 0 = no aplica.</summary>
+    Public Function PhiVnPilote(tp As TipoPilote, nu_kN As Double) As Double
+        If tp Is Nothing OrElse tp.Tipo = eTipoPilote.Micropilote Then Return 0
+        Return PhiVcPilote(tp, nu_kN) + PhiVsPilote(tp)
+    End Function
 
     ''' <summary>
     ''' φVc de un pilote circular [kN], NSR-10 C.11.2 con bw = D y d = 0.8·D:
     '''   compresión  Vc = 0.17·(1 + Nu/(14·Ag))·√f'c·bw·d     (C.11.2.1.2)
     '''   tracción    Vc = 0.17·(1 + 0.29·Nu/Ag)·√f'c·bw·d ≥ 0 (C.11.2.2.3, Nu &lt; 0)
-    ''' φ = 0.75. Solo concreto (sin el aporte del refuerzo transversal, que el
-    ''' tipo de pilote no define). Micropilotes: 0 = no aplica.
+    ''' φ = 0.75. Solo concreto; el refuerzo transversal lo suma PhiVnPilote.
+    ''' Micropilotes: 0 = no aplica.
     ''' Nu en kN (+ compresión).
     ''' </summary>
     Public Function PhiVcPilote(tp As TipoPilote, nu_kN As Double) As Double
@@ -448,9 +526,14 @@ Public Module PiloteService
             d.Combo_Gob_Lateral = ""
             d.CD_Lateral = 0
             d.CD_Cortante_Pilote = 0
+            d.Ps_Pilote_Max = 0
+            d.Ps_Pilote_Min = 0
+            d.Combo_Gob_Servicio = ""
+            d.MotivoPendiente = ""
 
-            Dim td = contenedor.BuscarTipoDado(d.NombreTipoDado)
+            Dim td = DadoDeCalculo(d, contenedor)
             If td Is Nothing OrElse td.Pilotes.Count = 0 Then Continue For
+            d.MotivoPendiente = TextoPendiente(td, contenedor)
 
             ' TipoPilote default: el primero que aparezca en el dado.
             Dim nombreTp = td.Pilotes.First().NombreTipoPilote
@@ -460,6 +543,9 @@ Public Module PiloteService
             Dim r = EvaluarDado(d, td, tp, contenedor)
             d.Pu_Pilote_Max = r.Pu_Max_Compresion
             d.Pu_Pilote_Min = r.Pu_Min_Traccion
+            d.Ps_Pilote_Max = r.Ps_Max
+            d.Ps_Pilote_Min = r.Ps_Min
+            d.Combo_Gob_Servicio = r.Combo_Gob_Servicio
             d.CD_Compresion = r.CD_Compresion
             d.CD_Traccion = r.CD_Traccion
             d.Combo_Gob_Compresion = r.Combo_Gob_Compresion
@@ -475,6 +561,95 @@ Public Module PiloteService
             d.CD_Compresion_Estructural = rEstr.CD_Compresion_Minima
             d.CD_Traccion_Estructural = rEstr.CD_Traccion_Minima
         Next
+    End Sub
+
+    ''' <summary>
+    ''' Qué le falta al apoyo para revisarlo completo ("" = nada). Con algo
+    ''' pendiente el veredicto no puede ser "cumple".
+    ''' </summary>
+    Public Function TextoPendiente(td As TipoDado, contenedor As cPilotes) As String
+        Dim l As New List(Of String)
+        For Each nom In td.Pilotes.Select(Function(p) p.NombreTipoPilote).Distinct()
+            Dim tp = contenedor.BuscarTipoPilote(nom)
+            If tp Is Nothing Then l.Add($"el tipo de pilote '{nom}' no existe") : Continue For
+            If tp.RefuerzoPorDefinir Then l.Add($"refuerzo de {tp.Nombre} por definir")
+            If tp.EsPila() Then
+                If Not contenedor.TieneFamilias() Then l.Add("combinaciones sin clasificar en servicio y diseño")
+                If tp.Diametro <= 0 Then l.Add($"diámetro de {tp.Nombre}")
+                If tp.Esf_Friccion <= 0 AndAlso (tp.EsfAdm_Estatico <= 0 OrElse tp.EsfAdm_Dinamico <= 0) Then
+                    l.Add($"esfuerzos admisibles del suelo de {tp.Nombre}")
+                End If
+            End If
+        Next
+        Return String.Join(" · ", l.Distinct())
+    End Function
+
+    ''' <summary>
+    ''' Revisión completa de cada PILA del apoyo con PilaService.CalcularPila, la
+    ''' misma de "Calcular" en el módulo de Pilas. A cada pila le llegan:
+    '''   FZ  la del cabezal rígido · M  MomentoPorPilote · V  ΣVX/n, ΣVY/n
+    ''' Necesita las combinaciones clasificadas por familias. Con el refuerzo por
+    ''' definir solo se conserva la revisión del suelo.
+    ''' </summary>
+    Public Function EvaluarPilas(d As Dado, td As TipoDado, contenedor As cPilotes) As List(Of Elemento_Pila)
+        Dim l As New List(Of Elemento_Pila)
+        If d Is Nothing OrElse td Is Nothing OrElse contenedor Is Nothing OrElse Not contenedor.TieneFamilias() Then Return l
+        Dim n = td.Pilotes.Count
+        Dim tipos = td.Pilotes.Select(Function(p) contenedor.BuscarTipoPilote(p.NombreTipoPilote)).ToList()
+        If Not tipos.Any(Function(t) t IsNot Nothing AndAlso t.EsPila()) Then Return l
+
+        Dim peso = PesoEstabilizante(td, contenedor)
+        Dim usadas As New HashSet(Of String)(contenedor.Familias.Union(), StringComparer.OrdinalIgnoreCase)
+        Dim reacciones As New List(Of cCombinacionPila)
+        For Each cb In DadoCombinadoService.CombinacionesDelDado(d)
+            If Not usadas.Contains(cb.LoadCase) Then Continue For
+            Dim fz = FuerzasPilotesCombinacion(d, td, cb, peso)
+            Dim m = MomentoPorPilote(d, td, cb.LoadCase, contenedor)
+            Dim vx = cb.VX, vy = cb.VY
+            If d.ApoyosAgrupados IsNot Nothing Then
+                For Each ag In d.ApoyosAgrupados
+                    Dim c2 = ag.BuscarCombinacion(cb.LoadCase)
+                    If c2 IsNot Nothing Then vx += c2.VX : vy += c2.VY
+                Next
+            End If
+            For i = 0 To n - 1
+                reacciones.Add(New cCombinacionPila With {
+                    .JointLabel = $"P{i + 1}", .LoadCase = cb.LoadCase, .FZ = CSng(fz(i)),
+                    .MX = CSng(m(0)), .MY = CSng(m(1)), .FX = CSng(vx / n), .FY = CSng(vy / n)})
+            Next
+        Next
+
+        For i = 0 To n - 1
+            Dim tp = tipos(i)
+            If tp Is Nothing OrElse Not tp.EsPila() OrElse tp.Diametro <= 0 Then Continue For
+            Dim e As New Elemento_Pila With {
+                .Name_Label = $"P{i + 1}", .Name_Elemento = tp.Nombre,
+                .Df = CSng(tp.Diametro), .Dc = CSng(Math.Max(tp.DiametroCampana, tp.Diametro)), .L_Pila = CSng(tp.Longitud),
+                .fc = CInt(Math.Floor(tp.Fc)), .Opcion_Hueca = "No", .N_Barra_Long = tp.Diametro_Barra_Long,
+                .Acero_Long = CSng(Funciones_00_Varias.AreaRefuerzo(tp.Diametro_Barra_Long)), .Cant_Barras_Long = tp.NumBarras_Long,
+                .N_Barra_Trans = tp.Barra_Transversal, .Separacion_Trans = CSng(tp.Separacion_Transversal)}
+            PilaService.CalcularPila(e, reacciones, contenedor.Familias, New ParametrosCalculoPila With {
+                .Fy = CSng(tp.Fy), .Espiral = tp.EsEspiral, .Recubrimiento = CSng(tp.Recubrimiento),
+                .Esf_Adm_Est = CSng(tp.EsfAdm_Estatico), .Esf_Adm_Din = CSng(tp.EsfAdm_Dinamico),
+                .Esf_Friccion = CSng(tp.Esf_Friccion)})
+            If e.Vu <= 0 Then e.FactorShear = 0                    ' sin cortante: no aplica
+            If e.Matriz_PU.Count = 0 Then e.Factor_Diagonal = 0 : e.Factor_CortesH = 0
+            If tp.RefuerzoPorDefinir Then
+                e.Check1_PsE = 0 : e.Check2_PsD = 0 : e.Check3_PuE = 0 : e.Check4_PuD = 0 : e.Check5_PuT = 0
+                e.FactorShear = 0 : e.Factor_Diagonal = 0 : e.Factor_CortesH = 0
+            End If
+            l.Add(e)
+        Next
+        Return l
+    End Function
+
+    ''' <summary>Guarda las pilas en el apoyo y sus peores C/D.</summary>
+    Public Sub AsignarPilas(d As Dado, pilas As List(Of Elemento_Pila))
+        d.Pilas = pilas
+        d.CD_Pila_Esfuerzos = MinPositivo(pilas.Select(Function(p) PilaService.MinChequeoEsfuerzos(p)))
+        d.CD_Pila_Suelo = MinPositivo(pilas.Select(Function(p) PilaService.PeorCDSuelo(p)))
+        d.CD_Pila_Cortante = MinPositivo(pilas.Select(Function(p) PilaService.PeorCDCortante(p)))
+        d.CD_Pila_Flexo = MinPositivo(pilas.Select(Function(p) PilaService.PeorCDFlexo(p)))
     End Sub
 
     ''' <summary>
@@ -518,7 +693,7 @@ Public Module PiloteService
     '''   φPn = 0.80·φ·(0.85·fc·(Ag − Ast) + fy·Ast)   [C.10.3.6.2, estribos cerrados]
     '''   φTn = 0.90·fy·Ast                             [C.9.3.2.1, tracción axial]
     '''
-    ''' φ = 0.65 (estribos) por default. Cuantía válida: 0.01·Ag ≤ Ast ≤ 0.08·Ag
+    ''' φ = 0.65 y 0.80 con estribos; 0.75 y 0.85 con espiral. Cuantía válida: 0.01·Ag ≤ Ast ≤ 0.08·Ag
     ''' (C.10.9.1). Fuera del rango se emite advertencia pero se calcula igual.
     ''' Entradas inválidas (D≤0, fc≤0, fy≤0, N≤0) devuelven resultado con C/D=0
     ''' y advertencia descriptiva.
@@ -569,8 +744,8 @@ Public Module PiloteService
         End If
 
         ' φPn y φTn. fc, fy en MPa → N/mm². Pn en N → ÷1000 para kN.
-        Const phi_c As Double = 0.65          ' φ para estribos (conservador).
-        Const factor_axial As Double = 0.80   ' Factor por carga axial máxima (C.10.3.6.2).
+        Dim phi_c = If(tp.EsEspiral, 0.75, 0.65)          ' C.9.3.2.2
+        Dim factor_axial = If(tp.EsEspiral, 0.85, 0.8)    ' C.10.3.6
         Const phi_t As Double = 0.90          ' φ para tracción (C.9.3.2.1).
 
         Dim Pn_N = 0.85 * tp.Fc * (r.Ag_mm2 - r.Ast_mm2) + tp.Fy * r.Ast_mm2
@@ -613,7 +788,7 @@ Public Module PiloteService
 
         For Each grupo In resultado.PorPilote.GroupBy(Function(p) p.NombreTipoPilote)
             Dim tp = contenedor.BuscarTipoPilote(grupo.Key)
-            If tp Is Nothing Then Continue For
+            If tp Is Nothing OrElse tp.RefuerzoPorDefinir OrElse tp.EsPila() Then Continue For
 
             Dim puMaxGrp = grupo.Max(Function(p) p.Pu_Max)
             Dim puMinGrp = grupo.Min(Function(p) p.Pu_Min)
@@ -813,31 +988,46 @@ Public Module PiloteService
         End If
         If tp.NumBarras_Long < 2 Then r.Mensaje = "Mínimo 2 barras longitudinales." : Return r
 
-        Dim barras = GenerarBarrasCirculares(tp)
-        If barras.Count = 0 Then r.Mensaje = "No se generaron barras." : Return r
+        Dim di = DiagramaInteraccionPilote(tp)
+        If di Is Nothing Then r.Mensaje = "No se generaron barras." : Return r
+        Return FlexoConDiagrama(di, Pu_kN, Mx_kNm, My_kNm)
+    End Function
 
-        Const phi As Single = 0.65F
-        Const Es As Single = 200000.0F
-
-        ' La sección circular es simétrica → Mn no depende del ángulo. Una llamada.
-        Dim estado = AnalisisSeccionV2Service.CalcularEjeNeutroDadoP(
-            CSng(Pu_kN),
-            Funciones_10_AnalisisSeccion.TipoSeccion10.Circular,
-            CSng(tp.Diametro), CSng(tp.Diametro),
-            CSng(tp.Recubrimiento),
-            barras,
-            CSng(tp.Fc), CSng(tp.Fy), Es,
-            0.0F)
-        r.Convergio = estado.Convergio
-        r.Mensaje = estado.Mensaje
-        If Not estado.Convergio Then Return r
-
-        r.PhiMn_kNm = phi * estado.Mn
-        If r.PhiMn_kNm <= 0 Then Return r
-
-        r.Bresler = Math.Sqrt((Mx_kNm / r.PhiMn_kNm) ^ 2 + (My_kNm / r.PhiMn_kNm) ^ 2)
-        r.CD = If(r.Bresler > 0, Math.Round(1.0 / r.Bresler, 2), 0)
+    ''' <summary>
+    ''' Flexo-compresión contra un diagrama ya armado: C/D = φMn(Pu) / √(Mx² + My²).
+    ''' P fuera del diagrama → 0.01 (no cumple). φ variable: hasta 2026-12-17 era
+    ''' 0.65 fijo.
+    ''' </summary>
+    Public Function FlexoConDiagrama(di As Funciones_10_AnalisisSeccion.DatosDI10, Pu_kN As Double,
+                                     Mx_kNm As Double, My_kNm As Double) As ResultadoFlexoCompPilote
+        Dim r As New ResultadoFlexoCompPilote With {.Pu_kN = Pu_kN, .Mx_kNm = Mx_kNm, .My_kNm = My_kNm}
+        Dim phiMn = PhiMnEnP(di, Pu_kN)
+        Dim mu = Math.Sqrt(Mx_kNm * Mx_kNm + My_kNm * My_kNm)
+        If phiMn < 0 Then
+            r.Mensaje = "La axial queda fuera del diagrama de interacción."
+            r.CD = 0.01
+            Return r
+        End If
+        r.Convergio = True
+        r.PhiMn_kNm = phiMn
+        If mu <= 0.01 Then Return r
+        r.Bresler = If(phiMn > 0, mu / phiMn, Double.MaxValue)
+        r.CD = Math.Max(0.01, Math.Round(phiMn / mu, 2))
         Return r
+    End Function
+
+    ''' <summary>φMn [kN·m] del diagrama a la axial P (+ compresión); −1 si P queda fuera.</summary>
+    Public Function PhiMnEnP(di As Funciones_10_AnalisisSeccion.DatosDI10, P As Double) As Double
+        If di Is Nothing OrElse di.PhiPn.Count < 2 Then Return -1
+        Dim mejor = -1.0
+        For k = 0 To di.PhiPn.Count - 2
+            Dim a As Double = di.PhiPn(k), b As Double = di.PhiPn(k + 1)
+            If (a - P) * (b - P) > 0 Then Continue For
+            Dim ma As Double = di.PhiMn(k), mb As Double = di.PhiMn(k + 1)
+            Dim m = If(Math.Abs(b - a) < 0.000001, Math.Max(ma, mb), ma + (P - a) / (b - a) * (mb - ma))
+            mejor = Math.Max(mejor, m)
+        Next
+        Return mejor
     End Function
 
     ''' <summary>
@@ -854,12 +1044,10 @@ Public Module PiloteService
         If tp.NumBarras_Long < 2 Then Return Nothing
         Dim barras = GenerarBarrasCirculares(tp)
         If barras.Count = 0 Then Return Nothing
-        ' Pilote clásico con estribos cerrados; usar el flag del tipo si existiera.
-        Dim espiral As Boolean = False
         Return Funciones_10_AnalisisSeccion.DI_Circular10(
             CSng(tp.Diametro), barras,
             CSng(tp.Fc), CSng(tp.Fy), 200000.0F,
-            0.0F, espiral)
+            0.0F, tp.EsEspiral)
     End Function
 
     ''' <summary>Un punto de demanda (P, M) de una combinación para un pilote dado.</summary>
@@ -867,15 +1055,14 @@ Public Module PiloteService
         Public Property Combo As String = ""
         Public Property Pu_kN As Double        ' + compresión
         Public Property Mu_kNm As Double       ' |M| resultante (biaxial)
+        Public Property Mx_kNm As Double
+        Public Property My_kNm As Double
         Public Property DentroDelDI As Boolean ' calculable sólo cuando se tiene el DI
     End Class
 
     ''' <summary>
     ''' Demandas (Pu, |M|) por combinación de un pilote INDIVIDUAL del dado.
-    ''' Pu viene del cabezal rígido para esa combinación; M es β_M · |M_apoyo| / n
-    ''' donde M_apoyo es el momento del apoyo en la misma combinación (biaxial,
-    ''' en ejes locales del dado). Si el dado es rígido β_M = 0 y todos los
-    ''' puntos salen con M = 0 (los pilotes trabajan por P solamente).
+    ''' Pu viene del cabezal rígido para esa combinación y M de MomentoPorPilote.
     ''' </summary>
     Public Function DemandasPilote(dado As Dado, td As TipoDado, r As ResultadoDado,
                                    contenedor As cPilotes, indicePilote As Integer) As List(Of DemandaPMPilote)
@@ -883,28 +1070,11 @@ Public Module PiloteService
         If dado Is Nothing OrElse td Is Nothing OrElse r Is Nothing Then Return lista
         If td.Pilotes Is Nothing OrElse indicePilote < 0 OrElse indicePilote >= td.Pilotes.Count Then Return lista
 
-        Dim n = td.Pilotes.Count
-        Dim betaM = dado.Beta_M     ' 0 si rígido
         For Each rc In r.PorCombinacion
-            Dim p As Double = 0
-            If rc.Fuerzas IsNot Nothing AndAlso indicePilote < rc.Fuerzas.Length Then
-                p = rc.Fuerzas(indicePilote)
-            End If
-            Dim m As Double = 0
-            If betaM > 0 Then
-                ' Sumo los momentos del apoyo (y los agrupados) en esta combinación.
-                Dim mxT = 0.0, myT = 0.0
-                For Each pc In DadoCombinadoService.PuntosDeCarga(dado, td)
-                    Dim cb = pc.BuscarCombinacion(rc.LoadCase)
-                    If cb Is Nothing Then Continue For
-                    Dim mL = RotarMomentoAGlobalALocal(cb.MX, cb.MY, dado.AnguloPlanta)
-                    mxT += mL.Item1 : myT += mL.Item2
-                Next
-                Dim mXp = betaM * mxT / n
-                Dim mYp = betaM * myT / n
-                m = Math.Sqrt(mXp * mXp + mYp * mYp)
-            End If
-            lista.Add(New DemandaPMPilote With {.Combo = rc.LoadCase, .Pu_kN = p, .Mu_kNm = m})
+            Dim m = MomentoPorPilote(dado, td, rc.LoadCase, contenedor)
+            lista.Add(New DemandaPMPilote With {
+                .Combo = rc.LoadCase, .Pu_kN = rc.Fuerzas(indicePilote),
+                .Mx_kNm = m(0), .My_kNm = m(1), .Mu_kNm = Math.Sqrt(m(0) * m(0) + m(1) * m(1))})
         Next
         Return lista
     End Function

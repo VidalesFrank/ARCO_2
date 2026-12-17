@@ -20,6 +20,8 @@ Public Class PilotesHistorial
     Private Class EstadoDado
         Public Dado As Dado
         Public AnguloPlanta As Double
+        Public NombreTipoDado As String
+        Public NombreTipoPila As String
         Public AnguloColumna As Double
         Public ModoInsercion As eInsercionDado
         Public CentroManual_X As Double
@@ -63,6 +65,7 @@ Public Class PilotesHistorial
             .Estados = c.Dados.Select(Function(d) New EstadoDado With {
                 .Dado = d,
                 .AnguloPlanta = d.AnguloPlanta,
+                .NombreTipoDado = d.NombreTipoDado, .NombreTipoPila = d.NombreTipoPila,
                 .AnguloColumna = d.AnguloColumna,
                 .ModoInsercion = d.ModoInsercion,
                 .CentroManual_X = d.CentroManual_X,
@@ -88,6 +91,8 @@ Public Class PilotesHistorial
         For Each e In f.Estados
             Dim d = e.Dado
             d.AnguloPlanta = e.AnguloPlanta
+            d.NombreTipoDado = e.NombreTipoDado
+            d.NombreTipoPila = e.NombreTipoPila
             d.AnguloColumna = e.AnguloColumna
             d.ModoInsercion = e.ModoInsercion
             d.CentroManual_X = e.CentroManual_X

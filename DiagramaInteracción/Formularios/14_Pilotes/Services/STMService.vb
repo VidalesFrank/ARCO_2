@@ -396,6 +396,8 @@ Public Module STMService
             d.CD_STM_Puntal = 0
             d.CD_STM_Tensor = 0
             d.CD_STM_Nodo = 0
+            d.CD_STM_Tensor_X = 0
+            d.CD_STM_Tensor_Y = 0
             d.As_STM_X_cm2 = 0
             d.As_STM_Y_cm2 = 0
 

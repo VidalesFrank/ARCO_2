@@ -160,25 +160,62 @@ Public Class DadoVM
                 .VY = c.VY,
                 .MX = c.MX,
                 .MY = c.MY,
+                .Familia = TextoFamilia(c.LoadCase),
                 .EstaEnSeleccionDiseno = (seleccion Is Nothing) OrElse seleccion.Contains(c.LoadCase)
             }).ToList()
         End Get
     End Property
 
-    ''' <summary>Nombre del TipoDado asignado — bindeado en el ComboBox.</summary>
-    Public Property NombreTipoDado As String
+    Private Function TextoFamilia(loadCase As String) As String
+        Dim c = _parent?.Modelo
+        If c Is Nothing OrElse Not c.TieneFamilias() Then Return ""
+        Return String.Join(", ", FamiliasCombinaciones.Todas.
+            Where(Function(f) c.Familias.De(f).Contains(loadCase, StringComparer.OrdinalIgnoreCase)).
+            Select(Function(f) FamiliasCombinaciones.Titulo(f)))
+    End Function
+
+    ''' <summary>Nombre del TipoDado asignado.</summary>
+    Public ReadOnly Property NombreTipoDado As String
         Get
             Return Modelo.NombreTipoDado
         End Get
+    End Property
+
+    ''' <summary>
+    ''' Cimentación asignada en el combo de la tabla: el nombre de un tipo de dado
+    ''' o "Pila · X" (apoyo directo sobre una pila, sin dado).
+    ''' </summary>
+    Public Property Cimentacion As String
+        Get
+            If Modelo.EsApoyoDirecto() Then Return PREFIJO_PILA & Modelo.NombreTipoPila
+            Return Modelo.NombreTipoDado
+        End Get
         Set(value As String)
-            If Modelo.NombreTipoDado <> value Then
-                Modelo.NombreTipoDado = If(value, "")
-                OnPropertyChanged()
-                ' Recalcular este Dado solo (opcional).
-                RecalcularEste()
-            End If
+            ' El combo manda Nothing cuando se refresca su lista: no es una decisión.
+            If String.IsNullOrEmpty(value) OrElse value = Cimentacion Then Return
+            _parent?.RegistrarDeshacer("cimentación de " & Modelo.EtiquetaApoyos())
+            Asignar(Modelo, value)
+            OnPropertyChanged()
+            NotificarAngulos()
+            _parent?.RecalcularYRefrescar()
         End Set
     End Property
+
+    Public Const PREFIJO_PILA As String = "Pila · "
+
+    ''' <summary>Aplica una opción del combo al apoyo.</summary>
+    Public Shared Sub Asignar(d As Dado, opcion As String)
+        If opcion.StartsWith(PREFIJO_PILA, StringComparison.Ordinal) Then
+            d.NombreTipoPila = opcion.Substring(PREFIJO_PILA.Length)
+            d.NombreTipoDado = ""
+            ' La pila va bajo la columna; una posición manual del dado anterior
+            ' metería una excentricidad que nadie pidió.
+            If d.ModoInsercion = eInsercionDado.Manual Then d.ModoInsercion = eInsercionDado.SegunTipo
+        Else
+            d.NombreTipoDado = opcion
+            d.NombreTipoPila = ""
+        End If
+    End Sub
 
     ''' <summary>
     ''' Giro del dado en planta [°, antihorario desde X global]. Al cambiarlo
@@ -326,33 +363,26 @@ Public Class DadoVM
         End Get
     End Property
 
-    Private Sub RecalcularEste()
-        If _parent Is Nothing Then Return
-        Dim td = _parent.Modelo.BuscarTipoDado(Modelo.NombreTipoDado)
-        If td Is Nothing OrElse td.Pilotes.Count = 0 Then
-            Modelo.CD_Compresion = 0 : Modelo.CD_Traccion = 0
-            NotificarResultados()
-            Return
-        End If
-        Dim tp = _parent.Modelo.BuscarTipoPilote(td.Pilotes.First().NombreTipoPilote)
-        If tp Is Nothing Then Return
+    ''' <summary>Cumple / No cumple / Pendiente / Sin asignar.</summary>
+    Public ReadOnly Property Estado As String
+        Get
+            Return PiloteVeredictoService.Estado(Modelo)
+        End Get
+    End Property
 
-        Dim r = PiloteService.EvaluarDado(Modelo, td, tp, _parent.Modelo)
-        Modelo.Pu_Pilote_Max = r.Pu_Max_Compresion
-        Modelo.Pu_Pilote_Min = r.Pu_Min_Traccion
-        Modelo.CD_Compresion = r.CD_Compresion
-        Modelo.CD_Traccion = r.CD_Traccion
-        Modelo.Combo_Gob_Compresion = r.Combo_Gob_Compresion
-        Modelo.Combo_Gob_Traccion = r.Combo_Gob_Traccion
-
-        Dim rEstr = PiloteService.EvaluarEstructuralDado(r, td, _parent.Modelo)
-        Modelo.CD_Compresion_Estructural = rEstr.CD_Compresion_Minima
-        Modelo.CD_Traccion_Estructural = rEstr.CD_Traccion_Minima
-
-        NotificarResultados()
-    End Sub
+    Public ReadOnly Property MotivoEstado As String
+        Get
+            Dim falla = PiloteVeredictoService.TextoNoCumplen(Modelo)
+            Dim falta = If(Modelo.MotivoPendiente, "")
+            If falla <> "" AndAlso falta <> "" Then Return falla & Environment.NewLine & "Falta: " & falta
+            Return If(falla <> "", falla, If(falta <> "", "Falta: " & falta, Estado))
+        End Get
+    End Property
 
     Friend Sub NotificarResultados()
+        OnPropertyChanged(NameOf(Estado))
+        OnPropertyChanged(NameOf(MotivoEstado))
+        OnPropertyChanged(NameOf(Cimentacion))
         OnPropertyChanged(NameOf(CD_Compresion))
         OnPropertyChanged(NameOf(CD_Traccion))
         OnPropertyChanged(NameOf(CD_Compresion_Estructural))
@@ -429,5 +459,7 @@ Public Class CombinacionConContexto
     Public Property VY As Double
     Public Property MX As Double
     Public Property MY As Double
+    ''' <summary>Familias en que está, abreviadas ("Sismo diseño, Tracción").</summary>
+    Public Property Familia As String = ""
     Public Property EstaEnSeleccionDiseno As Boolean
 End Class

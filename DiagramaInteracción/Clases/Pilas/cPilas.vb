@@ -44,6 +44,30 @@ Public Class cPilas
     ' exactamente lo que calculaba el motor de pilas hasta 2026-11-28.
     <OptionalField> Public Transversal_Circular As eNumeradores.eTransversalCircular = eNumeradores.eTransversalCircular.EstribosCerrados
 
+    ''' <summary>
+    ''' Las cinco listas de combinaciones como FamiliasCombinaciones (lo que usan
+    ''' el diálogo y el cálculo compartidos con Pilotes). Es una copia: para
+    ''' guardar cambios usar AplicarFamilias.
+    ''' </summary>
+    Public Function Familias() As FamiliasCombinaciones
+        Dim f As New FamiliasCombinaciones()
+        f.GravServicio.AddRange(Lista_Combinaciones_Gravitacionales_Servicio)
+        f.SismoServicio.AddRange(Lista_Combinaciones_Sismicas_Servicio)
+        f.GravDiseno.AddRange(Lista_Combinaciones_Gravitacionales_Design)
+        f.SismoDiseno.AddRange(Lista_Combinaciones_Sismicas_Design)
+        f.Traccion.AddRange(Lista_Combinaciones_Traccion)
+        Return f
+    End Function
+
+    Public Sub AplicarFamilias(f As FamiliasCombinaciones)
+        If f Is Nothing Then Return
+        Lista_Combinaciones_Gravitacionales_Servicio = f.GravServicio.ToList()
+        Lista_Combinaciones_Sismicas_Servicio = f.SismoServicio.ToList()
+        Lista_Combinaciones_Gravitacionales_Design = f.GravDiseno.ToList()
+        Lista_Combinaciones_Sismicas_Design = f.SismoDiseno.ToList()
+        Lista_Combinaciones_Traccion = f.Traccion.ToList()
+    End Sub
+
     Public ReadOnly Property EsEspiral As Boolean
         Get
             Return Transversal_Circular = eNumeradores.eTransversalCircular.Espiral
